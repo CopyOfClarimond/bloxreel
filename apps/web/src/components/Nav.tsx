@@ -1,0 +1,53 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { BRAND, SIGNUP_HREF } from "@/lib/site";
+import CtaButton from "./CtaButton";
+
+const LINKS = [
+  ["How it works", "#how"],
+  ["Examples", "#examples"],
+  ["Pricing", "#pricing"],
+  ["FAQ", "#faq"],
+];
+const linkCls = "text-[14px] font-medium text-muted transition-colors hover:text-white";
+
+export default function Nav() {
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 10);
+    on();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, []);
+
+  return (
+    <header
+      className={`fixed inset-x-0 top-0 z-50 border-b transition-[background-color,border-color,backdrop-filter] duration-200 ${
+        scrolled ? "border-line bg-[rgba(9,9,11,.72)] backdrop-blur-[12px]" : "border-transparent bg-transparent"
+      }`}
+    >
+      <div className="flex h-[68px] w-full items-center justify-between px-6 md:px-10 xl:px-[clamp(40px,5vw,96px)]">
+        <Link href="/" className="flex items-center gap-2.5">
+          <span className="block h-[22px] w-[22px] rotate-12 rounded-[2px] bg-white" aria-hidden />
+          <span className="font-display text-[18px] font-black text-white">{BRAND}</span>
+        </Link>
+        <nav className="flex items-center gap-6">
+          {LINKS.map(([l, h]) => (
+            <a key={h} href={h} className={`hidden md:inline ${linkCls}`}>
+              {l}
+            </a>
+          ))}
+          <a href="/login" className={linkCls}>
+            Log in
+          </a>
+          <CtaButton href={SIGNUP_HREF} size="sm" variant="ghost">
+            Get started
+          </CtaButton>
+        </nav>
+      </div>
+    </header>
+  );
+}
