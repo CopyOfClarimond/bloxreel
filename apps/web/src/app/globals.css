@@ -63,7 +63,6 @@ body {
 .cta-sm { font-size: 14px; padding: 10px 16px; border-radius: 10px; }
 .cta-label, .cta-arrow { position: relative; z-index: 1; }
 .cta-arrow { transition: transform 150ms ease; }
-.cta:hover .cta-arrow { transform: translateX(3px); }
 
 .cta-primary {
   font-family: var(--font-sans), system-ui, sans-serif;
@@ -109,14 +108,7 @@ body {
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent);
   transform: translateX(-150%) skewX(-20deg);
 }
-.cta-primary:hover .cta-sheen i {
-  transform: translateX(250%) skewX(-20deg);
-  transition: transform 700ms ease;
-}
-.cta-primary:hover {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), inset 0 -2px 6px rgba(0, 0, 0, 0.18),
-    0 0 0 1px rgba(182, 255, 46, 0.45), 0 14px 40px -8px rgba(182, 255, 46, 0.7);
-}
+
 
 .cta-ghost {
   background: rgba(255, 255, 255, 0.04);
@@ -126,7 +118,6 @@ body {
   color: #fff;
   font-weight: 600;
 }
-.cta-ghost:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.22); }
 
 /* keyframes */
 @keyframes cta-spin {
@@ -173,3 +164,26 @@ body {
 
 /* while the user drags the scrollbar, freeze hover effects */
 html.sb-drag .cta-sheen i { transition: none !important; }
+
+@media (hover: hover) {
+.cta:hover .cta-arrow { transform: translateX(3px); }
+.cta-primary:hover .cta-sheen i {
+  transform: translateX(250%) skewX(-20deg);
+  transition: transform 700ms ease;
+}
+.cta-primary:hover {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), inset 0 -2px 6px rgba(0, 0, 0, 0.18),
+    0 0 0 1px rgba(182, 255, 46, 0.45), 0 14px 40px -8px rgba(182, 255, 46, 0.7);
+}
+.cta-ghost:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.22); }
+}
+
+/* polish (owner UI rules) */
+h1, h2, h3 { text-wrap: balance; }
+p { text-wrap: pretty; }
+:root {
+  --shadow-card: 0 1px 1px rgba(0,0,0,.25), 0 4px 8px -2px rgba(0,0,0,.25), 0 16px 32px -12px rgba(0,0,0,.35), 0 32px 64px -24px rgba(0,0,0,.35);
+}
+.shadow-card { box-shadow: var(--shadow-card); }
+a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid #fff; outline-offset: 3px; border-radius: 6px; }
+.fade-x { -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }

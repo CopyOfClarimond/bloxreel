@@ -11,7 +11,7 @@ const LINKS = [
   ["Pricing", "#pricing"],
   ["FAQ", "#faq"],
 ];
-const linkCls = "text-[14px] font-medium text-muted transition-colors hover:text-white";
+const linkCls = "whitespace-nowrap text-[14px] font-medium text-muted transition-colors hover:text-white";
 
 export default function Nav() {
   const [scrolled, setScrolled] = useState(false);
@@ -43,8 +43,9 @@ export default function Nav() {
           <a href="/login" className={linkCls}>
             Log in
           </a>
-          <CtaButton href={SIGNUP_HREF} size="sm" variant="ghost">
-            Get started
+          <CtaButton href={SIGNUP_HREF} size="sm">
+            <span className="sm:hidden">Free video</span>
+            <span className="hidden sm:inline">Get your free video</span>
           </CtaButton>
         </nav>
       </div>

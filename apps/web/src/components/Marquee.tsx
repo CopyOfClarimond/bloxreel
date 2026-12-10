@@ -89,7 +89,7 @@ export default function Marquee() {
   );
 
   return (
-    <section ref={root} aria-hidden className="overflow-hidden border-y border-line py-16">
+    <section ref={root} aria-hidden className="fade-x overflow-hidden border-y border-line py-16">
       <Row words={ROW1} />
       <Row words={ROW2} outline />
     </section>

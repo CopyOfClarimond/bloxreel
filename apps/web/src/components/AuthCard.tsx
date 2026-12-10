@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Gift, Info } from "lucide-react";
@@ -32,6 +32,85 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
   const [shake, setShake] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(false);
+  const [step, setStep] = useState<"email" | "code">("email");
+  const [leaving, setLeaving] = useState(false);
+  const [digits, setDigits] = useState<string[]>(Array(6).fill(""));
+  const [checking, setChecking] = useState(false);
+  const [codeShake, setCodeShake] = useState(false);
+  const [seconds, setSeconds] = useState(30);
+  const boxes = useRef<(HTMLInputElement | null)[]>([]);
+  // live copy: fast typing fires several events before React re-renders
+  const live = useRef<string[]>(digits);
+
+  // focus the first empty box on entering the code step and after a check (boxes are disabled while checking)
+  useEffect(() => {
+    if (step !== "code" || checking) return;
+    const k = live.current.findIndex((d) => !d);
+    boxes.current[k < 0 ? 5 : k]?.focus();
+  }, [step, checking]);
+
+  useEffect(() => {
+    if (step !== "code" || seconds <= 0) return;
+    const t = setTimeout(() => setSeconds((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [step, seconds]);
+
+  const verify = (code: string) => {
+    setChecking(true);
+    setNotice(false);
+    setTimeout(() => {
+      setChecking(false);
+      if (code === "000000") {
+        setCodeShake(true);
+        live.current = Array(6).fill("");
+        setDigits(live.current);
+      } else setNotice(true);
+    }, 600);
+  };
+
+  const update = (next: string[]) => {
+    live.current = next;
+    setDigits(next);
+    if (next.every(Boolean)) verify(next.join(""));
+  };
+
+  const onDigit = (i: number, raw: string) => {
+    const typed = raw.replace(/\D/g, "");
+    const next = [...live.current];
+    if (!typed) {
+      next[i] = "";
+      return update(next);
+    }
+    // a box can receive several digits at once (OS code autofill, typing into a filled box)
+    const add = typed.length > 1 && typed.startsWith(next[i]) && next[i] ? typed.slice(1) : typed;
+    let j = i;
+    for (const ch of add) {
+      if (j > 5) break;
+      next[j++] = ch;
+    }
+    update(next);
+    boxes.current[Math.min(j, 5)]?.focus();
+  };
+
+  const onKey = (i: number, e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Backspace" && !digits[i] && i > 0) boxes.current[i - 1]?.focus();
+  };
+
+  const onPaste = (e: ClipboardEvent) => {
+    e.preventDefault();
+    const d = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+    if (!d) return;
+    update(Array.from({ length: 6 }, (_, i) => d[i] ?? ""));
+    boxes.current[Math.min(d.length, 5)]?.focus();
+  };
+
+  const backToEmail = () => {
+    setStep("email");
+    live.current = Array(6).fill("");
+    setDigits(live.current);
+    setChecking(false);
+    setNotice(false);
+  };
 
   const validate = () => {
     const msg = EMAIL_RE.test(email.trim()) ? "" : "Enter a valid email address.";
@@ -46,16 +125,23 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
     setNotice(false);
     setTimeout(() => {
       setBusy(false);
-      setNotice(true);
+      setLeaving(true);
+      setTimeout(() => {
+        setLeaving(false);
+        setSeconds(30);
+        setStep("code");
+      }, 180);
     }, 600);
   };
 
   return (
     <div className={`${CARD} relative`}>
-      <style>{`@keyframes auth-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}.auth-shake{animation:auth-shake 300ms}@media (prefers-reduced-motion:reduce){.auth-shake{animation:none}}`}</style>
+      <style>{`@keyframes auth-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}.auth-shake{animation:auth-shake 300ms}@keyframes auth-out{to{transform:translateX(-24px);opacity:0}}@keyframes auth-in{from{transform:translateX(24px);opacity:0}}.auth-out{animation:auth-out 180ms ease-out forwards}.auth-in{animation:auth-in 180ms ease-out}@media (prefers-reduced-motion:reduce){.auth-shake,.auth-out,.auth-in{animation:none}}`}</style>
       <span className="absolute right-5 top-5 rounded-md border border-line px-1.5 text-[10px] font-extrabold uppercase tracking-[.12em] text-muted">
         Demo
       </span>
+      {step === "email" ? (
+      <div className={leaving ? "auth-out" : undefined}>
       <h1 className="font-display text-[28px] font-black text-white">{signup ? "Get your free video" : "Welcome back"}</h1>
       <p className="mt-2 text-[15px] text-muted">
         {signup ? "Create your account. No credit card needed." : "Sign in to manage your games and videos."}
@@ -107,9 +193,52 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
           <span aria-hidden className="cta-sheen">
             <i />
           </span>
-          <span className="cta-label">{busy ? "Sending..." : "Email me a sign-in link"}</span>
+          <span className="cta-label">{busy ? "Sending..." : "Email me a code"}</span>
         </button>
       </form>
+      </div>
+      ) : (
+        <div className="auth-in">
+          <h1 className="font-display text-[28px] font-black text-white">Check your email</h1>
+          <p className="mt-2 text-[15px] text-muted">
+            We sent a 6-digit code to <span className="break-all font-semibold text-white">{email.trim()}</span>.
+          </p>
+          <div className={`mt-6 flex gap-2 ${codeShake ? "auth-shake" : ""}`} onPaste={onPaste} onAnimationEnd={() => setCodeShake(false)}>
+            {digits.map((d, i) => (
+              <input
+                key={i}
+                ref={(el) => void (boxes.current[i] = el)}
+                value={d}
+                disabled={checking}
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={6}
+                autoComplete={i === 0 ? "one-time-code" : "off"}
+                aria-label={`Digit ${i + 1}`}
+                onChange={(e) => onDigit(i, e.target.value)}
+                onKeyDown={(e) => onKey(i, e)}
+                className="h-14 w-12 rounded-xl border border-line bg-black/40 text-center font-display text-[24px] font-black text-white tabular-nums outline-none focus:ring-2 focus:ring-white/40"
+              />
+            ))}
+          </div>
+          <p aria-live="polite" className="mt-3 min-h-[20px] text-[13px] text-muted">
+            {checking ? "Checking..." : ""}
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px]">
+            <button
+              type="button"
+              disabled={seconds > 0}
+              onClick={() => setSeconds(30)}
+              className="font-semibold tabular-nums text-white disabled:text-muted"
+            >
+              {seconds > 0 ? `Resend in ${seconds}s` : "Resend code"}
+            </button>
+            <button type="button" onClick={backToEmail} className="text-muted underline">
+              Use a different email
+            </button>
+          </div>
+        </div>
+      )}
 
       {notice && (
         <p className="mt-4 flex items-start gap-2.5 rounded-xl border border-line p-3 text-[14px] text-white">

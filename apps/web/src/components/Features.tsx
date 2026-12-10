@@ -6,6 +6,8 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { Link2, Video, Scissors, Share2, Power, TrendingUp, type LucideIcon } from "lucide-react";
 import { siInstagram, siTiktok, siYoutubeshorts } from "simple-icons";
+import { SIGNUP_HREF } from "@/lib/site";
+import CtaButton from "./CtaButton";
 import ScrollWords from "./ScrollWords";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -118,7 +120,7 @@ function Card({ Icon, title, text, Vis }: (typeof CARDS)[number]) {
           ref={ref}
           onPointerMove={move}
           onPointerLeave={leave}
-          className="group relative flex h-full min-h-[240px] flex-col overflow-hidden rounded-[22px] border border-line bg-surface p-6"
+          className="group relative flex h-full min-h-[240px] flex-col overflow-hidden rounded-[22px] border border-line bg-surface p-6 shadow-card"
           style={{ transformStyle: "preserve-3d" }}
         >
           <div
@@ -238,6 +240,9 @@ export default function Features() {
         {CARDS.map((c) => (
           <Card key={c.title} {...c} />
         ))}
+      </div>
+      <div data-fade className="mt-12 flex justify-center">
+        <CtaButton href={SIGNUP_HREF} size="lg">Get your free video</CtaButton>
       </div>
     </section>
   );
