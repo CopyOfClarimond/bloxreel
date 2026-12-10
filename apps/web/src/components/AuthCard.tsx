@@ -1,12 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Gift, Info } from "lucide-react";
+import Turnstile from "@/components/Turnstile";
+import { EVENTS, track } from "@/lib/analytics";
+import { isDemo, publicEnv } from "@/lib/env";
+import { safeNext } from "@/lib/safeNext";
+import { createBrowserSupabase } from "@/lib/supabase/client";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PLANS: Record<string, string> = { starter: "Starter", pro: "Pro" };
+const MSG_LIMIT = "Too many tries. Wait a minute and try again.";
+const MSG_GENERIC = "Something went wrong. Try again.";
 const CARD = "w-full max-w-[420px] rounded-[20px] border border-line bg-surface p-8";
 
 export function AuthSkeleton() {
@@ -26,7 +33,15 @@ function GoogleG() {
 
 export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
   const signup = mode === "signup";
-  const plan = PLANS[useSearchParams().get("plan") ?? ""];
+  const params = useSearchParams();
+  const plan = PLANS[params.get("plan") ?? ""];
+  const next = safeNext(params.get("next"));
+  const router = useRouter();
+  const supabase = useMemo(() => createBrowserSupabase(), []);
+  const captcha = useRef("");
+  const [captchaKey, setCaptchaKey] = useState(0);
+  const [sendErr, setSendErr] = useState<{ text: string; retry?: () => void } | null>(null);
+  const [codeErr, setCodeErr] = useState(false);
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
   const [shake, setShake] = useState(false);
@@ -55,17 +70,28 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
     return () => clearTimeout(t);
   }, [step, seconds]);
 
-  const verify = (code: string) => {
+  const wrongCode = () => {
+    setChecking(false);
+    setCodeErr(true);
+    setCodeShake(true);
+    live.current = Array(6).fill("");
+    setDigits(live.current);
+  };
+
+  const verify = async (code: string) => {
     setChecking(true);
     setNotice(false);
-    setTimeout(() => {
+    setCodeErr(false);
+    if (!supabase) {
+      await new Promise((r) => setTimeout(r, 600));
+      if (code === "000000") return wrongCode();
       setChecking(false);
-      if (code === "000000") {
-        setCodeShake(true);
-        live.current = Array(6).fill("");
-        setDigits(live.current);
-      } else setNotice(true);
-    }, 600);
+      return setNotice(true);
+    }
+    const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code, type: "email" });
+    if (error) return wrongCode();
+    if (signup) track(EVENTS.signup_completed, { method: "otp" });
+    router.replace(next); // stays "checking" so the boxes remain locked during the redirect
   };
 
   const update = (next: string[]) => {
@@ -110,6 +136,8 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
     setDigits(live.current);
     setChecking(false);
     setNotice(false);
+    setCodeErr(false);
+    setSendErr(null);
   };
 
   const validate = () => {
@@ -118,28 +146,69 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
     return !msg;
   };
 
+  // Same outcome for known and unknown emails on login (no account enumeration).
+  const sendCode = async (): Promise<"ok" | "limited" | "error"> => {
+    if (!supabase) {
+      await new Promise((r) => setTimeout(r, 600));
+      return "ok";
+    }
+    const { error } = await supabase.auth.signInWithOtp({
+      email: email.trim(),
+      options: {
+        shouldCreateUser: signup,
+        captchaToken: captcha.current || undefined,
+        emailRedirectTo: `${publicEnv.NEXT_PUBLIC_SITE_URL}/auth/callback`,
+      },
+    });
+    if (!error) return "ok";
+    if (error.status === 429 || error.code?.startsWith("over_")) return "limited";
+    if (!signup && (error.code === "otp_disabled" || /signups not allowed/i.test(error.message))) return "ok";
+    return "error";
+  };
+
+  const send = async () => {
+    setBusy(true);
+    setNotice(false);
+    setSendErr(null);
+    const r = await sendCode();
+    captcha.current = ""; // tokens are single-use
+    setCaptchaKey((k) => k + 1);
+    setBusy(false);
+    if (r === "limited") return setSendErr({ text: MSG_LIMIT });
+    if (r === "error") return setSendErr({ text: MSG_GENERIC, retry: send });
+    setSeconds(30);
+    if (step === "code") return;
+    setLeaving(true);
+    setTimeout(() => {
+      setLeaving(false);
+      setStep("code");
+    }, 180);
+  };
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!validate()) return setShake(true);
-    setBusy(true);
-    setNotice(false);
-    setTimeout(() => {
-      setBusy(false);
-      setLeaving(true);
-      setTimeout(() => {
-        setLeaving(false);
-        setSeconds(30);
-        setStep("code");
-      }, 180);
-    }, 600);
+    void send();
+  };
+
+  const google = async () => {
+    if (!supabase) return setNotice(true);
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${publicEnv.NEXT_PUBLIC_SITE_URL}/auth/callback` },
+    });
+    if (error) setSendErr({ text: MSG_GENERIC, retry: google });
   };
 
   return (
     <div className={`${CARD} relative`}>
       <style>{`@keyframes auth-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}.auth-shake{animation:auth-shake 300ms}@keyframes auth-out{to{transform:translateX(-24px);opacity:0}}@keyframes auth-in{from{transform:translateX(24px);opacity:0}}.auth-out{animation:auth-out 180ms ease-out forwards}.auth-in{animation:auth-in 180ms ease-out}@media (prefers-reduced-motion:reduce){.auth-shake,.auth-out,.auth-in{animation:none}}`}</style>
-      <span className="absolute right-5 top-5 rounded-md border border-line px-1.5 text-[10px] font-extrabold uppercase tracking-[.12em] text-muted">
-        Demo
-      </span>
+      {isDemo && (
+        <span className="absolute right-5 top-5 rounded-md border border-line px-1.5 text-[10px] font-extrabold uppercase tracking-[.12em] text-muted">
+          Demo
+        </span>
+      )}
+      <Turnstile key={captchaKey} onToken={(t) => (captcha.current = t)} />
       {step === "email" ? (
       <div className={leaving ? "auth-out" : undefined}>
       <h1 className="font-display text-[28px] font-black text-white">{signup ? "Get your free video" : "Welcome back"}</h1>
@@ -155,7 +224,7 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
 
       <button
         type="button"
-        onClick={() => setNotice(true)}
+        onClick={() => void google()}
         className="mt-6 flex h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-white text-[15px] font-bold text-black transition-transform duration-150 active:scale-[.97]"
       >
         <GoogleG />
@@ -222,13 +291,13 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
             ))}
           </div>
           <p aria-live="polite" className="mt-3 min-h-[20px] text-[13px] text-muted">
-            {checking ? "Checking..." : ""}
+            {checking ? "Checking..." : codeErr ? "That code didn't work. Check it or resend." : ""}
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px]">
             <button
               type="button"
               disabled={seconds > 0}
-              onClick={() => setSeconds(30)}
+              onClick={() => void send()}
               className="font-semibold tabular-nums text-white disabled:text-muted"
             >
               {seconds > 0 ? `Resend in ${seconds}s` : "Resend code"}
@@ -243,7 +312,28 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
       {notice && (
         <p className="mt-4 flex items-start gap-2.5 rounded-xl border border-line p-3 text-[14px] text-white">
           <Info size={16} aria-hidden className="mt-0.5 shrink-0" />
-          Sign-in isn&apos;t connected yet. It goes live with the app.
+          <span>
+            Sign-in isn&apos;t connected yet. It goes live with the app.{" "}
+            <Link href="/app" className="font-semibold underline">
+              Continue to the demo dashboard →
+            </Link>
+          </span>
+        </p>
+      )}
+      {sendErr && (
+        <p role="alert" className="mt-4 flex items-start gap-2.5 rounded-xl border border-line p-3 text-[14px] text-[#FCA5A5]">
+          <Info size={16} aria-hidden className="mt-0.5 shrink-0" />
+          <span>
+            {sendErr.text}
+            {sendErr.retry && (
+              <>
+                {" "}
+                <button type="button" onClick={sendErr.retry} className="font-semibold text-white underline">
+                  Retry
+                </button>
+              </>
+            )}
+          </span>
         </p>
       )}
 

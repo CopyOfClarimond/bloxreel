@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, Montserrat } from "next/font/google";
 import { BRAND } from "@/lib/site";
 import SmoothScroll from "@/components/SmoothScroll";
+import Analytics from "@/components/Analytics";
 import "lenis/dist/lenis.css";
 import "./globals.css";
 
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${montserrat.variable} ${inter.variable}`}>
       <body>
         <SmoothScroll />
+        <Analytics />
         {children}
       </body>
     </html>
