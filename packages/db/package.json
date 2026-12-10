@@ -1,0 +1,16 @@
+{
+  "name": "@bloxreel/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "latest",
+    "@types/node": "^22",
+    "typescript": "^5",
+    "vitest": "^3.0.0"
+  }
+}
