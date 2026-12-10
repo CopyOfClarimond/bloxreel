@@ -10,12 +10,22 @@ export type TiktokOpts = {
   commercial: { on: boolean; yourBrand: boolean; branded: boolean };
 };
 
+export type ContentSettings = {
+  music: "hype" | "chill" | "funny" | "epic";
+  captionStyle: "bold" | "clean";
+  allowAi: boolean;
+  /** topics the edit must not touch, max 300 chars */
+  avoid: string;
+};
+
 export type PostingSettings = {
   times: string[]; // "HH:mm" in `timezone`
   perDay: number;
   timezone: string;
   /** null = never saved; the first approval offers to save it */
   tiktok: TiktokOpts | null;
+  /** undefined = defaults */
+  content?: ContentSettings;
 };
 
 export type Game = {
@@ -24,6 +34,8 @@ export type Game = {
   autopilot: boolean;
   platforms: Platform[];
   settings: PostingSettings;
+  /** Roblox place id, set for games added in the dashboard */
+  placeId?: string;
 };
 
 export type Captions = {
@@ -63,7 +75,22 @@ export type Stats = {
   series: number[];
 };
 
-export type Lesson = { id: string; gameId: string; title: string; detail: string; trend: "up" | "down" | "flat" };
+export type Lesson = {
+  id: string;
+  gameId: string;
+  /** the plain-sentence lesson */
+  title: string;
+  detail: string;
+  trend: "up" | "down" | "flat";
+  /** number of videos the lesson is based on */
+  videos: number;
+  /** 0..1 */
+  confidence: number;
+  /** what the next batch tries because of it */
+  experiment: string;
+  /** owner steer: -1 use less, 0 neutral, 1 use more */
+  weight: -1 | 0 | 1;
+};
 
 export type Social = { platform: Platform; connected: boolean; handle?: string };
 

@@ -83,7 +83,7 @@ export function createYouTube(cfg: YouTubeConfig): PlatformAdapter {
           {
             method: "PUT",
             headers: { "content-range": `bytes ${start}-${end - 1}/${size}`, "content-type": "video/mp4" },
-            body: await video.read(start, end),
+            body: new Uint8Array(await video.read(start, end)), // copy onto a plain ArrayBuffer (fetch BodyInit type)
           },
           tokens,
           [308],

@@ -1,0 +1,20 @@
+{
+  "name": "@bloxreel/emails",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bloxreel/shared": "*",
+    "@react-email/components": "^1.0.12",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "resend": "^6.43.2"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3"
+  }
+}

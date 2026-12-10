@@ -1,0 +1,67 @@
+import type { ReactElement } from "react";
+import { SignInCode, type SignInCodeProps } from "./templates/sign_in_code";
+import { DownloadLink, type DownloadLinkProps } from "./templates/download_link";
+import { FreeVideoReady, type FreeVideoReadyProps } from "./templates/free_video_ready";
+import { BatchReady, type BatchReadyProps } from "./templates/batch_ready";
+import { RunwayLow, type RunwayLowProps } from "./templates/runway_low";
+import { ReconnectNeeded, type ReconnectNeededProps } from "./templates/reconnect_needed";
+import { PostFailed, type PostFailedProps } from "./templates/post_failed";
+import { RenewalReminder, type RenewalReminderProps } from "./templates/renewal_reminder";
+import { PaymentFailed, type PaymentFailedProps } from "./templates/payment_failed";
+import { WeeklyReport, type WeeklyReportProps } from "./templates/weekly_report";
+import { SpendAlert, type SpendAlertProps } from "./templates/spend_alert";
+import { AccountDeleted, type AccountDeletedProps } from "./templates/account_deleted";
+
+export type TemplateProps = {
+  sign_in_code: SignInCodeProps;
+  download_link: DownloadLinkProps;
+  free_video_ready: FreeVideoReadyProps;
+  batch_ready: BatchReadyProps;
+  runway_low: RunwayLowProps;
+  reconnect_needed: ReconnectNeededProps;
+  post_failed: PostFailedProps;
+  renewal_reminder: RenewalReminderProps;
+  payment_failed: PaymentFailedProps;
+  weekly_report: WeeklyReportProps;
+  spend_alert: SpendAlertProps;
+  account_deleted: AccountDeletedProps;
+};
+export type TemplateName = keyof TemplateProps;
+
+type Entry<P> = {
+  subject: (p: P) => string;
+  component: (p: P) => ReactElement;
+  category: "transactional" | "ops";
+  /** Sign-up-type: never sent to disposable addresses. */
+  signup?: boolean;
+};
+
+export const TEMPLATES: { [K in TemplateName]: Entry<TemplateProps[K]> } = {
+  sign_in_code: { subject: () => "Your BloxReel sign-in code", component: SignInCode, category: "transactional", signup: true },
+  download_link: { subject: () => "Your BloxReel download link", component: DownloadLink, category: "transactional", signup: true },
+  free_video_ready: { subject: () => "Your free video is ready", component: FreeVideoReady, category: "transactional", signup: true },
+  batch_ready: { subject: (p) => `${p.count} ${p.count === 1 ? "video is" : "videos are"} waiting for approval`, component: BatchReady, category: "transactional" },
+  runway_low: { subject: (p) => `Your posts run out on ${p.runOutDate}`, component: RunwayLow, category: "transactional" },
+  reconnect_needed: { subject: (p) => `Reconnect ${p.platform} to keep posting`, component: ReconnectNeeded, category: "transactional" },
+  post_failed: { subject: (p) => `A ${p.platform} post didn't go out`, component: PostFailed, category: "transactional" },
+  renewal_reminder: { subject: (p) => `Your plan renews on ${p.date}`, component: RenewalReminder, category: "transactional" },
+  payment_failed: { subject: () => "Your payment didn't go through", component: PaymentFailed, category: "transactional" },
+  weekly_report: { subject: (p) => `${p.totalViews.toLocaleString("en-US")} views this week`, component: WeeklyReport, category: "transactional" },
+  spend_alert: { subject: (p) => `AI spend alert: $${p.spentUsd.toFixed(2)} of $${p.limitUsd.toFixed(2)}`, component: SpendAlert, category: "ops" },
+  account_deleted: { subject: () => "Your BloxReel account is deleted", component: AccountDeleted, category: "transactional" },
+};
+
+export const SAMPLE_PROPS: TemplateProps = {
+  sign_in_code: { code: "482916" },
+  download_link: { windowsUrl: "https://example.com/dl/win", macUrl: "https://example.com/dl/mac" },
+  free_video_ready: { watchUrl: "https://example.com/v/1", upgradeUrl: "https://example.com/pricing" },
+  batch_ready: { count: 5, reviewUrl: "https://example.com/review" },
+  runway_low: { runOutDate: "Dec 18", makeMoreUrl: "https://example.com/make" },
+  reconnect_needed: { platform: "TikTok", reconnectUrl: "https://example.com/connect" },
+  post_failed: { platform: "YouTube", reason: "YouTube rejected the upload (daily limit reached).", postUrl: "https://example.com/posts/1" },
+  renewal_reminder: { plan: "Pro", amount: "$29.00", date: "Jan 4", manageUrl: "https://example.com/billing", cancelUrl: "https://example.com/billing/cancel" },
+  payment_failed: { updateCardUrl: "https://example.com/billing/card" },
+  weekly_report: { totalViews: 12840, bestVideoTitle: "Boss fight clutch", bestVideoViews: 6120, postsThisWeek: 7, scheduledNextWeek: 7, dashboardUrl: "https://example.com/results" },
+  spend_alert: { spentUsd: 41.5, limitUsd: 50, dashboardUrl: "https://example.com/ops/spend" },
+  account_deleted: { signUpUrl: "https://example.com/signup" },
+};

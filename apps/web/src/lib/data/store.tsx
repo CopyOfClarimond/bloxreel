@@ -6,7 +6,7 @@ import type { Platform } from "@bloxreel/shared";
 import { isDemo } from "@/lib/env";
 import { buildMock, wallClock } from "./mock";
 import { assignSlots, formatSlot } from "./slots";
-import type { DashboardData, Post, PostingSettings, Stats, TiktokOpts, Video } from "./types";
+import type { DashboardData, Game, Post, PostingSettings, Stats, TiktokOpts, Video } from "./types";
 
 export type Status = "loading" | "ready" | "error";
 
@@ -18,7 +18,11 @@ type Actions = {
   postNow(postId: string): Promise<void>;
   moveSlot(postId: string, dir: -1 | 1): Promise<void>;
   setAutopilot(gameId: string, on: boolean): Promise<void>;
-  saveSettings(gameId: string, settings: Partial<PostingSettings>): Promise<void>;
+  saveSettings(gameId: string, settings: Partial<PostingSettings>, extra?: { platforms?: Platform[]; autopilot?: boolean }): Promise<void>;
+  setLessonWeight(lessonId: string, weight: -1 | 0 | 1): Promise<void>;
+  /** returns the new game's id */
+  addGame(name: string, placeId: string): Promise<string>;
+  removeGame(gameId: string): Promise<void>;
   reload(): void;
 };
 
@@ -148,11 +152,38 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
       },
       setAutopilot: (gameId, on) =>
         commit((s) => ({ ...s, games: s.games.map((g) => (g.id === gameId ? { ...g, autopilot: on } : g)) }), saved(), () => a.setAutopilot(gameId, on)),
-      saveSettings: (gameId, settings) =>
+      saveSettings: (gameId, settings, extra) =>
         commit(
-          (s) => ({ ...s, games: s.games.map((g) => (g.id === gameId ? { ...g, settings: { ...g.settings, ...settings } } : g)) }),
-          saved(),
-          () => a.saveSettings(gameId, settings),
+          (s) => ({ ...s, games: s.games.map((g) => (g.id === gameId ? { ...g, ...extra, settings: { ...g.settings, ...settings } } : g)) }),
+          "Settings saved",
+          () => a.saveSettings(gameId, settings, extra),
+        ),
+      setLessonWeight: (id, weight) =>
+        commit((s) => ({ ...s, lessons: s.lessons.map((l) => (l.id === id ? { ...l, weight } : l)) }), null, () => a.setLessonWeight(id, weight)),
+      async addGame(name, placeId) {
+        const id = `place-${placeId}`;
+        const game: Game = {
+          id, name, placeId, autopilot: false,
+          platforms: ref.current.account.socials.filter((x) => x.connected).map((x) => x.platform),
+          settings: { times: ["18:00"], perDay: 1, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, tiktok: null },
+        };
+        await commit((s) => ({ ...s, games: [...s.games, game] }), "Game added. Open it in Studio from the desktop app to make videos.", () => a.addGame(name, placeId));
+        return id;
+      },
+      removeGame: (gameId) =>
+        commit(
+          (s) => {
+            const gone = new Set(s.videos.filter((v) => v.gameId === gameId).map((v) => v.id));
+            return {
+              ...s,
+              games: s.games.filter((g) => g.id !== gameId),
+              videos: s.videos.filter((v) => v.gameId !== gameId),
+              posts: s.posts.filter((p) => !gone.has(p.videoId)),
+              lessons: s.lessons.filter((l) => l.gameId !== gameId),
+            };
+          },
+          "Game removed",
+          () => a.removeGame(gameId),
         ),
       reload() {
         setStatus("loading");

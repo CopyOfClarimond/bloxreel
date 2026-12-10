@@ -75,7 +75,7 @@ export function createTikTok(cfg: TikTokConfig): TikTokAdapter {
         {
           method: "PUT",
           headers: { "content-type": "video/mp4", "content-range": `bytes ${start}-${end - 1}/${video.sizeBytes}` },
-          body: await video.read(start, end),
+          body: new Uint8Array(await video.read(start, end)), // copy onto a plain ArrayBuffer (fetch BodyInit type)
         },
         t,
       );

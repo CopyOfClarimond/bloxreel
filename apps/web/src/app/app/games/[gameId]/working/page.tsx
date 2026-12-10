@@ -1,5 +1,5 @@
-import ComingNext from "@/components/dash/ComingNext";
+import WorkingView from "@/components/dash/WorkingView";
 
 export default function Page() {
-  return <ComingNext title="What's working" />;
+  return <WorkingView />;
 }

@@ -101,7 +101,7 @@ export function buildMock(now: number): DashboardData {
     const g = i < 9 ? "pet-hatch" : "banana-obby";
     const game = GAMES.find((x) => x.id === g)!;
     const v = add(g, "posted", 60 + i * 20);
-    const slotAt = now - (i * 0.8 + 0.4) * DAY;
+    const slotAt = now - (i * 1.2 + 0.4) * DAY; // spreads posts over two weeks so 'this week vs last week' has both
     const base = 400 + Math.floor(rnd() * rnd() * 60_000);
     const perPlatform: Stats["perPlatform"] = {};
     for (const platform of game.platforms as Platform[]) {
@@ -127,10 +127,10 @@ export function buildMock(now: number): DashboardData {
     posts,
     stats,
     lessons: [
-      { id: "l1", gameId: "pet-hatch", title: "Hatch reveals win", detail: "Videos that open on the egg opening get 2.1x more views than walking shots.", trend: "up" },
-      { id: "l2", gameId: "pet-hatch", title: "6 PM beats noon", detail: "Evening posts reach about 40% more viewers on TikTok.", trend: "up" },
-      { id: "l3", gameId: "pet-hatch", title: "Long intros lose people", detail: "Clips over 40 seconds lose most viewers before the payoff.", trend: "down" },
-      { id: "l4", gameId: "pet-hatch", title: "Captions with a question", detail: "Questions in the caption lift comments, views stay flat.", trend: "flat" },
+      { id: "l1", gameId: "pet-hatch", title: "Rarity reveals get 2.3x more views than upgrades", detail: "Videos that open on the egg opening beat walking shots.", trend: "up", videos: 14, confidence: 0.85, experiment: "Open on the rarest hatch", weight: 0 },
+      { id: "l2", gameId: "pet-hatch", title: "6 PM posts reach about 40% more people than noon", detail: "Evening posts reach more viewers on TikTok.", trend: "up", videos: 9, confidence: 0.6, experiment: "Move noon posts to 6 PM", weight: 0 },
+      { id: "l3", gameId: "pet-hatch", title: "Clips over 40 seconds lose most viewers early", detail: "People leave before the payoff.", trend: "down", videos: 11, confidence: 0.7, experiment: "Keep clips under 30 seconds", weight: 0 },
+      { id: "l4", gameId: "pet-hatch", title: "A question in the caption lifts comments, not views", detail: "Views stay flat.", trend: "flat", videos: 6, confidence: 0.35, experiment: "End captions with a question", weight: 0 },
     ],
     account: {
       email: "dev@petsim.example",

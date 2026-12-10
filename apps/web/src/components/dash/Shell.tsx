@@ -4,10 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { CreditCard, Link2, Menu as MenuIcon, Monitor, Plus, X } from "lucide-react";
-import { Toaster, toast } from "sonner";
+import { Toaster } from "sonner";
 import { PLANS } from "@bloxreel/shared";
 import { isDemo } from "@/lib/env";
 import { useDashboard } from "@/lib/data/store";
+import AddGame from "./AddGame";
 import Odometer from "./Odometer";
 import Overlay from "./Overlay";
 import VideoThumb from "./VideoThumb";
@@ -30,7 +31,7 @@ function subscribeMobile(cb: () => void) {
 }
 const useIsMobile = () => useSyncExternalStore(subscribeMobile, () => window.matchMedia("(max-width: 767px)").matches, () => false);
 
-function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
+function SidebarContent({ onNavigate, onAdd }: { onNavigate?: () => void; onAdd: () => void }) {
   const d = useDashboard();
   const path = usePathname();
   const link = (active: boolean) =>
@@ -57,7 +58,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               </Link>
             );
           })}
-        <button type="button" onClick={() => toast("Adding games arrives in part 2")} className="btn btn-quiet mt-1 justify-start">
+        <button type="button" onClick={() => (onAdd(), onNavigate?.())} className="btn btn-quiet mt-1 justify-start">
           <Plus size={16} aria-hidden /> Add game
         </button>
       </nav>
@@ -94,12 +95,13 @@ export default function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const mobile = useIsMobile();
   const [drawer, setDrawer] = useState(false);
+  const [adding, setAdding] = useState(false);
   const low = d.account.runwayDays <= 3;
 
   return (
     <div className="min-h-dvh">
       <aside className="fixed inset-y-0 left-0 hidden w-[264px] border-r border-line bg-surface md:block">
-        <SidebarContent />
+        <SidebarContent onAdd={() => setAdding(true)} />
       </aside>
       <div className="md:pl-[264px]">
         {isDemo && <div className="bg-amber-400/15 px-4 py-2 text-center text-sm font-medium text-amber-200">Demo mode: sample data, nothing is saved.</div>}
@@ -127,11 +129,12 @@ export default function Shell({ children }: { children: ReactNode }) {
               <button type="button" aria-label="Close menu" onClick={close} className="btn btn-quiet absolute right-3 top-3 z-10 size-9 !p-0">
                 <X size={16} aria-hidden />
               </button>
-              <SidebarContent onNavigate={close} />
+              <SidebarContent onNavigate={close} onAdd={() => setAdding(true)} />
             </>
           )}
         </Overlay>
       )}
+      {adding && <AddGame onClose={() => setAdding(false)} />}
       <Toaster
         theme="dark" position={mobile ? "top-center" : "bottom-right"} closeButton
         style={{ "--normal-bg": "var(--surface)", "--normal-text": "var(--text)", "--normal-border": "var(--line)" } as React.CSSProperties}

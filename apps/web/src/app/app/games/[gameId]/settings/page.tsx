@@ -1,5 +1,5 @@
-import ComingNext from "@/components/dash/ComingNext";
+import SettingsView from "@/components/dash/SettingsView";
 
 export default function Page() {
-  return <ComingNext title="Settings" />;
+  return <SettingsView />;
 }
