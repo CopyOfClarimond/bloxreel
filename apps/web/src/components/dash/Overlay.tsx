@@ -1,0 +1,73 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Modal side panel: scrim, focus trap, Esc, animated in and out. `side="sheet"` = bottom sheet on mobile, right panel on desktop. */
+export default function Overlay({
+  side, label, onClose, className = "", children,
+}: { side: "left" | "right" | "sheet"; label: string; onClose: () => void; className?: string; children: (close: () => void) => ReactNode }) {
+  const [closing, setClosing] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+
+  const close = useCallback(() => {
+    if (closing) return;
+    setClosing(true);
+    setTimeout(onClose, 150);
+  }, [closing, onClose]);
+
+  const closeRef = useRef(close);
+  useEffect(() => {
+    closeRef.current = close;
+  });
+
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    const p = panel.current;
+    (p?.querySelector<HTMLElement>("[data-autofocus]") ?? p?.querySelector<HTMLElement>(FOCUSABLE) ?? p)?.focus();
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return closeRef.current();
+      if (e.key !== "Tab" || !p) return;
+      const f = [...p.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      if (!f.length) return;
+      const first = f[0];
+      const last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+      prev?.focus?.();
+    };
+  }, []);
+
+  const pos =
+    side === "left" ? "inset-y-0 left-0 w-[280px] max-w-[85vw]"
+    : side === "right" ? "inset-y-0 right-0 w-[480px] max-w-full"
+    : "inset-0 md:left-auto md:w-[480px]";
+
+  return createPortal(
+    <div className="fixed inset-0 z-50">
+      <div className="ov-scrim absolute inset-0 bg-black/60" data-closing={closing || undefined} onClick={close} aria-hidden />
+      <div
+        ref={panel} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}
+        data-side={side} data-closing={closing || undefined}
+        className={`ov-panel absolute overflow-y-auto border-line bg-bg shadow-card outline-none md:border-l ${pos} ${className}`}
+      >
+        {children(close)}
+      </div>
+    </div>,
+    document.body,
+  );
+}

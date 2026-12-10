@@ -1,0 +1,141 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { CreditCard, Link2, Menu as MenuIcon, Monitor, Plus, X } from "lucide-react";
+import { Toaster, toast } from "sonner";
+import { PLANS } from "@bloxreel/shared";
+import { isDemo } from "@/lib/env";
+import { useDashboard } from "@/lib/data/store";
+import Odometer from "./Odometer";
+import Overlay from "./Overlay";
+import VideoThumb from "./VideoThumb";
+import { Skeleton } from "./ui";
+
+export const GAME_TABS = [
+  { slug: "approve", label: "To approve" },
+  { slug: "scheduled", label: "Scheduled" },
+  { slug: "posted", label: "Posted" },
+  { slug: "working", label: "What's working" },
+  { slug: "settings", label: "Settings" },
+] as const;
+
+const SECTIONS: Record<string, string> = { socials: "Socials", billing: "Billing", devices: "Devices" };
+
+function subscribeMobile(cb: () => void) {
+  const m = window.matchMedia("(max-width: 767px)");
+  m.addEventListener("change", cb);
+  return () => m.removeEventListener("change", cb);
+}
+const useIsMobile = () => useSyncExternalStore(subscribeMobile, () => window.matchMedia("(max-width: 767px)").matches, () => false);
+
+function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
+  const d = useDashboard();
+  const path = usePathname();
+  const link = (active: boolean) =>
+    `flex items-center gap-3 rounded-[12px] px-3 py-2 text-sm font-semibold transition-colors duration-150 hover:bg-white/[0.06] ${active ? "bg-white/[0.08] text-text" : "text-muted"}`;
+  return (
+    <div className="flex h-full flex-col gap-4 p-4">
+      <Link href="/app" onClick={onNavigate} className="font-display text-xl font-black tracking-tight">
+        BloxReel
+      </Link>
+      <nav aria-label="Games" className="flex flex-col gap-1">
+        <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-muted">Games</p>
+        {d.status === "loading" && [0, 1].map((i) => <Skeleton key={i} className="h-12" />)}
+        {d.status !== "loading" &&
+          d.games.map((g) => {
+            const waiting = d.videos.filter((v) => v.gameId === g.id && v.status === "awaiting_approval").length;
+            return (
+              <Link key={g.id} href={`/app/games/${g.id}/approve`} onClick={onNavigate} className={link(path.startsWith(`/app/games/${g.id}/`))}>
+                <span className="w-6 shrink-0 overflow-hidden rounded-[5px] border border-white/15">
+                  <VideoThumb id={g.id} hookText={g.name} />
+                </span>
+                <span className="min-w-0 flex-1 truncate">{g.name}</span>
+                <span className={`size-2 shrink-0 rounded-full ${waiting ? "bg-amber-400" : "bg-emerald-400"}`} />
+                <span className="sr-only">{waiting ? `${waiting} to approve` : "all caught up"}</span>
+              </Link>
+            );
+          })}
+        <button type="button" onClick={() => toast("Adding games arrives in part 2")} className="btn btn-quiet mt-1 justify-start">
+          <Plus size={16} aria-hidden /> Add game
+        </button>
+      </nav>
+      <div className="mt-auto flex flex-col gap-1">
+        {[
+          { slug: "socials", icon: Link2 },
+          { slug: "billing", icon: CreditCard },
+          { slug: "devices", icon: Monitor },
+        ].map(({ slug, icon: Icon }) => (
+          <Link key={slug} href={`/app/${slug}`} onClick={onNavigate} className={link(path === `/app/${slug}`)}>
+            <Icon size={16} aria-hidden /> {SECTIONS[slug]}
+          </Link>
+        ))}
+        <div className="mt-2 flex items-center gap-3 rounded-[14px] border border-line p-2.5">
+          <span className="grid size-9 place-items-center rounded-full bg-white/10 font-display text-sm font-black">{d.account.email[0].toUpperCase()}</span>
+          <span className="min-w-0 text-xs">
+            <span className="block font-semibold">{PLANS[d.account.plan].label} plan</span>
+            <span className="block truncate text-muted">{d.account.email}</span>
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function titleFor(path: string) {
+  const [, , a, , tab] = path.split("/");
+  if (a === "games") return GAME_TABS.find((t) => t.slug === tab)?.label ?? "Game";
+  return SECTIONS[a] ?? "Dashboard";
+}
+
+export default function Shell({ children }: { children: ReactNode }) {
+  const d = useDashboard();
+  const path = usePathname();
+  const mobile = useIsMobile();
+  const [drawer, setDrawer] = useState(false);
+  const low = d.account.runwayDays <= 3;
+
+  return (
+    <div className="min-h-dvh">
+      <aside className="fixed inset-y-0 left-0 hidden w-[264px] border-r border-line bg-surface md:block">
+        <SidebarContent />
+      </aside>
+      <div className="md:pl-[264px]">
+        {isDemo && <div className="bg-amber-400/15 px-4 py-2 text-center text-sm font-medium text-amber-200">Demo mode: sample data, nothing is saved.</div>}
+        <header className="sticky top-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-bg/85 px-4 py-3 backdrop-blur md:px-8">
+          <button type="button" aria-label="Open menu" onClick={() => setDrawer(true)} className="btn btn-quiet size-10 !p-0 md:hidden">
+            <MenuIcon size={18} aria-hidden />
+          </button>
+          <h1 className="mr-auto font-display text-xl font-extrabold tracking-tight md:text-2xl">{titleFor(path)}</h1>
+          <p className="hidden items-center gap-1.5 text-xs text-muted lg:flex">
+            <Monitor size={14} aria-hidden /> Make videos in the desktop app
+          </p>
+          <span className="flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1.5 text-sm font-semibold">
+            <Odometer value={d.account.videosLeft} /> <span className="text-muted">videos left</span>
+          </span>
+          <span className={`rounded-full border px-3 py-1.5 text-sm font-semibold tabular-nums ${low ? "border-amber-400/40 bg-amber-400/10 text-amber-300" : "border-line bg-surface text-muted"}`}>
+            {d.account.runwayDays} days of posts left
+          </span>
+        </header>
+        <main className="p-4 md:p-8">{children}</main>
+      </div>
+      {drawer && (
+        <Overlay side="left" label="Menu" onClose={() => setDrawer(false)} className="bg-surface">
+          {(close) => (
+            <>
+              <button type="button" aria-label="Close menu" onClick={close} className="btn btn-quiet absolute right-3 top-3 z-10 size-9 !p-0">
+                <X size={16} aria-hidden />
+              </button>
+              <SidebarContent onNavigate={close} />
+            </>
+          )}
+        </Overlay>
+      )}
+      <Toaster
+        theme="dark" position={mobile ? "top-center" : "bottom-right"} closeButton
+        style={{ "--normal-bg": "var(--surface)", "--normal-text": "var(--text)", "--normal-border": "var(--line)" } as React.CSSProperties}
+      />
+    </div>
+  );
+}

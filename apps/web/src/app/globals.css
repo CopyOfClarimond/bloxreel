@@ -187,3 +187,55 @@ p { text-wrap: pretty; }
 .shadow-card { box-shadow: var(--shadow-card); }
 a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid #fff; outline-offset: 3px; border-radius: 6px; }
 .fade-x { -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+
+/* ---------- dashboard ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14px; font-weight: 600; white-space: nowrap;
+  transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 120ms ease-out;
+}
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-quiet { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); color: var(--text); }
+.btn-danger { background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; }
+.btn-block {
+  color: #0a0a0a; font-weight: 800; background: var(--accent); border: 3px solid #000; box-shadow: 4px 4px 0 var(--accent-shadow);
+  transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 120ms ease-out;
+}
+.btn-block:active:not(:disabled) { transform: translate(3px, 3px) scale(0.97); box-shadow: 1px 1px 0 var(--accent-shadow); }
+.btn-block:disabled { box-shadow: 4px 4px 0 rgba(255, 255, 255, 0.08); background: #3f3f46; color: #a1a1aa; }
+@media (hover: hover) {
+  .btn-quiet:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); border-color: rgba(255, 255, 255, 0.22); }
+  .btn-danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.22); }
+  .btn-block:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--accent-shadow); }
+}
+.field {
+  height: 40px; border-radius: 12px; padding: 0 12px; font-size: 14px; color: var(--text);
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.field:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+@keyframes dash-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes dash-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes sheet-right { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes sheet-left { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes scrim-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+
+.anim-in { animation: dash-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.anim-item { animation: dash-rise 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 30ms); }
+.pop-menu { animation: dash-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: top right; }
+.bob { animation: bob 2.4s ease-in-out infinite; }
+.sway { animation: sway 3s ease-in-out infinite; }
+
+.ov-scrim { animation: scrim-in 160ms ease-out both; }
+.ov-panel { animation-duration: 200ms; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); animation-fill-mode: both; }
+.ov-panel[data-side="right"] { animation-name: sheet-right; }
+.ov-panel[data-side="left"] { animation-name: sheet-left; }
+.ov-panel[data-side="sheet"] { animation-name: sheet-up; }
+@media (min-width: 768px) { .ov-panel[data-side="sheet"] { animation-name: sheet-right; } }
+.ov-scrim[data-closing], .ov-panel[data-closing] { animation-direction: reverse; animation-duration: 150ms; animation-fill-mode: both; }
+.ov-panel[data-closing] { animation-timing-function: ease-in; }
+@keyframes bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
