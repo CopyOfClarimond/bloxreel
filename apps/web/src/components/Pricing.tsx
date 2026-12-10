@@ -5,6 +5,7 @@ import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { BellRing, Check, ChevronDown, Gift, MousePointerClick, ShieldCheck } from "lucide-react";
+import { PLANS, PACKS as PACK_DATA, pricePerVideo } from "@bloxreel/shared";
 import { SIGNUP_HREF } from "@/lib/site";
 import CtaButton from "./CtaButton";
 import ScrollWords from "./ScrollWords";
@@ -41,7 +42,7 @@ const COMPARE: [string, string | boolean, string | boolean][] = [
   ["Weekly learning from your stats", Y, Y],
   ["Priority rendering", N, Y],
 ];
-const PACKS = ["+10 videos · $9", "+30 videos · $24", "+90 videos · $65"];
+const PACKS = PACK_DATA.map((p) => `+${p.videos} videos · $${p.priceUsd}`);
 
 function Features({ items }: { items: string[] }) {
   return (
@@ -225,10 +226,10 @@ export default function Pricing() {
       <div data-plans className="mx-auto mt-14 grid max-w-[920px] grid-cols-1 gap-5 md:grid-cols-2" style={{ perspective: 1400 }}>
         <div data-plan="l" className="flex flex-col rounded-[24px] border border-line bg-surface p-7 shadow-card">
           <h3 className="text-[18px] font-extrabold text-white">Starter</h3>
-          <Price m={29} y={24} billed={290} yearly={yearly} />
+          <Price m={PLANS.cheap.priceMonthlyUsd} y={Math.floor(PLANS.cheap.priceYearlyUsd / 12)} billed={PLANS.cheap.priceYearlyUsd} yearly={yearly} />
           <p className="mt-2 text-[14px] text-muted">Real gameplay, edited and posted for you.</p>
           <p className="mt-2 text-[13px] tabular-nums text-white/80">
-            {yearly ? "≈ $0.81" : "≈ $0.97"} per video · editors often charge $25+ per short
+            ≈ ${pricePerVideo("cheap", yearly).toFixed(2)} per video · editors often charge $25+ per short
           </p>
           <Features items={STARTER} />
           <div className="mt-auto pt-8">
@@ -259,10 +260,10 @@ export default function Pricing() {
                 Most popular
               </span>
               <h3 className="relative text-[18px] font-extrabold text-white">Pro</h3>
-              <Price m={49} y={40} billed={490} yearly={yearly} />
+              <Price m={PLANS.pro.priceMonthlyUsd} y={Math.floor(PLANS.pro.priceYearlyUsd / 12)} billed={PLANS.pro.priceYearlyUsd} yearly={yearly} />
               <p className="relative mt-2 text-[14px] text-muted">Everything in Starter, plus AI cinematic hooks.</p>
               <p className="relative mt-2 text-[13px] tabular-nums text-white/80">
-                {yearly ? "≈ $1.36" : "≈ $1.63"} per video, AI hooks included
+                ≈ ${pricePerVideo("pro", yearly).toFixed(2)} per video, AI hooks included
               </p>
               <Features items={PRO} />
               <div className="relative mt-auto pt-8">
