@@ -27,7 +27,8 @@ function SignIn({ onDone }: { onDone: () => void }) {
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
   const stop = useRef(false);
-  useEffect(() => () => { stop.current = true; }, []);
+  // Reset on mount: React dev mounts twice, and a leftover `true` made the poll loop quit before the first poll.
+  useEffect(() => { stop.current = false; return () => { stop.current = true; }; }, []);
 
   const start = async () => {
     setBusy(true); setErr(undefined);

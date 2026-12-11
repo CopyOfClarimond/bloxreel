@@ -102,10 +102,6 @@ function Mobile({ email }: { email: string }) {
   );
 }
 
-function Ring({ className = "" }: { className?: string }) {
-  return <span aria-hidden className={`ob-ring pointer-events-none absolute inset-0 rounded-md border-2 border-sky-300 ${className}`} />;
-}
-
 function Desktop() {
   const [linked, setLinked] = useState(false);
   return (
@@ -117,7 +113,7 @@ function Desktop() {
         <Download size={20} aria-hidden strokeWidth={3} />
         Download for Windows
       </a>
-      <span className="ml-4 text-[14px] tabular-nums text-muted">≈ 10 MB</span>
+      <span className="ml-4 text-[14px] tabular-nums text-muted">≈ 100 MB</span>
 
       <ol className="mt-10 space-y-4">
         <li className={`${card} p-5`}>
@@ -127,29 +123,7 @@ function Desktop() {
         </li>
         <li className={`${card} p-5`}>
           <p className="text-[16px] font-semibold">
-            <span className="mr-2 tabular-nums text-muted">2</span>If Windows shows &ldquo;Windows protected your PC&rdquo;: click <b>More info</b>, then <b>Run anyway</b>
-          </p>
-          <div aria-hidden className="mt-4 overflow-hidden rounded-lg border border-line bg-[#1f5aa6] text-white">
-            <div className="p-5">
-              <p className="text-[17px] font-semibold">Windows protected your PC</p>
-              <p className="mt-2 text-[12px] text-white/80">Microsoft Defender SmartScreen prevented an unrecognized app from starting.</p>
-              <span className="relative mt-3 inline-block px-1 py-0.5 text-[12px] font-semibold underline">
-                More info
-                <Ring />
-              </span>
-            </div>
-            <div className="flex justify-end gap-2 bg-black/20 p-3">
-              <span className="relative rounded-sm bg-white px-4 py-1.5 text-[12px] font-semibold text-black">
-                Run anyway
-                <Ring />
-              </span>
-              <span className="rounded-sm border border-white/60 px-4 py-1.5 text-[12px] font-semibold">Don&apos;t run</span>
-            </div>
-          </div>
-        </li>
-        <li className={`${card} p-5`}>
-          <p className="text-[16px] font-semibold">
-            <span className="mr-2 tabular-nums text-muted">3</span>The app opens and asks to link: approve in your browser
+            <span className="mr-2 tabular-nums text-muted">2</span>The app opens and asks to link: approve in your browser
           </p>
         </li>
       </ol>
