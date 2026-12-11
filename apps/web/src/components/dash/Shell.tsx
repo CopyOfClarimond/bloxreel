@@ -98,6 +98,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const [adding, setAdding] = useState(false);
   const low = d.account.runwayDays <= 3;
   const router = useRouter();
+  const left = d.account.videosLeft + d.account.packVideos; // pack videos count too (billing shows the same total)
 
   // If the desktop app takes focus (blur / tab hidden) within 1.5 s it opened; otherwise offer the download.
   const filmWeek = () => {
@@ -125,7 +126,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             <MenuIcon size={18} aria-hidden />
           </button>
           <h1 className="mr-auto font-display text-xl font-extrabold tracking-tight md:text-2xl">{titleFor(path)}</h1>
-          {d.account.videosLeft === 0 ? (
+          {left === 0 ? (
             <Link href="/app/upgrade" className="btn btn-block !h-9 !px-3 text-sm">
               <Clapperboard size={16} aria-hidden /> Get videos to film
             </Link>
@@ -137,7 +138,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             </button>
           )}
           <span className="flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1.5 text-sm font-semibold">
-            <Odometer value={d.account.videosLeft} /> <span className="text-muted">videos left</span>
+            <Odometer value={left} /> <span className="text-muted">videos left</span>
           </span>
           <span className={`rounded-full border px-3 py-1.5 text-sm font-semibold tabular-nums ${low ? "border-amber-400/40 bg-amber-400/10 text-amber-300" : "border-line bg-surface text-muted"}`}>
             {d.account.runwayDays} days of posts left

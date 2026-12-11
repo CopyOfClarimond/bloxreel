@@ -4,7 +4,7 @@ import { z } from "zod";
 import { isDemo } from "@/lib/env";
 import { desktopRoute, fail, killSwitch, unavailable } from "@/lib/server/guard";
 import { enqueue, runBrain } from "@/lib/server/hooks";
-import { fallbackRecipe, pickPlanned, type MomentRow } from "@/lib/server/recipe";
+import { fallbackRecipe, pickPlanned, pickTrack, type MomentRow } from "@/lib/server/recipe";
 import { UUID_RE } from "@/lib/server/uploads";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 
@@ -24,6 +24,7 @@ export const POST = desktopRoute({
       // Demo has no database: the clip ids the desktop sends (or one made up) become 6 s shots.
       const ids = body.clipIds?.length ? body.clipIds : [randomUUID()];
       const recipe = fallbackRecipe(ids.map((id) => ({ id, start_s: 0, end_s: 6, heuristic_score: 0 })), "Demo game");
+      recipe.music.trackId = pickTrack("hype");
       return Response.json({ recipe, isTrial: false });
     }
     const db = createAdminSupabase();
@@ -65,6 +66,8 @@ export const POST = desktopRoute({
       return null; // brain down: plain fallback edit instead of a 500
     });
     const recipe = pickPlanned(planned, new Set(moments.map((m) => m.id))) ?? fallbackRecipe(moments, gameName, videoType);
+    // The server picks the track from the game's music vibe; the brain always says "auto".
+    recipe.music.trackId = pickTrack((game?.profile as { contentSettings?: { music?: string } } | null)?.contentSettings?.music);
 
     // Only the first writer wins; a racing call returns what was saved.
     const { data: saved } = await db.from("videos").update({ recipe, updated_at: new Date().toISOString() }).eq("id", v.id).is("recipe", null).select("id");

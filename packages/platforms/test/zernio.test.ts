@@ -72,6 +72,9 @@ describe("zernio", () => {
     expect(calls[2].url).toContain("profileId=PR1");
     await expect(c.deleteAccount("A1")).resolves.toBeUndefined();
     expect(calls[3].url).toContain("purge=true");
+    await expect(c.deleteProfile("PR1")).resolves.toBeUndefined();
+    expect(calls[4]).toMatchObject({ url: expect.stringMatching(/\/profiles\/PR1$/) });
+    expect(calls[4].init.method).toBe("DELETE");
   });
 
   it("webhook signature", () => {

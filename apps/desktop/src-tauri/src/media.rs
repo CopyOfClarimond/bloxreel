@@ -85,14 +85,3 @@ pub async fn ffprobe(app: AppHandle, path: String) -> Result<String, String> {
     }
     if code == Some(0) { Ok(String::from_utf8_lossy(&out).into_owned()) } else { Err(format!("ffprobe failed ({code:?})")) }
 }
-
-/// Font / music / pop sfx for the edit. shortcut: nothing downloads them yet (asset pack route not built);
-/// they must be placed in <work>/assets by hand until then.
-#[tauri::command]
-pub fn asset_path(app: AppHandle, name: String) -> Result<String, String> {
-    if name.contains(['/', '\\']) || name.contains("..") {
-        return Err("bad asset name".into());
-    }
-    let p = work_dir_path(&app)?.join("assets").join(&name);
-    if p.exists() { Ok(p.to_string_lossy().into_owned()) } else { Err(format!("asset missing: {name}")) }
-}

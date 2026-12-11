@@ -49,8 +49,8 @@ Stack: Next.js/Vercel · Supabase (Postgres + Auth) · Trigger.dev · **Paddle**
 | Upstash Redis | Rate limits (`@upstash/ratelimit`) | free: 500K commands/mo |
 | Sentry | Errors in web, jobs, desktop | free: 5K errors/mo, 1 user |
 | Anthropic / Higgsfield | AI | per use |
-| Google Cloud | Two OAuth clients: sign-in, YouTube | free |
-| TikTok for Developers / Meta for Developers | Posting APIs | free |
+| Google Cloud | OAuth client for sign-in (One Tap) | free |
+| Zernio | Posting API for TikTok, YouTube Shorts, Instagram Reels (holds the social tokens) | per connected account |
 | Azure Trusted Signing | Signing the Windows installer | ~$10/mo |
 
 **Paddle checks the business before it can sell** (live website, pricing, Terms, Refund Policy, Privacy). It also has an acceptable-use list; confirm AI video tools are allowed (verify). Apply early, in parallel with the platform reviews.
@@ -110,7 +110,7 @@ All tables have RLS on, owner-only `select`, and no client writes.
 | `batches` | game_id, status, requested, made | Max 1 running batch per user |
 | `videos` | batch_id, game_id, type, recipe jsonb, status, master_key, preview_key, bytes, duration_s, is_trial, has_ai, error | `reserved → recording → uploading → validating → ready → awaiting_approval → approved → posted` (or `failed`, `refunded`, `rejected`) |
 | `posts` | video_id, social_account_id, platform, title, caption, hashtags, platform_opts jsonb, slot_at, status, platform_post_id, attempts, last_error, run_id | One per video × platform |
-| `social_accounts` | platform, platform_user_id, handle, access_enc, refresh_enc, key_version, expires_at, scopes, status | AES-256-GCM, key outside the DB |
+| `social_accounts` | platform, platform_user_id, handle, zernio_account_id (unique), status | Tokens are held by Zernio, we store none. `zernio_account_id` is not readable by users (column-level grant). `profiles.zernio_profile_id` (unique) is the user's Zernio profile, own-row select only |
 | `post_stats` | post_id, checkpoint (`24h`/`72h`/`7d`), metrics jsonb | |
 | `ai_usage` | user_id, video_id, provider, model, tokens_in, tokens_out, seconds, cost_usd | Cost per video + spend caps |
 | `moments` | video_id, clip_key, start_s, end_s, signals jsonb, heuristic_score, ai_score, used | Viral-moment candidates (FORMATS §3) |
@@ -190,7 +190,7 @@ Desktop                                     Server
 
 **Publishing (Trigger.dev)**
 - On slotting: `publish-post` with `{delay: slot_at, idempotencyKey: 'post:'+id}`. Re-slot = `runs.cancel` + new run.
-- At run time: token refresh if needed → platform limit check (IG `content_publishing_limit`, TikTok `creator_info` + max duration, our YouTube daily counter) → adapter publish → save id → schedule stats at +24 h / +72 h / +7 d.
+- At run time: platform limit check (IG `content_publishing_limit`, TikTok `creator_info` + max duration, our YouTube daily counter) → adapter publish → save id → schedule stats at +24 h / +72 h / +7 d.
 - Retries: 3 with backoff on 5xx/network. **Auth errors don't retry**: status `needs_reconnect`, email + bell, and the post stays queued (never lost).
 - AI videos: YouTube `containsSyntheticMedia=true`, TikTok `is_aigc=true`.
 
@@ -204,7 +204,7 @@ Desktop                                     Server
 | `publish-post` | delayed to the slot | publish + schedule stats |
 | `pull-stats` | +24 h, +72 h, +7 d | stats → `post_stats` |
 | `study-game` | weekly + 72 h after a batch | Claude ranks winners/losers → `lessons` |
-| `refresh-tokens` | daily | IG tokens <10 days left; dead tokens → `needs_reconnect` + email |
+| `refresh-tokens` | daily | Zernio refreshes tokens; dead accounts (webhook `account.disconnected`) → `needs_reconnect` + email |
 | `lifecycle` | hourly | app not linked 1 h/24 h · free video unpaid 1 h/24 h/day 5 (deleted day 7) · runway ≤3 days · stopped posting · videos unused 7 days before month end · win-back day 30. Checks `email_log`, stops once the user acts |
 | `renewal-reminder` | daily | Email 3 days before every renewal (paywall promise, GROWTH §4) |
 | `weekly-report` | weekly | Views this week, best video, next batch plan |
@@ -213,14 +213,16 @@ Desktop                                     Server
 
 ### Platforms
 
+Platform apps, OAuth and token refresh are handled by Zernio. The scopes and token lifetimes below are Zernio's concern, kept as reference for limits.
+
 | Platform | Scopes | Tokens | Upload |
 |---|---|---|---|
 | YouTube | `youtube.upload`, `youtube.readonly`, `yt-analytics.readonly` | 1 h access, refresh (7 days in Testing) | Resumable, streamed from R2 |
 | TikTok | `user.info.basic`, `video.publish`, `video.upload`, `video.list` | 24 h / 365 d | `FILE_UPLOAD` chunks 5–64 MB from the worker (no domain verification needed) |
 | Instagram | `instagram_business_basic`, `instagram_business_content_publish`, `instagram_business_manage_insights` | 60 d, daily refresh | Container from a signed R2 URL (1 h) → poll → `media_publish` |
 
-- `/api/social/[platform]/connect` (state + PKCE in an httpOnly cookie, 10 min) → `/callback` → encrypt → upsert.
-- One adapter per platform in `packages/shared/platforms/` with `refresh / publish / stats / revoke`.
+- `/api/social/[platform]/connect` (state + PKCE in an httpOnly cookie, 10 min) → `/callback` → Zernio connect → upsert `zernio_account_id`.
+- One Zernio adapter in `packages/platforms/` with `publish / stats / revoke`.
 
 ---
 
@@ -320,7 +322,7 @@ Desktop                                     Server
 
 ### 11.10 Content and legal abuse
 - At connect, the user ticks "I own or may promote this game" (timestamp stored).
-- Posting only goes to social accounts the user connected through OAuth. We can't post to anyone else's account.
+- Posting only goes to social accounts the user connected through Zernio. We can't post to anyone else's account.
 - ToS: no posting others' games, no harmful content. Repeated abuse → `blocked_at`.
 
 ---
@@ -362,8 +364,7 @@ SUPABASE_SERVICE_ROLE_KEY  R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R
 ANTHROPIC_API_KEY  HIGGSFIELD_KEY HIGGSFIELD_SECRET
 PADDLE_API_KEY  PADDLE_WEBHOOK_SECRET  PADDLE_ENV
 UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN  SENTRY_AUTH_TOKEN
-GOOGLE_YT_CLIENT_ID/SECRET  TIKTOK_CLIENT_KEY/SECRET  META_APP_ID/SECRET
-TOKEN_KEY TOKEN_KEY_VERSION  TURNSTILE_SECRET  RESEND_API_KEY  TRIGGER_SECRET_KEY
+ZERNIO_API_KEY  ZERNIO_WEBHOOK_SECRET  TURNSTILE_SECRET  RESEND_API_KEY  TRIGGER_SECRET_KEY
 KILL_SWITCH  AI_DAILY_ALERT_USD  AI_USER_MONTHLY_CAP_USD
 # public by design
 NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY NEXT_PUBLIC_PADDLE_CLIENT_TOKEN

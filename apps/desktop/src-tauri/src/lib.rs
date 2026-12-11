@@ -130,7 +130,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             api::config, api::api_call, api::device_start, api::device_poll, api::sign_out,
             mcp::studio_status, mcp::mcp_connect, mcp::mcp_call, mcp::director_run,
-            media::work_dir, media::ffmpeg_run, media::ffmpeg_cancel, media::ffprobe, media::asset_path,
+            media::work_dir, media::ffmpeg_run, media::ffmpeg_cancel, media::ffprobe,
             upload::upload_video, open_preview, take_film_week,
         ])
         .run(tauri::generate_context!())

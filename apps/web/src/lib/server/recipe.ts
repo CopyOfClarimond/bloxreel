@@ -32,11 +32,18 @@ export function fallbackRecipe(moments: MomentRow[], gameName: string, videoType
     lengthS: Math.min(45, Math.max(15, Math.round(total))),
     shots,
     captions: [],
-    music: { trackId: "default", energy: "mid" },
+    music: { trackId: "auto", energy: "mid" },
     endCard: { gameName: gameName.slice(0, 60), cta: "Play now" },
     experimental: false,
     language: "en",
   });
+}
+
+const VIBES = ["hype", "chill", "funny", "epic"] as const;
+// Track ids match assets/music/manifest.json ("<vibe>-<1..4>"); an unknown vibe falls back to hype.
+export function pickTrack(vibe: unknown, rand: () => number = Math.random): string {
+  const v = (VIBES as readonly unknown[]).includes(vibe) ? (vibe as string) : "hype";
+  return `${v}-${1 + Math.min(3, Math.floor(rand() * 4))}`;
 }
 
 // A usable brain plan must be a non-empty Recipe[] whose shots all point at clips this video really has.

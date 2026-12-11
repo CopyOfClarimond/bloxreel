@@ -1,6 +1,6 @@
 // Real dependencies for the Trigger.dev tasks. Every service reads its keys from env and throws a clear
 // error only when a task actually needs the missing one, so indexing/deploy never crashes.
-import { createWriteStream, createReadStream } from "node:fs";
+import { createWriteStream, createReadStream, existsSync } from "node:fs";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -346,14 +346,22 @@ export function makeMedia(): Media {
         const p = await probe(c.path);
         info[c.clipId] = { path: c.path, durationS: p.durationS, width: p.width, height: p.height, fps: p.fps, hasAudio: p.acodec !== "" };
       }
-      // verify: EDITOR_FONT_PATH must point at a font file shipped with the jobs deploy (ffmpeg drawtext needs one).
-      const assets = { fontPath: need("EDITOR_FONT_PATH"), musicPath: process.env.EDITOR_MUSIC_PATH, sfxPopPath: process.env.EDITOR_SFX_PATH };
+      const assets = editorAssets(r.music.trackId);
       const plan = planEdit(r, info, assets, { endCard: true, watermark });
       await render(plan, previewOut, "preview");
       await render({ ...plan, watermark: undefined }, masterOut, "master");
       return { durationS: plan.totalS };
     },
   };
+}
+
+// Editor assets: EDITOR_ASSETS_DIR, else the first folder that has fonts/font.ttf (deploy copies repo assets/ next to the build).
+export function editorAssets(trackId: string, dirs = [process.env.EDITOR_ASSETS_DIR, join(process.cwd(), "assets"), join(process.cwd(), "../../assets")]) {
+  const dir = dirs.find((d): d is string => !!d && existsSync(join(d, "fonts", "font.ttf")));
+  if (!dir) throw new Error("editor assets not found (set EDITOR_ASSETS_DIR)");
+  const music = join(dir, "music", `${trackId}.mp3`);
+  const sfx = join(dir, "sfx", "pop.wav");
+  return { fontPath: join(dir, "fonts", "font.ttf"), musicPath: existsSync(music) ? music : undefined, sfxPopPath: existsSync(sfx) ? sfx : undefined };
 }
 
 // ---------- Platforms (Zernio), mail, brain ----------

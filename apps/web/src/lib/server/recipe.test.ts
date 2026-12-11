@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseRecipe } from "@bloxreel/shared";
-import { fallbackRecipe, pickPlanned } from "./recipe";
+import { fallbackRecipe, pickPlanned, pickTrack } from "./recipe";
 
 const M = (id: string, s: number, e: number, score: number | null = null) => ({ id, start_s: s, end_s: e, heuristic_score: score });
 
@@ -19,6 +19,14 @@ describe("fallbackRecipe", () => {
     expect(r.lengthS).toBeGreaterThanOrEqual(15);
   });
   it("throws with no clips", () => expect(() => fallbackRecipe([], "G")).toThrow());
+});
+
+describe("pickTrack", () => {
+  it("maps vibe and random to a track id, unknown vibe to hype", () => {
+    expect(pickTrack("chill", () => 0)).toBe("chill-1");
+    expect(pickTrack("nope", () => 0.999)).toBe("hype-4");
+    expect(pickTrack(undefined, () => 0.5)).toBe("hype-3");
+  });
 });
 
 describe("pickPlanned", () => {

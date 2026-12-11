@@ -20,12 +20,13 @@ h1 { font-size: 22px; } h2 { font-size: 15px; }
 .dot.on { background: var(--ok); }
 button, select, input { font: inherit; color: inherit; }
 .btn { height: 40px; padding: 0 16px; border-radius: 12px; font-weight: 600; cursor: pointer; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12);
-  transition: transform 120ms cubic-bezier(.2,.8,.2,1), background-color 150ms ease-out; }
+  transition: transform 120ms cubic-bezier(.2,.8,.2,1), background-color 150ms ease-out, filter 150ms ease-out; }
 .btn:active:not(:disabled) { transform: scale(.97); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 @media (hover: hover) { .btn:hover:not(:disabled) { background: rgba(255,255,255,.09); } }
 /* One accent CTA per screen */
 .btn-cta { color: #0a0a0a; font-weight: 800; background: var(--accent); border: 3px solid #000; box-shadow: 4px 4px 0 var(--accent-shadow); height: 46px; }
+@media (hover: hover) { .btn-cta:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); } } /* beats the generic .btn:hover grey */
 .btn-cta:disabled { background: #3f3f46; color: #a1a1aa; box-shadow: 4px 4px 0 rgba(255,255,255,.08); }
 .btn-hero { height: auto; min-height: 84px; padding: 14px 16px; display: grid; gap: 2px; text-align: center; width: 100%; }
 .hero-title { font: 800 22px/1.1 Montserrat, sans-serif; }

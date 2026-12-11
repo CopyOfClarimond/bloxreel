@@ -29,7 +29,7 @@ Tip: make one shared Gmail for the business and sign up to every service below w
    - Access key id -> `R2_ACCESS_KEY_ID`, secret -> `R2_SECRET_ACCESS_KEY` (the names say R2 but they hold the Supabase keys)
    - `R2_BUCKET=videos`. Leave `R2_ACCOUNT_ID` empty.
 6. Auth > URL Configuration: Site URL = your Vercel URL (step 2), add `https://<vercel-url>/auth/callback` to Redirect URLs.
-7. Known risk: Supabase docs do not say whether browser uploads can read the `ETag` header. Test one real upload from the desktop app. If it fails at the finish step, Supabase S3 CORS is the cause: switch to Cloudflare R2 (part B).
+7. Known risk: presigned multipart uploads to Supabase S3 are untested. Uploads come from the desktop app (not a browser), so CORS does not apply. Test one real upload; if it fails at the finish step, switch to Cloudflare R2 (part B).
 
 ### 2. Vercel (the website)
 1. vercel.com > sign up with GitHub > Add New > Project > import the repo.
@@ -42,9 +42,9 @@ Tip: make one shared Gmail for the business and sign up to every service below w
 2. Project > API Keys: secret key -> `TRIGGER_SECRET_KEY` (needed by the website too).
 3. Deploy the jobs from `packages/jobs`: `npx trigger.dev@latest login`, then `npx trigger.dev@latest deploy` (run in `packages/jobs`).
 4. Trigger.dev > Environment Variables (production). Add the jobs ones:
-   `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `STORAGE_S3_ENDPOINT`, `STORAGE_S3_REGION`, `RESEND_API_KEY`, `EMAIL_FROM`, `OPS_EMAILS`, `ZERNIO_API_KEY`, `EDITOR_FONT_PATH`.
-   Optional: `EDITOR_MUSIC_PATH`, `EDITOR_SFX_PATH`, `KILL_SWITCH`, `AI_DAILY_ALERT_USD`.
-   `EDITOR_FONT_PATH` must point at a font file that ships with the jobs deploy (captions need it).
+   `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `STORAGE_S3_ENDPOINT`, `STORAGE_S3_REGION`, `RESEND_API_KEY`, `EMAIL_FROM`, `OPS_EMAILS`, `ZERNIO_API_KEY`.
+   Optional: `EDITOR_ASSETS_DIR`, `KILL_SWITCH`, `AI_DAILY_ALERT_USD`, `ANTHROPIC_API_KEY`, `COMPANY_NAME`, `COMPANY_ADDRESS`.
+   `EDITOR_ASSETS_DIR` (folder with fonts/ music/ sfx/) is only needed if the assets copied into the jobs deploy are not found.
 
 ### 4. Resend (email, free)
 1. resend.com > sign up > API Keys > Create -> `RESEND_API_KEY`.

@@ -25,6 +25,7 @@ export interface ZernioClient {
   createConnection(a: { platform: Platform; profileId: string; redirectUrl: string }): Promise<{ id: string; authUrl: string }>;
   listAccounts(profileId: string, platform?: Platform): Promise<ZernioAccount[]>;
   deleteAccount(accountId: string): Promise<void>;
+  deleteProfile(profileId: string): Promise<void>;
   adapter(platform: Platform): PlatformAdapter;
 }
 
@@ -111,6 +112,15 @@ export function createZernio(cfg: ZernioConfig): ZernioClient {
       // verify: https://docs.zernio.com/v2/accounts/delete-account.md (202; purge=true skips the 1 h grace and deletes data now; 404 = already gone)
       try {
         await call("zernio", "DELETE", `/accounts/${encodeURIComponent(accountId)}?purge=true`);
+      } catch (e) {
+        if (!(e instanceof PlatformError && e.status === 404)) throw e;
+      }
+    },
+
+    async deleteProfile(profileId) {
+      // verify: https://docs.zernio.com/v2/profiles/delete-profile.md (404 = already gone)
+      try {
+        await call("zernio", "DELETE", `/profiles/${encodeURIComponent(profileId)}`);
       } catch (e) {
         if (!(e instanceof PlatformError && e.status === 404)) throw e;
       }

@@ -19,4 +19,7 @@ describe("escapeFilterPath", () => {
   it("uses forward slashes and escapes the drive colon", () => {
     expect(escapeFilterPath("C:\\Windows\\Fonts\\a.ttf")).toBe("C\\\\:/Windows/Fonts/a.ttf");
   });
+  it("strips the Windows verbatim prefix", () => {
+    expect(escapeFilterPath("\\\\?\\C:\\a\\font.ttf")).toBe(escapeFilterPath("C:\\a\\font.ttf"));
+  });
 });

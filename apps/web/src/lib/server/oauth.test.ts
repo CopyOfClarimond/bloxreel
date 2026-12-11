@@ -19,7 +19,7 @@ function fakeDb(data: unknown = null) {
     });
   return { db: { from: (t: string) => chain(t) } as never, log };
 }
-const zc = (over: Partial<ZernioClient> = {}) => ({ createProfile: vi.fn(async () => ({ id: "PR1" })), listAccounts: vi.fn(async () => []), deleteAccount: vi.fn(async () => {}), ...over }) as unknown as ZernioClient;
+const zc = (over: Partial<ZernioClient> = {}) => ({ createProfile: vi.fn(async () => ({ id: "PR1" })), listAccounts: vi.fn(async () => []), deleteAccount: vi.fn(async () => {}), deleteProfile: vi.fn(async () => {}), ...over }) as unknown as ZernioClient;
 const acct = (id: string, status: "connected" | "disconnected") => ({ id, platform: "tiktok" as const, platformUserId: `u-${id}`, username: "me", status });
 
 describe("socials via Zernio", () => {

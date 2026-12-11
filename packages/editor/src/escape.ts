@@ -13,5 +13,7 @@ export function escapeDrawtext(text: string): string {
 
 /** Font/file path for an unquoted option value: forward slashes, escaped drive colon. */
 export function escapeFilterPath(p: string): string {
-  return esc(esc(p.replace(/\\/g, "/"), /[\\':]/g), /[\\',;[\]]/g);
+  // Tauri can return \\?\C:\... paths; ffmpeg's filter options can't take that prefix, the plain path works.
+  const plain = p.replace(/^\\\\\?\\(?!UNC\\)/, "");
+  return esc(esc(plain.replace(/\\/g, "/"), /[\\':]/g), /[\\',;[\]]/g);
 }
