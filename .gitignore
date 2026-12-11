@@ -10,3 +10,9 @@ dist/
 *.tsbuildinfo
 .DS_Store
 .claude/settings.local.json
+
+# Private notes (kept local, never public)
+PLAN.md
+COOLDOG-REPORT.md
+HANDOFF.md
+CLAUDE.md
