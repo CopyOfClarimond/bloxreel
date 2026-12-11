@@ -19,10 +19,8 @@ jobs:
             ffmpeg: windows
             args: ""
             rust_targets: ""
-          - os: macos-latest
-            ffmpeg: macos
-            args: "--target universal-apple-darwin"
-            rust_targets: "aarch64-apple-darwin,x86_64-apple-darwin"
+          # Mac paused: its ffmpeg source (evermeet.cx) is gone (410). Re-add with a licence-checked static build:
+          # - { os: macos-latest, ffmpeg: macos, args: "--target universal-apple-darwin", rust_targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -59,11 +57,6 @@ jobs:
         with:
           projectPath: apps/desktop
           args: ${{ matrix.args }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bloxreel-desktop-${{ matrix.os }}
-          path: ${{ fromJSON(steps.tauri.outputs.artifactPaths) }}
-          if-no-files-found: error
       - name: Publish Windows installer as desktop-latest
         if: matrix.os == 'windows-latest' && github.event_name != 'pull_request'
         shell: bash
