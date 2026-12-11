@@ -7,7 +7,11 @@ powershell -ExecutionPolicy Bypass -File scripts\paste-keys.ps1 -Launch
 ```
 
 It asks for each key in turn: click "copy" on the site, press Enter. Type `s` to skip one. Keys are never shown.
-After that, in Vercel: Settings > Environment Variables > **Import .env** > pick `apps\web\.env.local` > Redeploy.
+Then send them to the live site (copies only the keys Vercel doesn't have yet, then redeploys):
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\sync-vercel.ps1
+```
 Then tell Claude "launch keys are in" and it wires the rest (webhooks, job settings, rebuild of the app).
 
 | # | Buy / sign up | Cost | Why |
