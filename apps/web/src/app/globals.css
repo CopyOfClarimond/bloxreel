@@ -203,11 +203,15 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
   transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 120ms ease-out;
 }
 .btn-block:active:not(:disabled) { transform: translate(3px, 3px) scale(0.97); box-shadow: 1px 1px 0 var(--accent-shadow); }
+/* Slim variant for the 36px top bar: same colours, lighter border and shadow so it sits level with the pills */
+.btn-block.btn-sm { height: 36px; padding: 0 14px; border-width: 2px; border-radius: 10px; font-size: 13px; box-shadow: 2px 2px 0 var(--accent-shadow); }
+.btn-block.btn-sm:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--accent-shadow); }
 .btn-block:disabled { box-shadow: 4px 4px 0 rgba(255, 255, 255, 0.08); background: #3f3f46; color: #a1a1aa; }
 @media (hover: hover) {
   .btn-quiet:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); border-color: rgba(255, 255, 255, 0.22); }
   .btn-danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.22); }
   .btn-block:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--accent-shadow); }
+  .btn-block.btn-sm:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--accent-shadow); filter: brightness(1.05); }
 }
 .field {
   height: 40px; border-radius: 12px; padding: 0 12px; font-size: 14px; color: var(--text);

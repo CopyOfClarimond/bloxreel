@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { Clapperboard, CreditCard, Link2, Menu as MenuIcon, Monitor, Plus, X } from "lucide-react";
 import { toast, Toaster } from "sonner";
 import { PLANS } from "@bloxreel/shared";
@@ -101,7 +101,14 @@ export default function Shell({ children }: { children: ReactNode }) {
   const left = d.account.videosLeft + d.account.packVideos; // pack videos count too (billing shows the same total)
 
   // If the desktop app takes focus (blur / tab hidden) within 1.5 s it opened; otherwise offer the download.
-  const filmWeek = () => {
+  const [opening, setOpening] = useState(false);
+  const filmWeek = (e: MouseEvent<HTMLButtonElement>) => {
+    if (opening) return;
+    // A quick click ends :active before the CSS press shows; play it in full here.
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      e.currentTarget.animate([{ transform: "translate(0,0)" }, { transform: "translate(2px,2px) scale(0.95)" }, { transform: "translate(0,0)" }], { duration: 180, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" });
+    }
+    setOpening(true);
     let opened = false;
     const mark = () => { opened = true; };
     window.addEventListener("blur", mark);
@@ -110,6 +117,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     setTimeout(() => {
       window.removeEventListener("blur", mark);
       document.removeEventListener("visibilitychange", mark);
+      setOpening(false);
       if (!opened && document.hasFocus()) toast("Couldn't open the desktop app.", { action: { label: "Get it", onClick: () => router.push("/app/start") } });
     }, 1500);
   };
@@ -127,14 +135,16 @@ export default function Shell({ children }: { children: ReactNode }) {
           </button>
           <h1 className="mr-auto font-display text-xl font-extrabold tracking-tight md:text-2xl">{titleFor(path)}</h1>
           {left === 0 ? (
-            <Link href="/app/upgrade" className="btn btn-block !h-9 !px-3 text-sm">
+            <Link href="/app/upgrade" className="btn btn-block btn-sm">
               <Clapperboard size={16} aria-hidden /> Get videos to film
             </Link>
           ) : (
-            <button type="button" onClick={filmWeek} aria-label="Film next week's videos in the desktop app" className="btn btn-block !h-9 !px-3 text-sm">
+            <button type="button" onClick={filmWeek} aria-busy={opening} aria-label="Film next week's videos in the desktop app" className="btn btn-block btn-sm">
               <Clapperboard size={16} aria-hidden />
-              <span className="max-sm:hidden">Film next week</span>
-              <span className="sm:hidden">Film week</span>
+              {opening ? <span aria-live="polite">Opening…</span> : (<>
+                <span className="max-sm:hidden">Film next week</span>
+                <span className="sm:hidden">Film week</span>
+              </>)}
             </button>
           )}
           <span className="flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1.5 text-sm font-semibold">
