@@ -196,6 +196,8 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
 
   const google = async () => {
     if (!supabase) return setNotice(true);
+    // Google's client isn't set up in Supabase yet; the button stays but says so. Set NEXT_PUBLIC_GOOGLE_CLIENT_ID to turn it on.
+    if (!process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID) return setSendErr({ text: "Google sign-in is coming soon. Use your email for now." });
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: { redirectTo: `${publicEnv.NEXT_PUBLIC_SITE_URL}/auth/callback` },
@@ -225,8 +227,6 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
         </p>
       )}
 
-      {/* Google needs its client set up in Supabase; hidden until NEXT_PUBLIC_GOOGLE_CLIENT_ID is set (always shown in demo). */}
-      {(isDemo || process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID) && (<>
       <button
         type="button"
         onClick={() => void google()}
@@ -241,7 +241,6 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
         or
         <span className="h-px flex-1 bg-line" />
       </div>
-      </>)}
 
       <form noValidate onSubmit={submit}>
         <label htmlFor={`${mode}-email`} className="text-[13px] font-semibold text-white">
