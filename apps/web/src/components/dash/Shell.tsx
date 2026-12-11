@@ -77,7 +77,7 @@ function SidebarContent({ onNavigate, onAdd }: { onNavigate?: () => void; onAdd:
           <Download size={16} aria-hidden /> Download app
         </a>
         <div className="mt-2 flex items-center gap-3 rounded-[14px] border border-line p-2.5">
-          <span className="grid size-9 place-items-center rounded-full bg-white/10 font-display text-sm font-black">{d.account.email[0].toUpperCase()}</span>
+          <span className="grid size-9 place-items-center rounded-full bg-white/10 font-display text-sm font-black">{(d.account.email[0] ?? "").toUpperCase()}</span>
           <span className="min-w-0 text-xs">
             <span className="block font-semibold">{PLANS[d.account.plan].label} plan</span>
             <span className="block truncate text-muted">{d.account.email}</span>
