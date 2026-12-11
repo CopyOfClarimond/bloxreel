@@ -275,7 +275,7 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
         <div className="auth-in">
           <h1 className="font-display text-[28px] font-black text-white">Check your email</h1>
           <p className="mt-2 text-[15px] text-muted">
-            We sent a 6-digit code to <span className="break-all font-semibold text-white">{email.trim()}</span>.
+            We sent an email to <span className="break-all font-semibold text-white">{email.trim()}</span>. Click the link in it, or type the code if it has one.
           </p>
           <div className={`mt-6 flex gap-2 ${codeShake ? "auth-shake" : ""}`} onPaste={onPaste} onAnimationEnd={() => setCodeShake(false)}>
             {digits.map((d, i) => (
