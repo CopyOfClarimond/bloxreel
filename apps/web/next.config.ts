@@ -28,6 +28,12 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   headers: async () => [{ source: "/:path*", headers: securityHeaders }],
+  // Installer lives on GitHub Releases (CI uploads it as desktop-latest). Override with DESKTOP_DOWNLOAD_URL (e.g. R2/CDN at launch).
+  redirects: async () => [{
+    source: "/download/BloxReel-Setup.exe",
+    destination: process.env.DESKTOP_DOWNLOAD_URL || "https://github.com/CopyOfClarimond/bloxreel/releases/download/desktop-latest/BloxReel-Setup.exe",
+    permanent: false,
+  }],
   transpilePackages: ["@bloxreel/shared"],
   /* config options here */
   cacheComponents: true,

@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { Check } from "lucide-react";
 import { useDashboard } from "@/lib/data/store";
+import { DOWNLOAD_URL } from "@/components/onboarding/mock";
 import { Skeleton } from "./ui";
 
 export default function AppHome() {
@@ -36,7 +36,7 @@ export default function AppHome() {
           </li>
         ))}
       </ol>
-      <Link href="/#download" className="btn btn-block mt-6 w-full !h-12">Download for Windows</Link>
+      <a href={DOWNLOAD_URL} className="btn btn-block mt-6 w-full !h-12">Download for Windows</a>
     </div>
   );
 }

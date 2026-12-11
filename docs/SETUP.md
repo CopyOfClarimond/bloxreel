@@ -34,7 +34,8 @@ Tip: make one shared Gmail for the business and sign up to every service below w
 ### 2. Vercel (the website)
 1. vercel.com > sign up with GitHub > Add New > Project > import the repo.
 2. Root Directory: `apps/web`. Framework: Next.js.
-3. Add env vars (below, all sections) then Deploy. You get a public URL like `https://bloxreel-xyz.vercel.app`.
+3. `DESKTOP_DOWNLOAD_URL` is optional (installer link). While the GitHub repo is private, the default link (GitHub release `desktop-latest`) only works for people logged in to GitHub with repo access; at launch point it at a public file (R2).
+4. Add env vars (below, all sections) then Deploy. You get a public URL like `https://bloxreel-xyz.vercel.app`.
 4. Set `NEXT_PUBLIC_SITE_URL` to that URL and redeploy.
 
 ### 3. Trigger.dev (background jobs, free tier)

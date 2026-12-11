@@ -10,6 +10,7 @@ on:
 
 jobs:
   build:
+    permissions: { contents: write }
     strategy:
       fail-fast: false
       matrix:
@@ -63,3 +64,14 @@ jobs:
           name: bloxreel-desktop-${{ matrix.os }}
           path: ${{ fromJSON(steps.tauri.outputs.artifactPaths) }}
           if-no-files-found: error
+      - name: Publish Windows installer as desktop-latest
+        if: matrix.os == 'windows-latest' && github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PATHS: ${{ steps.tauri.outputs.artifactPaths }}
+        run: |
+          exe=$(echo "$PATHS" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s).find(f=>/-setup\.exe$/i.test(f));if(!p)process.exit(1);console.log(p)})')
+          cp "$exe" BloxReel-Setup.exe
+          gh release view desktop-latest >/dev/null 2>&1 || gh release create desktop-latest --prerelease --title "Desktop (latest build)" --notes "Built automatically from main."
+          gh release upload desktop-latest BloxReel-Setup.exe --clobber
