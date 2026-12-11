@@ -28,7 +28,8 @@ type Actions = {
   /** returns the new game's id */
   addGame(name: string, placeId: string): Promise<string>;
   removeGame(gameId: string): Promise<void>;
-  reload(): void;
+  /** quiet = refresh in the background without the loading skeleton. */
+  reload(quiet?: boolean): void;
 };
 
 export type Dashboard = DashboardData & Actions & { status: Status; now: number };
@@ -259,8 +260,9 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
           () => a.removeGame(gameId),
           () => removeGameAction(gameId),
         ),
-      reload() {
-        if (!isDemo) return void load.current(false);
+      reload(quiet = false) {
+        if (!isDemo) return void load.current(quiet);
+        if (quiet) return;
         setStatus("loading");
         setTimeout(() => setStatus("ready"), 300);
       },

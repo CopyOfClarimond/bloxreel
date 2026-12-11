@@ -21,9 +21,10 @@ export default function AppHome() {
   const { reload } = d;
   useEffect(() => {
     if (first) return;
-    const t = setInterval(reload, 4000);
-    window.addEventListener("focus", reload);
-    return () => { clearInterval(t); window.removeEventListener("focus", reload); };
+    const quiet = () => reload(true);
+    const t = setInterval(quiet, 4000);
+    window.addEventListener("focus", quiet);
+    return () => { clearInterval(t); window.removeEventListener("focus", quiet); };
   }, [first, reload]);
 
   if (first || d.status === "loading") return <Skeleton className="h-40" />;
