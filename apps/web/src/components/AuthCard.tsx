@@ -225,6 +225,8 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
         </p>
       )}
 
+      {/* Google needs its client set up in Supabase; hidden until NEXT_PUBLIC_GOOGLE_CLIENT_ID is set (always shown in demo). */}
+      {(isDemo || process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID) && (<>
       <button
         type="button"
         onClick={() => void google()}
@@ -239,6 +241,7 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
         or
         <span className="h-px flex-1 bg-line" />
       </div>
+      </>)}
 
       <form noValidate onSubmit={submit}>
         <label htmlFor={`${mode}-email`} className="text-[13px] font-semibold text-white">
