@@ -2,6 +2,8 @@ import { requireAdmin } from "@/lib/admin/guard";
 import { getFailedPosts } from "@/lib/admin/data";
 import PostsTable from "./PostsTable";
 
+export const instant = false; // private admin page, blocking render is fine
+
 export default async function PostsPage() {
   await requireAdmin();
   return (

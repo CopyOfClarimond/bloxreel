@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/admin/guard";
 import AdminNav from "./AdminNav";
 
 export const metadata: Metadata = { title: "BloxReel Admin", robots: { index: false, follow: false } };
+export const instant = false; // private admin area, blocking render is fine
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   await requireAdmin();

@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
-import { Clapperboard, CreditCard, Link2, Menu as MenuIcon, Monitor, Plus, X } from "lucide-react";
+import { Clapperboard, CreditCard, Download, Link2, Menu as MenuIcon, Monitor, Plus, X } from "lucide-react";
 import { toast, Toaster } from "sonner";
 import { PLANS } from "@bloxreel/shared";
+import { DOWNLOAD_URL } from "@/components/onboarding/mock";
 import { isDemo } from "@/lib/env";
 import { useDashboard } from "@/lib/data/store";
 import AddGame from "./AddGame";
@@ -72,6 +73,9 @@ function SidebarContent({ onNavigate, onAdd }: { onNavigate?: () => void; onAdd:
             <Icon size={16} aria-hidden /> {SECTIONS[slug]}
           </Link>
         ))}
+        <a href={DOWNLOAD_URL} className={link(false)}>
+          <Download size={16} aria-hidden /> Download app
+        </a>
         <div className="mt-2 flex items-center gap-3 rounded-[14px] border border-line p-2.5">
           <span className="grid size-9 place-items-center rounded-full bg-white/10 font-display text-sm font-black">{d.account.email[0].toUpperCase()}</span>
           <span className="min-w-0 text-xs">

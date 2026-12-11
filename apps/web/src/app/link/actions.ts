@@ -19,7 +19,7 @@ export async function decideDevice(code: string, approve: boolean): Promise<Deci
   const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
   if (!(await limit("api", ip)).ok) return { ok: false, error: "limit" };
 
-  if (isDemo) return { ok: true };
+  if (isDemo) return decideDeviceCode("demo-user", parsed.data, approve);
 
   const supabase = await createServerSupabase();
   const user = (await supabase?.auth.getUser())?.data.user;

@@ -35,6 +35,8 @@ export function pollDecision(row: CodeRow | null, now: number, sinceLastPollMs: 
 
 // shortcut: per-instance memory, so slow_down is best-effort across serverless instances; move to Upstash if abused
 const lastPoll = new Map<string, number>();
+// Demo mode has no database: remember codes in memory so the PC waits for the real Approve click on the same code.
+const demoCodes = new Map<string, { userCode: string; state: "pending" | "approved" | "denied" }>(); // key: deviceCode
 
 export async function startDevice(db: Db | null, input: { installId: string; deviceName: string }) {
   const deviceCode = genSecret();
@@ -53,6 +55,10 @@ export async function startDevice(db: Db | null, input: { installId: string; dev
       userCode = genUserCode(); // user_code collision
     }
   }
+  if (isDemo) {
+    if (demoCodes.size > 500) demoCodes.clear();
+    demoCodes.set(deviceCode, { userCode, state: "pending" });
+  }
   return {
     deviceCode,
     userCode,
@@ -67,7 +73,13 @@ export type PollResult =
   | { status: "approved"; deviceToken: string; userEmail: string };
 
 export async function pollDevice(db: Db | null, deviceCode: string): Promise<PollResult> {
-  if (isDemo || !db) return { status: "approved", deviceToken: "demo-device-token", userEmail: "demo@bloxreel.test" };
+  if (isDemo || !db) {
+    const d = demoCodes.get(deviceCode);
+    if (!d) return { status: "expired" };
+    if (d.state === "pending") return { status: "pending" };
+    demoCodes.delete(deviceCode);
+    return d.state === "denied" ? { status: "denied" } : { status: "approved", deviceToken: "demo-device-token", userEmail: "demo@bloxreel.test" };
+  }
 
   const h = hashId(deviceCode);
   const now = Date.now();
@@ -106,7 +118,12 @@ export type DecideResult = { ok: true } | { ok: false; error: "invalid" | "unava
 export async function decideDeviceCode(userId: string, userCode: string, approve: boolean): Promise<DecideResult> {
   const code = userCode.trim().toUpperCase();
   if (!USER_CODE_RE.test(code)) return { ok: false, error: "invalid" };
-  if (isDemo) return { ok: true };
+  if (isDemo) {
+    const d = [...demoCodes.values()].find((x) => x.userCode === code && x.state === "pending");
+    if (!d) return { ok: false, error: "invalid" };
+    d.state = approve ? "approved" : "denied";
+    return { ok: true };
+  }
   const db = createAdminSupabase();
   if (!db) return { ok: false, error: "unavailable" };
 
