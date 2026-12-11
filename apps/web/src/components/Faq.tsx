@@ -5,8 +5,6 @@ import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { Plus } from "lucide-react";
-import { SIGNUP_HREF } from "@/lib/site";
-import CtaButton from "./CtaButton";
 import ScrollWords from "./ScrollWords";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -69,9 +67,6 @@ export default function Faq() {
             <p className="mt-2.5 pl-10 text-[15px] text-muted">{a}</p>
           </details>
         ))}
-      </div>
-      <div data-fade className="mt-12 flex justify-center">
-        <CtaButton href={SIGNUP_HREF} size="lg">Get your free video</CtaButton>
       </div>
     </section>
   );

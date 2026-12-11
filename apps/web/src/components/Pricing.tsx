@@ -18,7 +18,7 @@ const STARTER = [
   "Unlimited games",
   "Gets better every week from your stats",
 ];
-const PRO = ["Everything in Starter", "10 AI cinematic hook videos a month", "Priority rendering"];
+const PRO = ["Everything in Starter", "10 of your videos upgraded with an AI cinematic intro", "Made to stop the scroll in the first second", "Priority rendering"];
 const TRUST = [
   [ShieldCheck, "Secure checkout by Paddle"],
   [MousePointerClick, "Cancel in 2 clicks"],
@@ -33,6 +33,7 @@ const OBJECTIONS = [
 const Y = true;
 const N = false;
 const COMPARE: [string, string | boolean, string | boolean][] = [
+  ["Video quality", "Gameplay edits", "Gameplay edits + AI cinematic intros"],
   ["Videos per month", "30", "30"],
   ["AI cinematic hook videos", N, "10"],
   ["Platforms", "TikTok, Shorts, Reels", "TikTok, Shorts, Reels"],
@@ -227,7 +228,7 @@ export default function Pricing() {
         <div data-plan="l" className="flex flex-col rounded-[24px] border border-line bg-surface p-7 shadow-card">
           <h3 className="text-[18px] font-extrabold text-white">Starter</h3>
           <Price m={PLANS.cheap.priceMonthlyUsd} y={Math.floor(PLANS.cheap.priceYearlyUsd / 12)} billed={PLANS.cheap.priceYearlyUsd} yearly={yearly} />
-          <p className="mt-2 text-[14px] text-muted">Real gameplay, edited and posted for you.</p>
+          <p className="mt-2 text-[14px] text-muted">Real gameplay clips, edited and posted for you.</p>
           <p className="mt-2 text-[13px] tabular-nums text-white/80">
             ≈ ${pricePerVideo("cheap", yearly).toFixed(2)} per video · editors often charge $25+ per short
           </p>
@@ -261,9 +262,10 @@ export default function Pricing() {
               </span>
               <h3 className="relative text-[18px] font-extrabold text-white">Pro</h3>
               <Price m={PLANS.pro.priceMonthlyUsd} y={Math.floor(PLANS.pro.priceYearlyUsd / 12)} billed={PLANS.pro.priceYearlyUsd} yearly={yearly} />
-              <p className="relative mt-2 text-[14px] text-muted">Everything in Starter, plus AI cinematic hooks.</p>
-              <p className="relative mt-2 text-[13px] tabular-nums text-white/80">
-                ≈ ${pricePerVideo("pro", yearly).toFixed(2)} per video, AI hooks included
+              <p className="relative mt-2 text-[14px] font-bold text-white">Better videos, not just more videos.</p>
+              <p className="relative mt-2 text-[13px] text-white/80">
+                Same 30 videos, 10 of them get a Hollywood-style AI intro.{" "}
+                <a href="#examples" className="font-bold text-white underline underline-offset-2">See one</a>
               </p>
               <Features items={PRO} />
               <div className="relative mt-auto pt-8">
@@ -348,9 +350,6 @@ export default function Pricing() {
       <p data-fade className="mt-6 text-center text-[12px] text-muted">
         Prices in USD. Taxes may apply. You must be 18+ to subscribe.
       </p>
-      <div data-fade className="mt-10 flex justify-center">
-        <CtaButton href={SIGNUP_HREF} size="lg">Get your free video</CtaButton>
-      </div>
     </section>
   );
 }

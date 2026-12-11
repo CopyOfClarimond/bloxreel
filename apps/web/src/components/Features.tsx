@@ -6,8 +6,6 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { Link2, Video, Scissors, Share2, Power, TrendingUp, type LucideIcon } from "lucide-react";
 import { siInstagram, siTiktok, siYoutubeshorts } from "simple-icons";
-import { SIGNUP_HREF } from "@/lib/site";
-import CtaButton from "./CtaButton";
 import ScrollWords from "./ScrollWords";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -240,9 +238,6 @@ export default function Features() {
         {CARDS.map((c) => (
           <Card key={c.title} {...c} />
         ))}
-      </div>
-      <div data-fade className="mt-12 flex justify-center">
-        <CtaButton href={SIGNUP_HREF} size="lg">Get your free video</CtaButton>
       </div>
     </section>
   );

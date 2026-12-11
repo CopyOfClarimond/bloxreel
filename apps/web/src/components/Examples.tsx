@@ -105,7 +105,6 @@ export default function Examples() {
           };
 
           const dist = () => track.scrollWidth - window.innerWidth * 0.6;
-          // y drift keeps the pinned screen moving vertically; phones drift more than the text for depth
           const tl = gsap.timeline({
             defaults: { ease: "none" },
             onUpdate: () => update(tl.progress()),
@@ -114,12 +113,12 @@ export default function Examples() {
               start: "top top",
               end: () => "+=" + (track.scrollWidth - window.innerWidth * 0.55),
               pin: true,
-              scrub: 1,
+              scrub: true,
               // no anticipatePin: with Lenis it makes the screen jump as the pin starts
               invalidateOnRefresh: true,
             },
           });
-          tl.fromTo(track, { x: 0, y: 60 }, { x: () => -dist(), y: -60 }, 0).fromTo(head.children, { y: 30 }, { y: -30 }, 0);
+          tl.fromTo(track, { x: 0 }, { x: () => -dist() }, 0);
           update(0);
 
           return () => {
