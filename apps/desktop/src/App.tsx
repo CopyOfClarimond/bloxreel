@@ -1,0 +1,147 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { call, errText, isSignedOut } from "./api";
+import { runBatch, type VideoState } from "./pipeline";
+
+type Session = "loading" | "out" | "in";
+type Studio = { running: boolean; connected: boolean; mcpFound: boolean; directorOk: boolean };
+type Game = { id: string; name: string };
+type Me = { email: string; plan: "cheap" | "pro" | null; credits: number; games: Game[] };
+
+export function App() {
+  const [session, setSession] = useState<Session>("loading");
+  useEffect(() => {
+    // Optimistic: show the signed-in screen at once if a token exists, verify in the background.
+    invoke<{ hasToken: boolean }>("config").then(async (c) => {
+      setSession(c.hasToken ? "in" : "out");
+      if (c.hasToken) await call("/api/me").catch((e) => isSignedOut(e) && setSession("out"));
+    });
+  }, []);
+  if (session === "loading") return null;
+  return session === "out" ? <SignIn onDone={() => setSession("in")} /> : <Home onSignedOut={() => setSession("out")} />;
+}
+
+function SignIn({ onDone }: { onDone: () => void }) {
+  const [code, setCode] = useState<string>();
+  const [err, setErr] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const stop = useRef(false);
+  useEffect(() => () => { stop.current = true; }, []);
+
+  const start = async () => {
+    setBusy(true); setErr(undefined);
+    try {
+      const r = await invoke<{ deviceCode: string; userCode: string; intervalS?: number }>("device_start");
+      setCode(r.userCode);
+      let wait = Math.max(3, r.intervalS ?? 5) * 1000;
+      while (!stop.current) {
+        await new Promise((res) => setTimeout(res, wait));
+        const s = await invoke<string>("device_poll", { deviceCode: r.deviceCode });
+        if (s === "slow_down") wait += 5000;
+        if (s === "approved") return onDone();
+        if (s === "denied" || s === "expired") throw new Error(s === "denied" ? "Link was denied." : "Code expired. Try again.");
+      }
+    } catch (e) {
+      setErr(errText(e)); setCode(undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main className="app">
+      <h1>Link this PC to BloxReel</h1>
+      <p className="muted">We open your browser. Check the code matches, then press Approve.</p>
+      {code && <div className="code" aria-live="polite">{code}</div>}
+      {err && <p className="err" role="alert">{err}</p>}
+      <button className="btn btn-cta" disabled={busy} onClick={start}>{busy ? "Waiting for approval…" : err ? "Retry" : "Sign in with browser"}</button>
+    </main>
+  );
+}
+
+const LABEL: Record<VideoState["stage"], string> = { waiting: "Waiting", recording: "Recording", editing: "Editing", uploading: "Uploading", done: "Ready", failed: "Failed" };
+
+function Home({ onSignedOut }: { onSignedOut: () => void }) {
+  const [studio, setStudio] = useState<Studio>();
+  const [games, setGames] = useState<Game[]>(() => JSON.parse(localStorage.getItem("games") ?? "[]"));
+  const [gameId, setGameId] = useState("");
+  const [count, setCount] = useState(7);
+  const [me, setMe] = useState<Me>();
+  const [videos, setVideos] = useState<Record<string, VideoState>>({});
+  const [running, setRunning] = useState(false);
+  const [err, setErr] = useState<string>();
+  const abort = useRef<AbortController | undefined>(undefined);
+
+  const guard = useCallback((e: unknown) => (isSignedOut(e) ? onSignedOut() : setErr(errText(e))), [onSignedOut]);
+
+  useEffect(() => {
+    const tick = () => invoke<Studio>("studio_status").then(setStudio).catch(() => {});
+    tick();
+    const t = setInterval(tick, 3000);
+    return () => clearInterval(t);
+  }, []);
+
+  const loadGames = useCallback(() => {
+    call<Me>("/api/me").then((r) => {
+      setMe(r); setGames(r.games); localStorage.setItem("games", JSON.stringify(r.games));
+    }).catch(guard);
+  }, [guard]);
+  useEffect(loadGames, [loadGames]);
+  useEffect(() => { if (!gameId && games[0]) setGameId(games[0].id); }, [games, gameId]);
+
+  const make = async () => {
+    setErr(undefined); setRunning(true); setVideos({});
+    abort.current = new AbortController();
+    try {
+      await runBatch(gameId, count, abort.current.signal, (v) => setVideos((m) => ({ ...m, [v.id]: v })));
+    } catch (e) {
+      guard(e);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const trial = me?.plan === null && me.credits === 0; // display only; the real flag is isTrial from reserve
+  const ready = !!me && !!studio?.running && studio.mcpFound && studio.directorOk && !!gameId;
+  const list = Object.values(videos);
+  return (
+    <main className="app">
+      <div className="row"><h1>BloxReel</h1><button className="btn" onClick={() => invoke("sign_out").then(onSignedOut)}>Sign out</button></div>
+      <section className="card" aria-label="Studio status">
+        <div className="row"><span><span className={`dot ${studio?.running ? "on" : ""}`} />Roblox Studio {studio?.running ? "is open" : "is closed"}</span></div>
+        {studio && !studio.mcpFound && <span className="err">Studio MCP not found. Update Roblox Studio.</span>}
+        {studio && !studio.directorOk && <span className="err">Director files failed their hash check. Reinstall the app.</span>}
+      </section>
+      <section className="card">
+        <div className="row"><h2>Make videos</h2>{me && <span className="muted num">{trial ? "Free video" : `${me.credits} left`}</span>}</div>
+        <label className="muted">Game
+          <select className="field" value={gameId} onChange={(e) => setGameId(e.target.value)} disabled={running}>
+            {games.length === 0 && <option value="">No games yet</option>}
+            {games.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </select>
+        </label>
+        <label className="muted">Videos in this batch
+          <input className="field num" type="number" min={1} max={14} value={count} disabled={running}
+            onChange={(e) => setCount(Math.min(14, Math.max(1, Number(e.target.value) || 1)))} />
+        </label>
+        {err && <p className="err" role="alert">{err} <button className="btn" onClick={loadGames}>Retry</button></p>}
+        {running
+          ? <button className="btn" onClick={() => abort.current?.abort()}>Cancel batch</button>
+          : <button className="btn btn-cta" disabled={!ready} onClick={make}>Make videos</button>}
+        {!studio?.running && <span className="muted">Open Roblox Studio with your game first.</span>}
+      </section>
+      {list.length > 0 && (
+        <section className="card" aria-live="polite">
+          {list.map((v, i) => (
+            <div key={v.id} style={{ display: "grid", gap: 6 }}>
+              <div className="row"><span>Video {i + 1}</span>
+                <span className={`num ${v.stage === "failed" ? "err" : v.stage === "done" ? "ok" : "muted"}`}>{LABEL[v.stage]}</span></div>
+              <div className="bar"><i style={{ transform: `scaleX(${v.stage === "done" ? 1 : v.p})` }} /></div>
+              {v.error && <span className="err">{v.error}</span>}
+            </div>
+          ))}
+        </section>
+      )}
+    </main>
+  );
+}

@@ -4,15 +4,17 @@ import { PACKS, PLANS, type PlanId } from "@bloxreel/shared";
 import { ArrowUpRight, CalendarDays, Check } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { buyPack, changePlan } from "@/app/app/billing/actions";
-import { MOCK_BILLING as B } from "./mock";
+import { buyPack, changePlan, portalLink } from "@/app/app/billing/actions";
+import { MOCK_BILLING, type BillingData, type CheckoutCfg } from "./mock";
+import { openCheckout } from "./paddle";
 import Roll from "./Roll";
 
 const card = "rounded-[20px] border border-line bg-surface shadow-card";
 const btn =
   "inline-flex items-center justify-center rounded-xl border border-line px-4 py-2.5 text-sm font-semibold transition-[transform,opacity] duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [@media(hover:hover)]:hover:bg-white/5 disabled:opacity-40";
 
-export default function BillingView() {
+export default function BillingView({ data, checkout }: { data?: BillingData; checkout?: CheckoutCfg | null }) {
+  const B = data ?? MOCK_BILLING;
   const [pack, setPack] = useState<(typeof PACKS)[number]["id"]>("pack30");
   const [plan, setPlan] = useState<PlanId>(B.plan);
   const [msg, setMsg] = useState("");
@@ -80,7 +82,19 @@ export default function BillingView() {
         <button
           type="button"
           disabled={pending}
-          onClick={() => start(async () => { const r = await buyPack({ packId: pack }); setMsg(r.ok ? "Checkout opens here (Paddle, after setup)" : r.error); })}
+          onClick={() =>
+            start(async () => {
+              const r = await buyPack({ packId: pack });
+              if (!r.ok) return setMsg(r.error);
+              const priceId = checkout?.prices.packs[pack];
+              if (!checkout || !priceId) return setMsg("Checkout isn't set up yet (demo)");
+              try {
+                await openCheckout(checkout, priceId, () => setMsg("Payment received. Your videos show up in a few seconds."));
+              } catch {
+                setMsg("Couldn't open checkout. Check your connection and try again.");
+              }
+            })
+          }
           className={`${btn} mt-4 w-full`}
         >
           Buy {sel.videos} videos · ${sel.priceUsd}
@@ -111,7 +125,7 @@ export default function BillingView() {
         <button
           type="button"
           disabled={plan === B.plan || pending}
-          onClick={() => start(async () => { const r = await changePlan({ plan }); setMsg(r.ok ? "Plan change opens here (Paddle, after setup)" : r.error); })}
+          onClick={() => start(async () => { const r = await changePlan({ plan }); setMsg(r.ok ? (checkout ? "Plan changed. It can take a few seconds to show." : "Plan changed (demo)") : r.error); })}
           className={`${btn} mt-4`}
         >
           Switch to {PLANS[plan].label}
@@ -119,10 +133,20 @@ export default function BillingView() {
       </section>
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-        {/* Paddle customer portal session link in the billing step */}
-        <a href="#portal" className="inline-flex items-center gap-1 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-white">
+        <button
+          type="button"
+          disabled={pending || !checkout}
+          onClick={() =>
+            start(async () => {
+              const r = await portalLink();
+              if (r.ok) window.open(r.url, "_blank", "noopener");
+              else setMsg(r.error);
+            })
+          }
+          className="inline-flex items-center gap-1 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-40"
+        >
           Payment method &amp; invoices <ArrowUpRight size={14} aria-hidden />
-        </a>
+        </button>
         <Link href="/app/billing/cancel" className="text-muted underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-white">
           Cancel plan
         </Link>

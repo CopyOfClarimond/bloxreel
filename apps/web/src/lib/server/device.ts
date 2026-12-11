@@ -1,6 +1,7 @@
 import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { hashId } from "@/lib/api";
 import { isDemo, publicEnv } from "@/lib/env";
+import { enqueue } from "@/lib/server/hooks";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 
 type Db = NonNullable<ReturnType<typeof createAdminSupabase>>;
@@ -19,12 +20,11 @@ export function genUserCode(): string {
 export const genSecret = () => randomBytes(32).toString("base64url");
 
 export type PollState = "pending" | "slow_down" | "expired" | "denied" | "approved";
-export type CodeRow = { user_id: string | null; approved_at: string | null; expires_at: string; attempts: number };
+export type CodeRow = { user_id: string | null; approved_at: string | null; expires_at: string; denied_at: string | null };
 
-// No `denied` column in device_codes: attempts = -1 marks a denied code.
 export function pollDecision(row: CodeRow | null, now: number, sinceLastPollMs: number | null): PollState {
   if (!row) return "expired";
-  if (row.attempts < 0) return "denied";
+  if (row.denied_at) return "denied";
   if (new Date(row.expires_at).getTime() <= now) return "expired";
   if (row.approved_at && row.user_id) return "approved";
   // 500 ms jitter tolerance so a client polling exactly every interval is never throttled
@@ -76,7 +76,7 @@ export async function pollDevice(db: Db | null, deviceCode: string): Promise<Pol
 
   const { data: row } = await db
     .from("device_codes")
-    .select("id, user_id, approved_at, expires_at, attempts, install_id_hash, device_name")
+    .select("id, user_id, approved_at, expires_at, denied_at, install_id_hash, device_name")
     .eq("device_code_hash", h)
     .maybeSingle();
   const state = pollDecision(row, now, prev === undefined ? null : now - prev);
@@ -109,18 +109,22 @@ export async function decideDeviceCode(userId: string, userCode: string, approve
   const db = createAdminSupabase();
   if (!db) return { ok: false, error: "unavailable" };
 
-  // `.is("user_id", null)` + `attempts >= 0` make the decision one-shot.
-  const patch = approve ? { user_id: userId, approved_at: new Date().toISOString() } : { attempts: -1 };
+  // `.is("user_id", null)` + `.is("denied_at", null)` make the decision one-shot.
+  const patch = approve ? { user_id: userId, approved_at: new Date().toISOString() } : { denied_at: new Date().toISOString() };
   const { data } = await db
     .from("device_codes")
     .update(patch)
     .eq("user_code", code)
     .is("user_id", null)
-    .gte("attempts", 0)
+    .is("denied_at", null)
     .gt("expires_at", new Date().toISOString())
-    .select("id");
+    .select("id, device_name");
   if (!data?.length) return { ok: false, error: "invalid" };
   await db.from("audit_log").insert({ user_id: userId, action: approve ? "device_link" : "device_link_denied", meta: {} });
+  if (approve) {
+    // "Was this you?" mail. A failed enqueue must not undo a successful link.
+    await enqueue("send-email", { kind: "new_sign_in", userId, device: data[0]!.device_name, time: new Date().toUTCString(), ref: code }).catch(() => undefined);
+  }
   return { ok: true };
 }
 

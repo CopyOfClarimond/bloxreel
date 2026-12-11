@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { setKillSwitch } from "./actions";
 import type { KillState } from "@/lib/admin/mock";
 import { btn, Card } from "./ui";
 
@@ -15,10 +16,15 @@ export default function KillSwitch({ initial }: { initial: KillState }) {
   const [state, setState] = useState(initial);
   const [pending, setPending] = useState<KillState | null>(null);
 
-  function apply(v: KillState) {
-    // sets KILL_SWITCH via the Vercel API in the ops step
+  const [note, setNote] = useState("");
+
+  async function apply(v: KillState) {
+    const prev = state;
     setState(v);
     setPending(null);
+    const r = await setKillSwitch({ state: v });
+    setNote(r.message);
+    if (!r.ok) setState(prev);
   }
   const p = opts.find((o) => o.v === pending);
 
@@ -40,6 +46,7 @@ export default function KillSwitch({ initial }: { initial: KillState }) {
           </button>
         ))}
       </div>
+      <p role="status" className="mt-2 min-h-5 text-sm text-muted">{note}</p>
       {p && (
         <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-red-400/40 bg-red-500/10 px-3 py-2 text-sm">
           <span>{p.confirm}</span>

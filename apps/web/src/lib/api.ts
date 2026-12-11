@@ -3,6 +3,7 @@ import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 import { isDemo, publicEnv, serverEnv } from "@/lib/env";
 import { limit, type LimitName } from "@/lib/ratelimit";
+import { killSwitch } from "@/lib/server/kill";
 import { createServerSupabase } from "@/lib/supabase/server";
 
 type Auth = "user" | "admin" | "none";
@@ -30,7 +31,7 @@ export function route<S extends z.ZodTypeAny>({ schema, limit: limitName, auth =
       if (!origin || (origin !== new URL(publicEnv.NEXT_PUBLIC_SITE_URL).origin && origin !== new URL(req.url).origin)) {
         return fail(403, "Forbidden");
       }
-      if (serverEnv().KILL_SWITCH === "all") return fail(503, "Temporarily unavailable");
+      if ((await killSwitch()) === "all") return fail(503, "Temporarily unavailable");
 
       const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
       let userId: string | null = null;

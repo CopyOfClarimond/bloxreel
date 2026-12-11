@@ -11,6 +11,10 @@ import { PaymentFailed, type PaymentFailedProps } from "./templates/payment_fail
 import { WeeklyReport, type WeeklyReportProps } from "./templates/weekly_report";
 import { SpendAlert, type SpendAlertProps } from "./templates/spend_alert";
 import { AccountDeleted, type AccountDeletedProps } from "./templates/account_deleted";
+import { ActivationNudge, type ActivationNudgeProps } from "./templates/activation_nudge";
+import { DeletionWarning, type DeletionWarningProps } from "./templates/deletion_warning";
+import { WinBack, type WinBackProps } from "./templates/win_back";
+import { NewSignIn, type NewSignInProps } from "./templates/new_sign_in";
 
 export type TemplateProps = {
   sign_in_code: SignInCodeProps;
@@ -25,6 +29,10 @@ export type TemplateProps = {
   weekly_report: WeeklyReportProps;
   spend_alert: SpendAlertProps;
   account_deleted: AccountDeletedProps;
+  activation_nudge: ActivationNudgeProps;
+  deletion_warning: DeletionWarningProps;
+  win_back: WinBackProps;
+  new_sign_in: NewSignInProps;
 };
 export type TemplateName = keyof TemplateProps;
 
@@ -49,6 +57,10 @@ export const TEMPLATES: { [K in TemplateName]: Entry<TemplateProps[K]> } = {
   weekly_report: { subject: (p) => `${p.totalViews.toLocaleString("en-US")} views this week`, component: WeeklyReport, category: "transactional" },
   spend_alert: { subject: (p) => `AI spend alert: $${p.spentUsd.toFixed(2)} of $${p.limitUsd.toFixed(2)}`, component: SpendAlert, category: "ops" },
   account_deleted: { subject: () => "Your BloxReel account is deleted", component: AccountDeleted, category: "transactional" },
+  activation_nudge: { subject: (p) => (p.step === "install" ? "Install the BloxReel desktop app" : "Make your first BloxReel video"), component: ActivationNudge, category: "transactional" },
+  deletion_warning: { subject: (p) => `Your account will be deleted on ${p.deleteDate}`, component: DeletionWarning, category: "transactional" },
+  win_back: { subject: () => "Your games are still here", component: WinBack, category: "transactional" },
+  new_sign_in: { subject: () => "New sign-in to your BloxReel account", component: NewSignIn, category: "transactional" },
 };
 
 export const SAMPLE_PROPS: TemplateProps = {
@@ -64,4 +76,8 @@ export const SAMPLE_PROPS: TemplateProps = {
   weekly_report: { totalViews: 12840, bestVideoTitle: "Boss fight clutch", bestVideoViews: 6120, postsThisWeek: 7, scheduledNextWeek: 7, dashboardUrl: "https://example.com/results" },
   spend_alert: { spentUsd: 41.5, limitUsd: 50, dashboardUrl: "https://example.com/ops/spend" },
   account_deleted: { signUpUrl: "https://example.com/signup" },
+  activation_nudge: { step: "install", hours: 1, ctaUrl: "https://example.com/download" },
+  deletion_warning: { deleteDate: "Dec 20", keepUrl: "https://example.com/app" },
+  win_back: { resumeUrl: "https://example.com/app/upgrade" },
+  new_sign_in: { device: "Chrome on Windows", time: "Dec 11, 14:05 UTC", secureUrl: "https://example.com/app/devices" },
 };

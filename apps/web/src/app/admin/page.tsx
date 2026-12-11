@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/admin/guard";
-import { fmtTime, mockFailedPosts, mockKill, mockReviews, mockSpendByHour, mockUsers, mockVideosToday, PLAN_PRICE, SPEND_ALERT } from "@/lib/admin/mock";
+import { getOverview } from "@/lib/admin/data";
+import { fmtTime, mockReviews, PLAN_PRICE } from "@/lib/admin/mock";
 import KillSwitch from "./KillSwitch";
 import { Card, Pill } from "./ui";
+
+export const instant = false; // private admin page, blocking render is fine
 
 function SpendChart({ data }: { data: number[] }) {
   const w = 480, h = 140, bw = w / 24, max = Math.max(...data, 1);
@@ -28,13 +31,14 @@ function SpendChart({ data }: { data: number[] }) {
 
 export default async function Overview() {
   await requireAdmin();
-  const spend = mockSpendByHour.reduce((a, b) => a + b, 0);
+  const { users, failed, spendByHour, videosToday, spendAlert: SPEND_ALERT, kill } = await getOverview();
+  const spend = spendByHour.reduce((a, b) => a + b, 0);
   const ratio = spend / SPEND_ALERT;
-  const paying = mockUsers.filter((u) => u.plan !== "none" && u.status !== "blocked");
+  const paying = users.filter((u) => u.plan !== "none" && u.status !== "blocked");
   const mrr = paying.reduce((a, u) => a + PLAN_PRICE[u.plan], 0);
   const tone = ratio > 1 ? "border-red-400/50 bg-red-500/10" : ratio > 0.8 ? "border-amber-400/50 bg-amber-500/10" : "border-line bg-surface";
   const tile = "rounded-[20px] border p-5 shadow-card";
-  const stats: [string, string][] = [["Users", String(mockUsers.length)], ["Paying", String(paying.length)], ["MRR", `$${mrr}`], ["Videos today", String(mockVideosToday)]];
+  const stats: [string, string][] = [["Users", String(users.length)], ["Paying", String(paying.length)], ["MRR", `$${mrr}`], ["Videos today", String(videosToday)]];
 
   return (
     <div className="space-y-6">
@@ -54,7 +58,7 @@ export default async function Overview() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <h2 className="mb-3 text-balance text-lg font-semibold">AI spend by hour</h2>
-          <SpendChart data={mockSpendByHour} />
+          <SpendChart data={spendByHour} />
         </Card>
         <Card>
           <div className="mb-3 flex items-center justify-between">
@@ -62,7 +66,7 @@ export default async function Overview() {
             <Link href="/admin/posts" className="text-sm text-muted hover:text-text">View all</Link>
           </div>
           <ul className="divide-y divide-line text-sm">
-            {mockFailedPosts.slice(0, 5).map((p) => (
+            {failed.map((p) => (
               <li key={p.id} className="py-2">
                 <span className="font-medium">{p.platform}</span> <span className="text-muted">{p.user}</span>
                 <p className="text-muted">{p.error} · <span className="tabular-nums">{fmtTime(p.time)}</span></p>
@@ -81,7 +85,7 @@ export default async function Overview() {
             ))}
           </ul>
         </Card>
-        <KillSwitch initial={mockKill} />
+        <KillSwitch initial={kill} />
       </div>
     </div>
   );

@@ -8,14 +8,16 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@aws-sdk/client-s3": "^3.1189.0",
     "@aws-sdk/s3-request-presigner": "^3.1189.0",
+    "@bloxreel/brain": "*",
+    "@bloxreel/editor": "*",
+    "@bloxreel/emails": "*",
+    "@bloxreel/platforms": "*",
     "@bloxreel/shared": "*",
     "@supabase/supabase-js": "^2.120.0",
     "@trigger.dev/sdk": "^4.9.6",
-    "@bloxreel/platforms": "*",
-    "@bloxreel/editor": "*",
-    "@bloxreel/emails": "*",
-    "@bloxreel/brain": "*"
+    "resend": "^6.43.2"
   }
 }

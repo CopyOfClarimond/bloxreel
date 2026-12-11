@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { isDemo } from "@/lib/env";
 import { limit } from "@/lib/ratelimit";
+import { decideDeviceCode } from "@/lib/server/device";
 import { createServerSupabase } from "@/lib/supabase/server";
 
 export type DecideResult = { ok: true } | { ok: false; error: "invalid" | "limit" | "auth" | "unavailable" };
@@ -24,7 +25,6 @@ export async function decideDevice(code: string, approve: boolean): Promise<Deci
   const user = (await supabase?.auth.getUser())?.data.user;
   if (!user) return { ok: false, error: "auth" };
 
-  // marks device_codes.approved_at for the signed-in user in the desktop-link step
-  void approve;
-  return { ok: false, error: "unavailable" };
+  const r = await decideDeviceCode(user.id, parsed.data, approve);
+  return r.ok ? { ok: true } : { ok: false, error: r.error };
 }

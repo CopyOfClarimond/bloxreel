@@ -1,0 +1,32 @@
+{
+  "name": "@bloxreel/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare:resources": "node scripts/sync-resources.mjs",
+    "dev:web": "node scripts/sync-resources.mjs && vite",
+    "build:web": "tsc --noEmit && vite build",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "typecheck": "tsc --noEmit",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@bloxreel/editor": "*",
+    "@bloxreel/shared": "*",
+    "@fontsource-variable/inter": "^5.2.5",
+    "@fontsource/montserrat": "^5.2.5",
+    "@tauri-apps/api": "^2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^5",
+    "typescript": "^5",
+    "vite": "^7"
+  }
+}

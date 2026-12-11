@@ -10,7 +10,7 @@ export async function lifecycle(d: Deps): Promise<{ clips: number; previews: num
   if (clips.length) await d.db.deleteMoments(clips.map((c) => c.momentId));
   out.clips = clips.length;
 
-  for (const p of await d.db.listOldTrialPreviews(now - 30 * DAY)) {
+  for (const p of await d.db.listOldTrialPreviews(now - 7 * DAY)) {
     await d.storage.deleteObject(p.key);
     await d.db.markVideo(p.videoId, { previewKey: null });
     out.previews++;

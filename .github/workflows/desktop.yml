@@ -1,0 +1,65 @@
+name: desktop
+
+on:
+  push:
+    branches: [main]
+    paths: ["apps/desktop/**", "packages/director/**", "packages/editor/**", "packages/shared/**", ".github/workflows/desktop.yml"]
+  pull_request:
+    paths: ["apps/desktop/**", "packages/director/**", "packages/editor/**", "packages/shared/**", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            ffmpeg: windows
+            args: ""
+            rust_targets: ""
+          - os: macos-latest
+            ffmpeg: macos
+            args: "--target universal-apple-darwin"
+            rust_targets: "aarch64-apple-darwin,x86_64-apple-darwin"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.rust_targets }}" }
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: "apps/desktop/src-tauri -> target" }
+      - run: npm ci
+      - run: npm --workspace @bloxreel/desktop run typecheck
+      - name: Bundle ffmpeg + ffprobe sidecars
+        run: node apps/desktop/scripts/fetch-ffmpeg.mjs ${{ matrix.ffmpeg }}
+      - name: Director resources + Rust tests (allowlist logic)
+        working-directory: apps/desktop
+        run: |
+          node scripts/sync-resources.mjs
+          cargo test --manifest-path src-tauri/Cargo.toml
+      - uses: tauri-apps/tauri-action@v0
+        id: tauri
+        env:
+          # Server URL baked in at build time (users never see it). Default stays http://localhost:3100.
+          BLOXREEL_API: ${{ vars.BLOXREEL_API }}
+          # Signing is OPTIONAL. With no secrets the installers build unsigned (SmartScreen/Gatekeeper will warn).
+          # Mac:     APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
+          # Updater: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          # Windows: sign with Azure Trusted Signing / a cert via bundle.windows.signCommand in tauri.conf.json
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          projectPath: apps/desktop
+          args: ${{ matrix.args }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bloxreel-desktop-${{ matrix.os }}
+          path: ${{ fromJSON(steps.tauri.outputs.artifactPaths) }}
+          if-no-files-found: error

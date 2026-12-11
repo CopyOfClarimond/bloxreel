@@ -172,3 +172,9 @@ export async function disconnectAccounts(db: Db, userId: string, platform?: Soci
   if (ids.length) await db.from("social_accounts").delete().in("id", ids).eq("user_id", userId);
   return ids.length;
 }
+
+// /api/social/<platform>/<action>
+export function platformFromUrl(req: Request): SocialPlatform | null {
+  const p = new URL(req.url).pathname.split("/")[3] ?? "";
+  return isPlatform(p) ? p : null;
+}

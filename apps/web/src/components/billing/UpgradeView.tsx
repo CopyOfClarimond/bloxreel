@@ -3,7 +3,11 @@
 import gsap from "gsap";
 import { PLANS, pricePerVideo, type PlanId } from "@bloxreel/shared";
 import { Check, Lock, ShieldCheck, Bell, MousePointerClick } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { confirmAdult } from "@/app/app/billing/actions";
+import type { CheckoutCfg } from "./mock";
+import { openCheckout } from "./paddle";
 import PayButton from "./PayButton";
 import Roll from "./Roll";
 
@@ -19,7 +23,9 @@ const OBJECTIONS = [
 ];
 const DOTS = ["bg-[#ff2e63]", "bg-[#ff4040]", "bg-[#c13584]"]; // TikTok, Shorts, Reels
 
-export default function UpgradeView({ proof }: { proof?: Proof[] }) {
+export default function UpgradeView({ proof, checkout }: { proof?: Proof[]; checkout?: CheckoutCfg | null }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
   const [yearly, setYearly] = useState(false);
   const [plan, setPlan] = useState<PlanId>("pro");
   const [adult, setAdult] = useState(false);
@@ -41,10 +47,10 @@ export default function UpgradeView({ proof }: { proof?: Proof[] }) {
     };
   }, []);
 
-  // Paddle.js overlay checkout with customData.user_id in the billing step
   const ageRef = useRef<HTMLLabelElement>(null);
   // buttons stay clickable (Fitts); an unticked 18+ box is shown, not hidden behind a disabled button
-  const pay = () => {
+  const pay = async () => {
+    if (busy) return;
     if (!adult) {
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       ageRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
@@ -53,10 +59,25 @@ export default function UpgradeView({ proof }: { proof?: Proof[] }) {
       setMsg("Tick the box to continue");
       return;
     }
-    setMsg("Checkout opens here (Paddle, after setup)");
+    const priceId = checkout?.prices[plan][yearly ? "yearly" : "monthly"];
+    if (!checkout || !priceId) return setMsg("Checkout isn't set up yet (demo)");
+    setBusy(true);
+    setMsg("");
+    try {
+      const a = await confirmAdult(); // stores the 18+ timestamp before any payment
+      if (!a.ok) return setMsg(a.error);
+      await openCheckout(checkout, priceId, () => {
+        setMsg("Payment received. Setting up your plan...");
+        router.push("/app");
+      });
+    } catch {
+      setMsg("Couldn't open checkout. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
   };
   const cta = (
-    <PayButton onClick={pay}>
+    <PayButton onClick={() => void pay()} disabled={busy}>
       Start posting daily
     </PayButton>
   );

@@ -67,9 +67,9 @@ export default function VideoSheet({
         <VideoThumb id={video.id} hookText={video.hookText}>
           <button
             type="button" onClick={() => setPlaying((p) => !p)} aria-label={playing ? "Pause preview" : "Play preview"} aria-pressed={playing}
-            className="absolute left-1/2 top-1/2 grid size-14 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-transform duration-150 active:scale-[0.97]"
+            className="absolute right-2 top-2 grid size-9 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-transform duration-150 active:scale-[0.97]"
           >
-            {playing ? <Pause size={22} fill="currentColor" aria-hidden /> : <Play size={22} fill="currentColor" aria-hidden className="translate-x-[2px]" />}
+            {playing ? <Pause size={16} fill="currentColor" aria-hidden /> : <Play size={16} fill="currentColor" aria-hidden className="translate-x-[1px]" />}
           </button>
           {playing && <span aria-hidden className="absolute inset-x-0 bottom-0 h-1 origin-left bg-white/80" style={{ animation: `bar ${video.durationS}s linear forwards` }} />}
         </VideoThumb>

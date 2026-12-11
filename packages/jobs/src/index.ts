@@ -8,7 +8,10 @@ export { validateVideo } from "./logic/validate";
 export { renderTrial } from "./logic/render-trial";
 export { lifecycle, cleanupFailed } from "./logic/lifecycle";
 export { renewalReminders, runwayAlerts, weeklyReports } from "./logic/reminders";
+export { activationNudges, deletionWarnings, winBacks } from "./logic/nudges";
 export { spendWatch } from "./logic/spend";
+export { toTemplateProps } from "./email-props";
+export { IDS } from "./trigger/ids";
 export { failVideo } from "./logic/common";
 
 // TODO next session: src/deps.real.ts (Supabase service client + R2 S3 client, endpoint

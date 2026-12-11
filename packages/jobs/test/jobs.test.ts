@@ -266,3 +266,41 @@ describe("lifecycle + cleanup-failed", () => {
     expect(db.refunds).toEqual(["v1"]);
   });
 });
+
+import { activationNudges, deletionWarnings, winBacks } from "../src/logic/nudges";
+
+describe("nudges", () => {
+  const H = 3_600_000;
+  it("1 h and 24 h nudges, each once, nothing before 1 h", async () => {
+    const { deps, db, sent } = makeDeps();
+    db.nudges = [
+      { userId: "u1", email: "u1@x.io", step: "install", sinceMs: T0 - 30 * 60_000 },
+      { userId: "u1", email: "u1@x.io", step: "install", sinceMs: T0 - 2 * H },
+      { userId: "u1", email: "u1@x.io", step: "first_video", sinceMs: T0 - 30 * H },
+    ];
+    expect(await activationNudges(deps)).toBe(2);
+    expect(sent.map((s) => s.data)).toEqual([{ step: "install", hours: 1 }, { step: "first_video", hours: 24 }]);
+    expect(await activationNudges(deps)).toBe(0);
+  });
+  it("blocked users get nothing", async () => {
+    const { deps, db, sent } = makeDeps();
+    db.users.set("u1", { id: "u1", email: "u1@x.io", blockedAt: 1 });
+    db.nudges = [{ userId: "u1", email: "u1@x.io", step: "install", sinceMs: T0 - 2 * H }];
+    expect(await activationNudges(deps)).toBe(0);
+    expect(sent).toHaveLength(0);
+  });
+  it("deletion warning says day 7 and is sent once per video", async () => {
+    const { deps, db, sent } = makeDeps();
+    db.unpaidTrials = [{ userId: "u1", email: "u1@x.io", videoId: "v1", createdAt: Date.parse("2026-12-09T09:00:00Z") }];
+    expect(await deletionWarnings(deps)).toBe(1);
+    expect(sent[0]).toMatchObject({ template: "deletion_warning", data: { deleteDate: "Dec 16" } });
+    expect(await deletionWarnings(deps)).toBe(0);
+  });
+  it("win-back once", async () => {
+    const { deps, db, sent } = makeDeps();
+    db.winBack = [{ userId: "u1", email: "u1@x.io" }];
+    expect(await winBacks(deps)).toBe(1);
+    expect(await winBacks(deps)).toBe(0);
+    expect(sent[0]!.template).toBe("win_back");
+  });
+});

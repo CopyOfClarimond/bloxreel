@@ -1,6 +1,6 @@
 import type { Metrics, Platform, PlatformAdapter, PublishInput, Tokens } from "@bloxreel/platforms";
 import type {
-  Db, Deps, KillSwitch, PostRow, RenewingSub, RunwayGame, SocialRow, StatsTarget, VideoRow, WeeklyTotals,
+  Db, Deps, KillSwitch, NudgeTarget, UnpaidTrialVideo, PostRow, RenewingSub, RunwayGame, SocialRow, StatsTarget, VideoRow, WeeklyTotals,
 } from "../src/deps";
 
 export const T0 = Date.parse("2026-12-14T09:00:00Z");
@@ -91,6 +91,12 @@ export class FakeDb implements Db {
   async listRunwayGames() { return this.runway; }
   async getWeeklyTotals() { return this.weekly; }
   async getAiSpendSince() { return this.spend; }
+  nudges: NudgeTarget[] = [];
+  unpaidTrials: UnpaidTrialVideo[] = [];
+  winBack: { userId: string; email: string }[] = [];
+  async listNudgeTargets() { return this.nudges; }
+  async listUnpaidTrialVideos() { return this.unpaidTrials; }
+  async listWinBackCandidates() { return this.winBack; }
   async getKillSwitch() { return this.kill; }
   async setKillSwitch(v: KillSwitch) { this.kill = v; }
 }

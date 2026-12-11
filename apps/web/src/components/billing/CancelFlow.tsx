@@ -5,7 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { cancelPlan, changePlan, pausePlan } from "@/app/app/billing/actions";
-import { MOCK_BILLING as B } from "./mock";
+import { MOCK_BILLING, type BillingData } from "./mock";
 
 type Reason = "busy" | "expensive" | "views" | "feature" | "other";
 const REASONS: [Reason, string][] = [
@@ -20,7 +20,8 @@ const card = "rounded-[20px] border border-line bg-surface p-6 shadow-card";
 const ring = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
 const btn = `inline-flex items-center justify-center rounded-xl border border-line px-4 py-2.5 text-sm font-semibold transition-[transform,opacity] duration-150 active:scale-[0.97] disabled:opacity-40 [@media(hover:hover)]:hover:bg-white/5 ${ring}`;
 
-export default function CancelFlow() {
+export default function CancelFlow({ data }: { data?: BillingData }) {
+  const B = data ?? MOCK_BILLING;
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [reason, setReason] = useState<Reason | null>(null);
   const [note, setNote] = useState("");

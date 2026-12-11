@@ -22,7 +22,7 @@ export const GAME_TABS = [
   { slug: "settings", label: "Settings" },
 ] as const;
 
-const SECTIONS: Record<string, string> = { socials: "Socials", billing: "Billing", devices: "Devices" };
+const SECTIONS: Record<string, string> = { socials: "Socials", billing: "Billing", devices: "Devices", start: "Get started", upgrade: "Upgrade" };
 
 function subscribeMobile(cb: () => void) {
   const m = window.matchMedia("(max-width: 767px)");

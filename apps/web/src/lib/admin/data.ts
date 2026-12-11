@@ -1,0 +1,85 @@
+import { killSwitch } from "@/lib/server/kill";
+import "server-only";
+import { connection } from "next/server";
+import { isDemo, serverEnv } from "@/lib/env";
+import { createAdminSupabase } from "@/lib/supabase/admin";
+import {
+  mockFailedPosts, mockKill, mockSpendByHour, mockUsers, mockVideosToday, SPEND_ALERT,
+  type AdminUserRow, type FailedPost, type KillState, type Plan, type Platform, type Status,
+} from "./mock";
+
+// Demo mode (no Supabase keys) returns the seeded mock data. Real mode reads with the service role,
+// which is why every caller sits behind requireAdmin().
+// shortcut: rows are pulled and summed in JS (capped); move to SQL views/rpc when the tables pass ~20k rows.
+const db = () => (isDemo ? null : createAdminSupabase());
+const CAP = 20000;
+const PLATFORM_LABEL: Record<string, Platform> = { tiktok: "TikTok", youtube: "YouTube Shorts", instagram: "Instagram Reels" };
+const dayStart = () => new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z");
+
+export async function getUsers(): Promise<AdminUserRow[]> {
+  const sb = db();
+  if (!sb) return mockUsers;
+  const monthStart = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const [profiles, subs, vids, usage] = await Promise.all([
+    sb.from("profiles").select("id,email,created_at,blocked_at,upload_strikes").order("created_at", { ascending: false }).limit(2000),
+    sb.from("subscriptions").select("user_id,plan,status").in("status", ["active", "past_due", "paused"]),
+    sb.from("videos").select("user_id").not("status", "in", "(failed,refunded,rejected)").limit(CAP),
+    sb.from("ai_usage").select("user_id,cost_usd").gte("created_at", monthStart).limit(CAP),
+  ]);
+  const subOf = new Map((subs.data ?? []).map((s) => [s.user_id as string, s]));
+  const count = new Map<string, number>();
+  for (const v of vids.data ?? []) count.set(v.user_id, (count.get(v.user_id) ?? 0) + 1);
+  const spend = new Map<string, number>();
+  for (const u of usage.data ?? []) spend.set(u.user_id, (spend.get(u.user_id) ?? 0) + Number(u.cost_usd));
+  return (profiles.data ?? []).map((p) => {
+    const s = subOf.get(p.id);
+    const status: Status = p.blocked_at ? "blocked" : s?.status === "past_due" ? "past_due" : "active";
+    return {
+      id: p.id, email: p.email, plan: (s?.plan ?? "none") as Plan, videos: count.get(p.id) ?? 0,
+      spend: Math.round((spend.get(p.id) ?? 0) * 100) / 100, status, joined: String(p.created_at).slice(0, 10), strikes: p.upload_strikes,
+    };
+  });
+}
+
+export async function getFailedPosts(limit = 100): Promise<FailedPost[]> {
+  const sb = db();
+  if (!sb) return mockFailedPosts.slice(0, limit);
+  const { data } = await sb.from("posts").select("id,platform,user_id,last_error,updated_at").in("status", ["failed", "needs_reconnect"]).order("updated_at", { ascending: false }).limit(limit);
+  const ids = [...new Set((data ?? []).map((p) => p.user_id))];
+  const { data: users } = ids.length ? await sb.from("profiles").select("id,email").in("id", ids) : { data: [] };
+  const email = new Map((users ?? []).map((u) => [u.id, u.email as string]));
+  return (data ?? []).map((p) => ({
+    id: p.id, platform: PLATFORM_LABEL[p.platform] ?? "TikTok", user: email.get(p.user_id) ?? "unknown",
+    error: p.last_error ?? "Unknown error", time: new Date(p.updated_at).toISOString(),
+  }));
+}
+
+export type Overview = {
+  users: AdminUserRow[];
+  failed: FailedPost[];
+  spendByHour: number[];
+  videosToday: number;
+  spendAlert: number;
+  kill: KillState;
+};
+
+export async function getOverview(): Promise<Overview> {
+  await connection(); // admin data is per-request; killSwitch reads Date.now()
+  const sb = db();
+  const k = await killSwitch();
+  const kill: KillState = k === "none" ? "off" : k;
+  if (!sb) return { users: mockUsers, failed: mockFailedPosts, spendByHour: mockSpendByHour, videosToday: mockVideosToday, spendAlert: SPEND_ALERT, kill: isDemo ? mockKill : kill };
+  const since = dayStart();
+  const [users, failed, usage, today] = await Promise.all([
+    getUsers(),
+    getFailedPosts(5),
+    sb.from("ai_usage").select("cost_usd,created_at").gte("created_at", since.toISOString()).limit(CAP),
+    sb.from("videos").select("id", { count: "exact", head: true }).gte("created_at", since.toISOString()),
+  ]);
+  const spendByHour = Array<number>(24).fill(0);
+  for (const u of usage.data ?? []) spendByHour[new Date(u.created_at).getUTCHours()] += Number(u.cost_usd);
+  return {
+    users, failed, spendByHour: spendByHour.map((v) => Math.round(v * 100) / 100), videosToday: today.count ?? 0,
+    spendAlert: Number(process.env.AI_DAILY_ALERT_USD) || SPEND_ALERT, kill,
+  };
+}

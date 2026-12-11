@@ -1,5 +1,5 @@
 import { requireAdmin } from "@/lib/admin/guard";
-import { mockUsers } from "@/lib/admin/mock";
+import { getUsers } from "@/lib/admin/data";
 import UsersTable from "./UsersTable";
 
 export default async function UsersPage() {
@@ -7,7 +7,7 @@ export default async function UsersPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-balance text-2xl font-bold">Users</h1>
-      <UsersTable users={mockUsers} />
+      <UsersTable users={await getUsers()} />
     </div>
   );
 }

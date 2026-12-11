@@ -5,6 +5,10 @@ import { toast } from "sonner";
 import type { Platform } from "@bloxreel/shared";
 import { isDemo } from "@/lib/env";
 import { buildMock, wallClock } from "./mock";
+import {
+  addGameAction, approveVideosAction, editCaptionAction, fetchDashboard, rejectVideoAction, removeGameAction,
+  saveSettingsAction, setSlotsAction, unscheduleAction,
+} from "./server";
 import { assignSlots, formatSlot } from "./slots";
 import type { DashboardData, Game, Post, PostingSettings, Stats, TiktokOpts, Video } from "./types";
 
@@ -30,26 +34,70 @@ export type Dashboard = DashboardData & Actions & { status: Status; now: number 
 
 const Ctx = createContext<Dashboard | null>(null);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+type Out = { ok: true } | { ok: false; error: string };
+const CACHE = "bx-dash-v1";
+const WEIGHTS = "bx-lesson-weights"; // shortcut: lessons table has no weight column yet, so the steer lives in this browser
+const readJson = <T,>(k: string, fallback: T): T => {
+  try {
+    return JSON.parse(localStorage.getItem(k) ?? "") as T;
+  } catch {
+    return fallback;
+  }
+};
+const empty = (): DashboardData => ({
+  games: [], videos: [], posts: [], stats: {}, lessons: [], devices: [],
+  account: { email: "", plan: "cheap", videosLeft: 0, packVideos: 0, periodEnd: 0, runwayDays: 0, devicesLinked: 0, socials: [] },
+});
+const withWeights = (d: DashboardData): DashboardData => {
+  const w = readJson<Record<string, -1 | 0 | 1>>(WEIGHTS, {});
+  return { ...d, lessons: d.lessons.map((l) => ({ ...l, weight: w[l.id] ?? 0 })) };
+};
 const saved = () => (isDemo ? "Saved (demo)" : "Saved");
 
 /** `now` comes from the server layout so server and client build identical mock data. */
 export function DashboardProvider({ children, now: nowProp }: { children: ReactNode; now: number }) {
-  // shortcut: mock data until the Supabase queries step (also when Supabase is configured)
   const [now] = useState(nowProp);
-  const [data, setData] = useState<DashboardData>(() => buildMock(now));
-  const [status, setStatus] = useState<Status>("ready");
+  // Demo (no Supabase keys): sample data. Real: empty until the first fetch, so server and client markup match.
+  const [data, setData] = useState<DashboardData>(() => (isDemo ? buildMock(now) : empty()));
+  const [status, setStatus] = useState<Status>(isDemo ? "ready" : "loading");
   const ref = useRef(data);
   useEffect(() => {
     ref.current = data;
   });
 
+  const load = useRef(async (quiet: boolean) => {
+    if (isDemo) return;
+    if (!quiet) setStatus("loading");
+    try {
+      const d = await fetchDashboard();
+      if (!d) throw new Error("no session");
+      setData(withWeights(d));
+      setStatus("ready");
+      localStorage.setItem(CACHE, JSON.stringify(d));
+    } catch {
+      if (!quiet) setStatus("error");
+    }
+  });
+  useEffect(() => {
+    if (isDemo) return;
+    const cached = readJson<DashboardData | null>(CACHE, null);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- cached copy paints first, then the fetch replaces it
+    if (cached) setData(withWeights(cached));
+    void load.current(!!cached);
+  }, []);
+
   const actions = useMemo<Actions>(() => {
     // Optimistic: apply now, "send" to the server, roll back + offer Retry if it fails.
-    async function commit(update: (d: DashboardData) => DashboardData, ok: string | null, retry: () => Promise<unknown>) {
+    async function commit(update: (d: DashboardData) => DashboardData, ok: string | null, retry: () => Promise<unknown>, send?: () => Promise<Out>) {
       const snap = ref.current;
       setData(update);
       try {
-        await sleep(120); // shortcut: fake latency, swap for the Supabase mutation
+        if (isDemo || !send) await sleep(120);
+        else {
+          const r = await send();
+          if (!r.ok) throw new Error(r.error);
+          void load.current(true); // swap optimistic ids for the real rows
+        }
         if (ok) toast.success(ok);
       } catch {
         setData(snap);
@@ -82,11 +130,12 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
           }),
           msg,
           () => a.approve(ids, tiktok),
+          () => approveVideosAction({ items: vids.map((v, i) => ({ videoId: v.id, slotAt: slots[i] })), tiktok }),
         );
         return slots;
       },
       reject: (id) =>
-        commit((s) => ({ ...s, videos: s.videos.map((v) => (v.id === id ? { ...v, status: "rejected" } : v)) }), saved(), () => a.reject(id)),
+        commit((s) => ({ ...s, videos: s.videos.map((v) => (v.id === id ? { ...v, status: "rejected" } : v)) }), saved(), () => a.reject(id), () => rejectVideoAction(id)),
       editCaption: (id, platform, text, field) =>
         commit(
           (s) => ({
@@ -100,6 +149,7 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
           }),
           saved(),
           () => a.editCaption(id, platform, text, field),
+          () => editCaptionAction({ videoId: id, platform, text, field }),
         ),
       unschedule(postId) {
         const vid = videoOf(postId);
@@ -111,6 +161,7 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
           }),
           saved(),
           () => a.unschedule(postId),
+          () => unscheduleAction(vid ?? ""),
         );
       },
       postNow(postId) {
@@ -119,6 +170,8 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
         const zero = { views: 0, likes: 0, comments: 0, shares: 0, avgViewDurationS: 0 };
         return commit(
           (s) => {
+            // Real mode: the dispatcher publishes it within a minute; until then it stays scheduled, due now.
+            if (!isDemo) return { ...s, posts: s.posts.map((p) => (p.videoId === vid ? { ...p, slotAt: at } : p)) };
             const mine = s.posts.filter((p) => p.videoId === vid);
             const stats: Stats = { perPlatform: Object.fromEntries(mine.map((p) => [p.platform, zero])), series: [0, 0, 0, 0, 0, 0, 0] };
             return {
@@ -130,6 +183,7 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
           },
           saved(),
           () => a.postNow(postId),
+          () => setSlotsAction([{ videoId: vid ?? "", slotAt: at }]),
         );
       },
       moveSlot(postId, dir) {
@@ -148,24 +202,37 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
           (s) => ({ ...s, posts: s.posts.map((p) => (p.videoId === mine.id ? { ...p, slotAt: other.at } : p.videoId === other.id ? { ...p, slotAt: mine.at } : p)) }),
           saved(),
           () => a.moveSlot(postId, dir),
+          () => setSlotsAction([{ videoId: mine.id, slotAt: other.at }, { videoId: other.id, slotAt: mine.at }]),
         );
       },
       setAutopilot: (gameId, on) =>
-        commit((s) => ({ ...s, games: s.games.map((g) => (g.id === gameId ? { ...g, autopilot: on } : g)) }), saved(), () => a.setAutopilot(gameId, on)),
+        commit((s) => ({ ...s, games: s.games.map((g) => (g.id === gameId ? { ...g, autopilot: on } : g)) }), saved(), () => a.setAutopilot(gameId, on), () => saveSettingsAction({ gameId, settings: {}, autopilot: on })),
       saveSettings: (gameId, settings, extra) =>
         commit(
           (s) => ({ ...s, games: s.games.map((g) => (g.id === gameId ? { ...g, ...extra, settings: { ...g.settings, ...settings } } : g)) }),
           "Settings saved",
           () => a.saveSettings(gameId, settings, extra),
+          () => saveSettingsAction({ gameId, settings, platforms: extra?.platforms, autopilot: extra?.autopilot }),
         ),
-      setLessonWeight: (id, weight) =>
-        commit((s) => ({ ...s, lessons: s.lessons.map((l) => (l.id === id ? { ...l, weight } : l)) }), null, () => a.setLessonWeight(id, weight)),
+      setLessonWeight: (id, weight) => {
+        if (!isDemo) localStorage.setItem(WEIGHTS, JSON.stringify({ ...readJson(WEIGHTS, {}), [id]: weight }));
+        return commit((s) => ({ ...s, lessons: s.lessons.map((l) => (l.id === id ? { ...l, weight } : l)) }), null, () => a.setLessonWeight(id, weight));
+      },
       async addGame(name, placeId) {
-        const id = `place-${placeId}`;
+        let id = `place-${placeId}`;
+        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (!isDemo) {
+          const r = await addGameAction({ name, placeId, timezone });
+          if (!r.ok) {
+            toast.error(r.error);
+            throw new Error(r.error);
+          }
+          id = r.id;
+        }
         const game: Game = {
           id, name, placeId, autopilot: false,
           platforms: ref.current.account.socials.filter((x) => x.connected).map((x) => x.platform),
-          settings: { times: ["18:00"], perDay: 1, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, tiktok: null },
+          settings: { times: ["18:00"], perDay: 1, timezone, tiktok: null },
         };
         await commit((s) => ({ ...s, games: [...s.games, game] }), "Game added. Open it in Studio from the desktop app to make videos.", () => a.addGame(name, placeId));
         return id;
@@ -184,10 +251,12 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
           },
           "Game removed",
           () => a.removeGame(gameId),
+          () => removeGameAction(gameId),
         ),
       reload() {
+        if (!isDemo) return void load.current(false);
         setStatus("loading");
-        setTimeout(() => setStatus("ready"), 300); // shortcut: refetch from Supabase here
+        setTimeout(() => setStatus("ready"), 300);
       },
     };
     return a;

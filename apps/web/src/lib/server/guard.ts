@@ -3,6 +3,7 @@ import { z } from "zod";
 import { serverEnv } from "@/lib/env";
 import { limit, type LimitName } from "@/lib/ratelimit";
 import { requireDevice, type DeviceCtx } from "@/lib/server/device";
+import { killSwitch } from "@/lib/server/kill";
 
 // Desktop (Tauri) requests carry no Origin header, so route() from api.ts (origin check + cookie auth) cannot serve them.
 // Auth here is the device token + install id; there is no CSRF surface because no cookies are read.
@@ -11,6 +12,8 @@ export const fail = (status: number, error: string, extra?: object, headers?: He
   Response.json({ error, ...extra }, { status, headers });
 
 export const unavailable = () => fail(503, "Service not configured");
+
+export { killSwitch, resetKillCache, type Kill } from "@/lib/server/kill";
 
 type Opts<S extends z.ZodTypeAny> = {
   schema: S;
@@ -23,7 +26,7 @@ type Opts<S extends z.ZodTypeAny> = {
 export function desktopRoute<S extends z.ZodTypeAny>({ schema, limit: name, device = false, maxBytes = 64 * 1024, handler }: Opts<S>) {
   return async (req: Request): Promise<Response> => {
     try {
-      if (serverEnv().KILL_SWITCH === "all") return fail(503, "Temporarily unavailable");
+      if ((await killSwitch()) === "all") return fail(503, "Temporarily unavailable");
       const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
 
       let dev: DeviceCtx | null = null;

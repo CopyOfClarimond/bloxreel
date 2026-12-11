@@ -86,6 +86,22 @@ export interface WeeklyTotals {
   shares: number;
   bestTitle: string | null;
   bestViews: number;
+  scheduledNextWeek?: number;
+}
+
+export interface NudgeTarget {
+  userId: string;
+  email: string;
+  step: "install" | "first_video";
+  /** When the user's wait began: sign-up for install, first device link for first_video. */
+  sinceMs: number;
+}
+
+export interface UnpaidTrialVideo {
+  userId: string;
+  email: string;
+  videoId: string;
+  createdAt: number;
 }
 
 export interface Db {
@@ -130,6 +146,12 @@ export interface Db {
   listRunwayGames(): Promise<RunwayGame[]>;
   getWeeklyTotals(sinceMs: number): Promise<WeeklyTotals[]>;
   getAiSpendSince(sinceMs: number): Promise<number>;
+  /** Users who never paid: no device yet (install) or a device but no video yet (first_video), starting at/after sinceMs. */
+  listNudgeTargets(sinceMs: number): Promise<NudgeTarget[]>;
+  /** Free (trial) videos that are ready, were made in [fromMs, toMs), and whose owner never had a subscription. */
+  listUnpaidTrialVideos(fromMs: number, toMs: number): Promise<UnpaidTrialVideo[]>;
+  /** Users whose only subscriptions are canceled, the latest ending in [fromMs, toMs). */
+  listWinBackCandidates(fromMs: number, toMs: number): Promise<{ userId: string; email: string }[]>;
   getKillSwitch(): Promise<KillSwitch>;
   setKillSwitch(v: KillSwitch, reason: string): Promise<void>;
 }
