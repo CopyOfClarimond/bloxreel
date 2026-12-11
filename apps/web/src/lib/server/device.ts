@@ -36,7 +36,10 @@ export function pollDecision(row: CodeRow | null, now: number, sinceLastPollMs: 
 // shortcut: per-instance memory, so slow_down is best-effort across serverless instances; move to Upstash if abused
 const lastPoll = new Map<string, number>();
 // Demo mode has no database: remember codes in memory so the PC waits for the real Approve click on the same code.
-const demoCodes = new Map<string, { userCode: string; state: "pending" | "approved" | "denied" }>(); // key: deviceCode
+// On globalThis: Next loads server actions and route handlers as separate module copies, so a plain module Map isn't shared.
+type DemoCode = { userCode: string; state: "pending" | "approved" | "denied" };
+const g = globalThis as typeof globalThis & { __demoDeviceCodes?: Map<string, DemoCode> };
+const demoCodes = (g.__demoDeviceCodes ??= new Map<string, DemoCode>()); // key: deviceCode
 
 export async function startDevice(db: Db | null, input: { installId: string; deviceName: string }) {
   const deviceCode = genSecret();
