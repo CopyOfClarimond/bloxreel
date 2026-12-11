@@ -4,3 +4,6 @@ src-tauri/gen
 src-tauri/binaries/*
 !src-tauri/binaries/.gitkeep
 src-tauri/resources/director/*.luau
+
+# generated copy of /assets (scripts/sync-resources.mjs)
+src-tauri/resources/

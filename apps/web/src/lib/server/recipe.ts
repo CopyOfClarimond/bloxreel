@@ -2,20 +2,25 @@ import { FORMAT_IDS, parseRecipe, type Recipe } from "@bloxreel/shared";
 
 export type MomentRow = { id: string; start_s: number; end_s: number; heuristic_score: number | null };
 
-const MAX_SHOT_S = 8;
+const MAX_SHOT_S = 4;
 
-// No-AI recipe: best moments first, each shot capped at 8 s, until about 15 s. Used in demo mode and when the brain has no key.
+// No-AI recipe: one shot per clip in stored order (best-scored clip moved first as the hook), each a window of at most 4 s
+// (from 25% into clips over 10 s), until about 15 s. Used in demo mode, when the brain has no key, and when it fails.
 // Shot clipId is the moments.id the desktop chose at upload, so the renderer finds the clip file.
 export function fallbackRecipe(moments: MomentRow[], gameName: string, videoType: Recipe["videoType"] = "gameplay_highlight"): Recipe {
-  const ranked = [...moments].sort((a, b) => (b.heuristic_score ?? 0) - (a.heuristic_score ?? 0));
+  let best = 0;
+  moments.forEach((m, i) => { if ((m.heuristic_score ?? 0) > (moments[best]!.heuristic_score ?? 0)) best = i; });
+  const ordered = moments.length ? [moments[best]!, ...moments.filter((_, i) => i !== best)] : [];
   const shots: Recipe["shots"] = [];
   let total = 0;
-  for (const m of ranked) {
+  for (const m of ordered) {
     if (shots.length >= 20 || total >= 15) break;
-    const endS = Math.min(m.end_s, m.start_s + MAX_SHOT_S);
-    if (endS <= m.start_s) continue;
-    shots.push({ clipId: m.id, startS: m.start_s, endS });
-    total += endS - m.start_s;
+    const len = m.end_s - m.start_s;
+    const startS = len > 10 ? m.start_s + len * 0.25 : m.start_s;
+    const endS = Math.min(m.end_s, startS + MAX_SHOT_S);
+    if (endS <= startS) continue;
+    shots.push({ clipId: m.id, startS, endS });
+    total += endS - startS;
   }
   if (!shots.length) throw new Error("no usable clips");
   return parseRecipe({

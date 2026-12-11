@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { features, publicEnv } from "@/lib/env";
+import { DELETED_LOGIN, isDeleted } from "@/lib/server/deleted";
 
 export async function proxy(request: NextRequest) {
   if (!features.supabase) return NextResponse.next();
@@ -25,6 +26,13 @@ export async function proxy(request: NextRequest) {
     url.pathname = "/login";
     url.search = `?next=${encodeURIComponent(pathname + search)}`;
     const redirect = NextResponse.redirect(url);
+    response.cookies.getAll().forEach((c) => redirect.cookies.set(c));
+    return redirect;
+  }
+  // Deleted account: end the session (also catches the client-side code sign-in, which lands on /app).
+  if (data.user && /^\/(app|admin)(\/|$)/.test(pathname) && (await isDeleted(data.user.id))) {
+    await supabase.auth.signOut();
+    const redirect = NextResponse.redirect(new URL(DELETED_LOGIN, request.url));
     response.cookies.getAll().forEach((c) => redirect.cookies.set(c));
     return redirect;
   }

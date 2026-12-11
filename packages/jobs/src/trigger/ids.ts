@@ -4,7 +4,6 @@ export const IDS = {
   checkPostStatus: "check-post-status",
   dispatch: "dispatch",
   collectStats: "collect-stats",
-  refreshTokens: "refresh-tokens",
   validateUpload: "validate-upload",
   renderTrial: "render-trial",
   lifecycle: "lifecycle",

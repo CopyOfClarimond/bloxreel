@@ -21,8 +21,7 @@ export function toTemplateProps(template: string, data: D, site: string, now = D
       const plan = PLANS[data.plan as PlanId];
       return {
         plan: plan?.label ?? String(data.plan ?? ""),
-        // verify: the job does not know monthly vs yearly yet, so the amount shown is the monthly price
-        amount: plan ? `$${plan.priceMonthlyUsd}.00` : "",
+        amount: plan ? `$${data.interval === "year" ? plan.priceYearlyUsd : plan.priceMonthlyUsd}.00` : "",
         date: fmtDate(Date.parse(String(data.renewsAt))),
         manageUrl: app("/billing"),
         cancelUrl: app("/billing/cancel"),

@@ -20,7 +20,7 @@ ffmpeg and ffprobe are Tauri **sidecars** (`bundle.externalBin`): files `src-tau
 `scripts/fetch-ffmpeg.mjs <windows|macos>` downloads them in CI (macOS: lipo of x64 + arm64 static builds -> universal). Locally, drop your own binaries with those names.
 Licence: use LGPL builds (GPL builds make the installer GPL). The URLs in the script are marked `verify`.
 The edit plan and ffmpeg args come from `@bloxreel/editor` (`planEdit`, `buildFfmpegArgs`, imported by subpath so no Node code enters the webview); Rust only runs the sidecar and reports progress.
-Font (`font.ttf`), music and `pop.wav` are read from `<app data>/work/assets` until an asset-pack route exists.
+Caption font, pop SFX and music live in repo-root `assets/` (see `assets/LICENSES.md`; music is CC0). `scripts/sync-resources.mjs` copies them to `src-tauri/resources/assets/`, bundled as `assets/**` (`bundle.resources`), and `pipeline.ts` reads them with `resolveResource`. Music is picked from `assets/music/manifest.json` by `recipe.music.trackId` (exact id, vibe name, else random).
 
 ## Unknowns (grep `verify:` / `shortcut:`)
 Studio MCP binary path/args, output formats of `list_roblox_studios`, `get_console_output` and `video_capture` (stop), Play start delay, whether `execute_luau` on the Server datamodel works (HANDOFF item 4).

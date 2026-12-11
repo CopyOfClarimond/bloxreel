@@ -21,7 +21,8 @@ Res: `{ "status": "pending" | "slow_down" | "expired" | "denied" }` or `{ "statu
 ## Device-token routes
 ### POST /api/me
 Req: `{}`
-Res: `{ "email": string, "plan": "cheap" | "pro" | null, "credits": number, "games": [{ "id": uuid, "name": string, "placeId": number | null, "universeId": number }] }`
+Res: `{ "email": string, "plan": "cheap" | "pro" | null, "credits": number, "games": [{ "id": uuid, "name": string, "placeId": number | null, "universeId": number, "perDay": number, "times": string[] }] }`
+`perDay` (1-3) and `times` (`"HH:mm"`, in the game's posting timezone) come from the game's posting settings; a game with no settings row gets `perDay: 1`, `times: ["18:00"]`.
 
 ### POST /api/videos/reserve
 Req: `{ "gameId": uuid, "kind": "real" | "ai" }`

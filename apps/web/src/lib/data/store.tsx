@@ -21,7 +21,8 @@ type Actions = {
   unschedule(postId: string): Promise<void>;
   postNow(postId: string): Promise<void>;
   moveSlot(postId: string, dir: -1 | 1): Promise<void>;
-  setAutopilot(gameId: string, on: boolean): Promise<void>;
+  /** true on success, false when rolled back (error toast already shown) */
+  setAutopilot(gameId: string, on: boolean): Promise<boolean>;
   saveSettings(gameId: string, settings: Partial<PostingSettings>, extra?: { platforms?: Platform[]; autopilot?: boolean }): Promise<void>;
   setLessonWeight(lessonId: string, weight: -1 | 0 | 1): Promise<void>;
   /** returns the new game's id */
@@ -88,7 +89,10 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
 
   const actions = useMemo<Actions>(() => {
     // Optimistic: apply now, "send" to the server, roll back + offer Retry if it fails.
-    async function commit(update: (d: DashboardData) => DashboardData, ok: string | null, retry: () => Promise<unknown>, send?: () => Promise<Out>) {
+    async function commit(...args: Parameters<typeof commitOk>): Promise<void> {
+      await commitOk(...args);
+    }
+    async function commitOk(update: (d: DashboardData) => DashboardData, ok: string | null, retry: () => Promise<unknown>, send?: () => Promise<Out>): Promise<boolean> {
       const snap = ref.current;
       setData(update);
       try {
@@ -99,9 +103,11 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
           void load.current(true); // swap optimistic ids for the real rows
         }
         if (ok) toast.success(ok);
+        return true;
       } catch {
         setData(snap);
         toast.error("Couldn't save. Nothing changed.", { action: { label: "Retry", onClick: () => void retry() } });
+        return false;
       }
     }
     const videoOf = (postId: string) => ref.current.posts.find((p) => p.id === postId)?.videoId;
@@ -206,7 +212,7 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
         );
       },
       setAutopilot: (gameId, on) =>
-        commit((s) => ({ ...s, games: s.games.map((g) => (g.id === gameId ? { ...g, autopilot: on } : g)) }), saved(), () => a.setAutopilot(gameId, on), () => saveSettingsAction({ gameId, settings: {}, autopilot: on })),
+        commitOk((s) => ({ ...s, games: s.games.map((g) => (g.id === gameId ? { ...g, autopilot: on } : g)) }), null, () => a.setAutopilot(gameId, on), () => saveSettingsAction({ gameId, settings: {}, autopilot: on })),
       saveSettings: (gameId, settings, extra) =>
         commit(
           (s) => ({ ...s, games: s.games.map((g) => (g.id === gameId ? { ...g, ...extra, settings: { ...g.settings, ...settings } } : g)) }),

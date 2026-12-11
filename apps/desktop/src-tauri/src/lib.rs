@@ -5,12 +5,48 @@ mod upload;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_deep_link::DeepLinkExt;
 
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.set_focus();
+    }
+}
+
+/// Set when the tray or a deep link asks for "Film next week". The webview takes it once it has loaded,
+/// so a cold start from a link is not lost. The UI applies the same guards as its button.
+#[derive(Default)]
+struct PendingFilm(AtomicBool);
+
+#[tauri::command]
+fn take_film_week(s: tauri::State<PendingFilm>) -> bool {
+    s.0.swap(false, Ordering::SeqCst)
+}
+
+fn request_film_week(app: &AppHandle) {
+    app.state::<PendingFilm>().0.store(true, Ordering::SeqCst);
+    show_main(app);
+    let _ = app.emit("film-week", ());
+}
+
+/// Only the bare `bloxreel://film-week` is accepted. Any other host, path, query or fragment is ignored.
+fn is_film_week(url: &str) -> bool {
+    url.strip_prefix("bloxreel://").is_some_and(|r| r.trim_end_matches('/') == "film-week")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_film_week;
+    #[test]
+    fn film_week_url_strict() {
+        assert!(is_film_week("bloxreel://film-week"));
+        assert!(is_film_week("bloxreel://film-week/"));
+        for bad in ["bloxreel://film-week?x=1", "bloxreel://film-week/x", "bloxreel://other", "https://film-week", "bloxreel://film-weeks", "bloxreel://"] {
+            assert!(!is_film_week(bad), "{bad}");
+        }
     }
 }
 
@@ -39,23 +75,38 @@ pub fn run() {
         .unwrap_or_else(|| "http://localhost:3100".into()).trim_end_matches('/').to_string();
 
     tauri::Builder::default()
+        // Must be first. With the "deep-link" feature a second launch's URL is forwarded to on_open_url.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
         .manage(media::Jobs::default())
+        .manage(PendingFilm::default())
         .setup(move |app| {
             let h = app.handle();
+            let dl = h.clone();
+            h.deep_link().on_open_url(move |e| {
+                if e.urls().iter().any(|u| is_film_week(u.as_str())) {
+                    request_film_week(&dl);
+                }
+            });
+            // shortcut: dev builds register the scheme at runtime; installers register it from tauri.conf.json.
+            #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
+            let _ = h.deep_link().register_all();
             app.manage(api::ApiState::new(base.clone(), api::install_id(h)));
             app.manage(mcp::load_templates(h));
 
             let show = MenuItem::with_id(app, "show", "Open BloxReel", true, None::<&str>)?;
+            let film = MenuItem::with_id(app, "film", "Film next week", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().expect("window icon").clone())
                 .tooltip("BloxReel")
-                .menu(&Menu::with_items(app, &[&show, &quit])?)
+                .menu(&Menu::with_items(app, &[&film, &show, &quit])?)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "show" => show_main(app),
+                    "film" => request_film_week(app),
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -80,7 +131,7 @@ pub fn run() {
             api::config, api::api_call, api::device_start, api::device_poll, api::sign_out,
             mcp::studio_status, mcp::mcp_connect, mcp::mcp_call, mcp::director_run,
             media::work_dir, media::ffmpeg_run, media::ffmpeg_cancel, media::ffprobe, media::asset_path,
-            upload::upload_video, open_preview,
+            upload::upload_video, open_preview, take_film_week,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BloxReel");

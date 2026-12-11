@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const env: Record<string, string | undefined> = {};
+const made: any[] = [];
 const sent: { name: string; input: any }[] = [];
 vi.mock("@/lib/env", () => ({ serverEnv: () => env }));
 vi.mock("@aws-sdk/s3-request-presigner", () => ({
@@ -10,11 +11,13 @@ vi.mock("@aws-sdk/s3-request-presigner", () => ({
 vi.mock("@aws-sdk/client-s3", () => {
   const cmd = (name: string) => class { input: any; constructor(i: any) { this.input = i; (this as any).name = name; } };
   return {
-    S3Client: class { async send(c: { name: string; input: any }) { sent.push(c); return c.name === "CreateMultipartUploadCommand" ? { UploadId: "UP1" } : { ContentLength: 1234 }; } },
+    S3Client: class { constructor(public cfg: any) { made.push(cfg); } async send(c: { name: string; input: any }) { sent.push(c); return c.name === "CreateMultipartUploadCommand" ? { UploadId: "UP1" } : { ContentLength: 1234 }; } },
     CreateMultipartUploadCommand: cmd("CreateMultipartUploadCommand"),
     CompleteMultipartUploadCommand: cmd("CompleteMultipartUploadCommand"),
     AbortMultipartUploadCommand: cmd("AbortMultipartUploadCommand"),
     DeleteObjectCommand: cmd("DeleteObjectCommand"),
+    DeleteObjectsCommand: cmd("DeleteObjectsCommand"),
+    ListObjectsV2Command: cmd("ListObjectsV2Command"),
     HeadObjectCommand: cmd("HeadObjectCommand"),
     UploadPartCommand: cmd("UploadPartCommand"),
   };
@@ -23,6 +26,7 @@ import { abortMultipart, completeMultipart, headSize, r2Configured, startMultipa
 
 const configure = () => Object.assign(env, { R2_ACCOUNT_ID: "a", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET: "b" });
 beforeEach(() => {
+  made.length = 0;
   for (const k of Object.keys(env)) delete env[k];
   sent.length = 0;
 });
@@ -59,5 +63,22 @@ describe("r2 with keys", () => {
     expect(await headSize("k")).toBe(1234);
     await abortMultipart("k", "UP1");
     expect(sent.at(-1)!.input).toMatchObject({ Key: "k", UploadId: "UP1" });
+  });
+});
+
+describe("storage endpoint override (Supabase S3)", () => {
+  it("is configured without R2_ACCOUNT_ID and builds a path-style client", async () => {
+    Object.assign(env, { R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET: "videos", STORAGE_S3_ENDPOINT: "https://x.storage.supabase.co/storage/v1/s3", STORAGE_S3_REGION: "eu-west-1" });
+    vi.resetModules(); // client is cached per module
+    const m = await import("./r2");
+    expect(m.r2Configured()).toBe(true);
+    await m.headSize("k");
+    const c = made[0];
+    expect(c).toMatchObject({ endpoint: "https://x.storage.supabase.co/storage/v1/s3", region: "eu-west-1", forcePathStyle: true });
+  });
+  it("deletePrefix refuses a bare prefix", async () => {
+    Object.assign(env, { R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET: "b", STORAGE_S3_ENDPOINT: "https://e" });
+    vi.resetModules();
+    await expect((await import("./r2")).deletePrefix("a")).rejects.toThrow();
   });
 });

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
+import { toast } from "sonner";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useGameData, useDashboard } from "@/lib/data/store";
 import { reducedMotion } from "@/lib/motion";
@@ -71,6 +72,13 @@ export default function GameFrame({ children }: { children: ReactNode }) {
       </div>
     );
 
+  const toggleAutopilot = async () => {
+    const on = !game.autopilot;
+    if (!(await run(() => d.setAutopilot(game.id, on)))) return;
+    toast.success(on
+      ? `Autopilot on for ${game.name}. New videos post by themselves at ${game.settings.times.join(", ")}.`
+      : `Autopilot off for ${game.name}. New videos wait for your OK in To approve.`);
+  };
   const counts: Record<string, number | undefined> = { approve: awaiting.length, scheduled: scheduled.length };
   return (
     <div className="mx-auto max-w-6xl">
@@ -79,10 +87,13 @@ export default function GameFrame({ children }: { children: ReactNode }) {
         <span className="flex items-center gap-2 text-muted">
           {game.platforms.map((p) => <PlatformIcon key={p} platform={p} size={16} />)}
         </span>
+        <span id="autopilot-help" className="hidden min-w-0 flex-1 truncate text-right text-xs text-muted sm:block">
+          {game.autopilot ? "Videos post by themselves at your times" : "Videos wait for your OK"}
+        </span>
         <button
-          type="button" role="switch" aria-checked={game.autopilot} disabled={busy}
-          onClick={() => run(() => d.setAutopilot(game.id, !game.autopilot))}
-          className={`btn btn-quiet ml-auto !h-8 gap-2 !px-3 text-xs ${game.autopilot ? "!border-emerald-400/40 !text-emerald-300" : "text-muted"}`}
+          type="button" role="switch" aria-checked={game.autopilot} aria-describedby="autopilot-help" disabled={busy}
+          onClick={toggleAutopilot}
+          className={`btn btn-quiet !h-8 gap-2 !px-3 text-xs max-sm:ml-auto ${game.autopilot ? "!border-emerald-400/40 !text-emerald-300" : "text-muted"}`}
         >
           <span className={`size-2 rounded-full ${game.autopilot ? "bg-emerald-400" : "bg-zinc-500"}`} />
           Autopilot {game.autopilot ? "on" : "off"}

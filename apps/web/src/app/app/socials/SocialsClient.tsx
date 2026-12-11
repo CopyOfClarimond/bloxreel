@@ -3,7 +3,7 @@
 import { siInstagram, siTiktok, siYoutube } from "simple-icons";
 import { useState } from "react";
 import ObStyles, { btn, btnDanger, btnSolid, card } from "@/components/onboarding/Styles";
-import { MOCK_SOCIALS, type Platform, type SocialStatus } from "@/components/onboarding/mock";
+import type { Platform, Social, SocialStatus } from "@/components/onboarding/mock";
 import { isDemo } from "@/lib/env";
 
 const ICON = { youtube: siYoutube, tiktok: siTiktok, instagram: siInstagram };
@@ -13,9 +13,39 @@ const STATUS: Record<SocialStatus, { text: string; cls: string }> = {
   none: { text: "Not connected", cls: "text-muted" },
 };
 
-export default function SocialsClient() {
-  const [rows, setRows] = useState(MOCK_SOCIALS);
+const NOTICE: Record<string, string> = {
+  demo: "Demo mode: no real account was connected.",
+  denied: "Connection cancelled. Nothing was changed.",
+  connect_failed: "Could not connect that account. Try again.",
+  bad_state: "Could not connect that account. Try again.",
+  unknown_platform: "Could not connect that account. Try again.",
+};
+
+export default function SocialsClient({ initial, connected, error }: { initial: Social[]; connected?: string; error?: string }) {
+  const [rows, setRows] = useState(initial);
   const [confirm, setConfirm] = useState<Platform | null>(null);
+  const [failed, setFailed] = useState(false);
+  const notice = failed
+    ? "Could not disconnect. Try again."
+    : error
+      ? (NOTICE[error] ?? NOTICE.connect_failed)
+      : connected === "demo"
+        ? NOTICE.demo
+        : connected
+          ? `${rows.find((x) => x.platform === connected)?.label ?? "Account"} connected.`
+          : null;
+
+  const disconnect = async (p: Platform) => {
+    setFailed(false);
+    if (!isDemo) {
+      const res = await fetch(`/api/social/${p}/disconnect`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => null);
+      if (!res?.ok) {
+        setFailed(true);
+        return;
+      }
+    }
+    set(p, "none");
+  };
 
   const set = (p: Platform, status: SocialStatus) => {
     setRows((r) => r.map((x) => (x.platform === p ? { ...x, status, handle: status === "none" ? null : (x.handle ?? `@${p}-demo`) } : x)));
@@ -27,6 +57,11 @@ export default function SocialsClient() {
       <ObStyles />
       <h1 className="font-display text-[28px] font-black">Socials</h1>
       <p className="mt-2 text-[15px] text-muted">Where your approved videos get posted.</p>
+      {notice && (
+        <p role="status" className="mt-4 rounded-xl border border-line px-4 py-3 text-[14px]">
+          {notice}
+        </p>
+      )}
       <ul className="mt-8 space-y-3">
         {rows.map((s) => {
           const st = STATUS[s.status];
@@ -48,7 +83,7 @@ export default function SocialsClient() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`text-[13px] font-semibold ${st.cls}`}>{st.text}</span>
                   {s.status !== "connected" && (
-                    // Routes /api/social/{platform}/connect come in the socials step; demo flips the mock state.
+                    // Real: Zernio's connect page, then back through /callback. Demo flips the mock state.
                     <a
                       href={`/api/social/${s.platform}/connect`}
                       className={s.status === "none" ? btnSolid : btn}
@@ -72,7 +107,7 @@ export default function SocialsClient() {
               {confirm === s.platform && (
                 <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
                   <span className="text-[13px] text-muted">Scheduled posts for this platform pause.</span>
-                  <button type="button" className={btnDanger} onClick={() => set(s.platform, "none")}>
+                  <button type="button" className={btnDanger} onClick={() => void disconnect(s.platform)}>
                     Disconnect
                   </button>
                   <button type="button" className={btn} onClick={() => setConfirm(null)}>

@@ -1,6 +1,7 @@
 import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { hashId } from "@/lib/api";
 import { isDemo, publicEnv } from "@/lib/env";
+import { isDeleted } from "@/lib/server/deleted";
 import { enqueue } from "@/lib/server/hooks";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 
@@ -153,6 +154,7 @@ export async function requireDevice(req: Request): Promise<DeviceCtx | null> {
     .maybeSingle();
   const ctx = matchDevice(data, hashId(install));
   if (!ctx) return null;
+  if (await isDeleted(ctx.userId)) return null;
   await db.from("devices").update({ last_seen_at: new Date().toISOString() }).eq("id", ctx.deviceId);
   return ctx;
 }

@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { resolveResource } from "@tauri-apps/api/path";
+import music from "../../../assets/music/manifest.json";
 import { planEdit } from "@bloxreel/editor/src/plan";
 import { buildFfmpegArgs } from "@bloxreel/editor/src/args";
 import type { ClipInfo } from "@bloxreel/editor/src/types";
@@ -165,11 +167,16 @@ async function runVideo(videoId: string, trial: boolean, signal: AbortSignal, up
 
     // 4. Paid video: local edit (packages/editor: planEdit + buildFfmpegArgs, ffmpeg sidecar in Rust).
     set("editing");
-    // shortcut: font/music/pop come from <work>/assets (no asset-pack route yet); asset_path throws if missing.
+    // Font, pop SFX and music ship as app resources (repo assets/, copied by scripts/sync-resources.mjs).
+    // trackId is an exact manifest id, a vibe name, or anything else ("auto"): random track from that vibe / from all.
+    const id = r.recipe.music.trackId;
+    const pool = music.filter((t) => t.trackId === id).length ? music.filter((t) => t.trackId === id)
+      : music.filter((t) => t.vibe === id).length ? music.filter((t) => t.vibe === id) : music;
+    const track = pool[Math.floor(Math.random() * pool.length)];
     const assets = {
-      fontPath: await invoke<string>("asset_path", { name: "font.ttf" }),
-      musicPath: await invoke<string>("asset_path", { name: `${r.recipe.music.trackId}.mp3` }).catch(() => undefined),
-      sfxPopPath: await invoke<string>("asset_path", { name: "pop.wav" }).catch(() => undefined),
+      fontPath: await resolveResource("assets/fonts/font.ttf"),
+      musicPath: track ? await resolveResource(`assets/music/${track.trackId}.mp3`) : undefined,
+      sfxPopPath: await resolveResource("assets/sfx/pop.wav"),
     };
     const plan = planEdit(r.recipe, Object.fromEntries(clips.map((c) => [c.id, infos[c.id]!])), assets, { endCard: true });
     const out = `${dir}/${videoId}-final.mp4`;
@@ -207,10 +214,10 @@ async function runVideo(videoId: string, trial: boolean, signal: AbortSignal, up
 }
 
 /** Reserve one credit per video, then make it. Stops at the first reserve error (no credits, paused, blocked). */
-export async function runBatch(gameId: string, count: number, signal: AbortSignal, up: Update) {
+export async function runBatch(gameId: string, count: number, signal: AbortSignal, up: Update, stopAfterCurrent: () => boolean = () => false) {
   await invoke("mcp_connect");
   const dir = await invoke<string>("work_dir");
-  for (let i = 0; i < count && !signal.aborted; i++) {
+  for (let i = 0; i < count && !signal.aborted && !stopAfterCurrent(); i++) {
     const { videoId, isTrial } = await call<{ videoId: string; isTrial: boolean }>("/api/videos/reserve", { gameId, kind: "real" });
     up({ id: videoId, stage: "waiting", p: 0, trial: isTrial });
     await runVideo(videoId, isTrial, signal, up, dir);

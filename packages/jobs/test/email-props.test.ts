@@ -32,6 +32,9 @@ describe("toTemplateProps", () => {
     expect(toTemplateProps("runway_low", { daysLeft: 2 }, S, T)).toMatchObject({ runOutDate: "Dec 16" });
     expect(toTemplateProps("post_failed", { platform: "instagram", error: "x" }, S, T)).toMatchObject({ platform: "Instagram", reason: "x" });
     expect(toTemplateProps("weekly_report", { views: 5, posts: 2 }, S, T)).toMatchObject({ totalViews: 5, postsThisWeek: 2, scheduledNextWeek: 0 });
+    const renew = (interval: string) => toTemplateProps("renewal_reminder", { plan: "pro", interval, renewsAt: "2026-12-20T00:00:00Z" }, S, T);
+    expect(renew("month")).toMatchObject({ amount: "$49.00" });
+    expect(renew("year")).toMatchObject({ amount: "$490.00" });
     expect(toTemplateProps("whatever", { a: 1 }, S, T)).toEqual({ a: 1 });
   });
 });

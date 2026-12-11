@@ -44,7 +44,7 @@ Only rules that apply here. Marketing, sales tooling and mobile-native rules wer
 - Toasts pause on hover. Small icons get padded tap areas.
 - `og:image` + title + description on every public page.
 - `tabular-nums` on changing numbers; optically centre play icons; inner radius = outer − padding; semi-transparent borders; 3–4 faint stacked shadows; `text-wrap: balance` on headings; fade scroller edges; press = small shrink + top highlight.
-- Paywalls and pricing: build the 10/10 version (outcomes, price anchor, real social proof, objections answered, huge repeated accent CTA). See GROWTH.md §4.
+- Paywalls and pricing: build the 10/10 version (outcomes, price anchor, real social proof, objections answered, huge accent CTA; on the landing page only in the top bar, hero and final section). See GROWTH.md §4.
 
 ## 5. Edge cases to test
 - [ ] Double-click Pay / Generate / Post.

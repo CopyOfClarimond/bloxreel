@@ -53,10 +53,20 @@ describe("POST /api/videos/recipe", () => {
   });
   it("saves a fallback recipe when the brain returns nothing usable; paid video starts no render", async () => {
     const j = await (await POST(req({ videoId: V }))).json();
-    expect(parseRecipe(j.recipe).shots[0]).toMatchObject({ clipId: C1, startS: 0, endS: 8 });
+    expect(parseRecipe(j.recipe).shots[0]).toMatchObject({ clipId: C1, startS: 3, endS: 7 });
     expect(h.writes.find((w) => w.table === "videos")!.patch.recipe).toEqual(j.recipe);
     expect(j.isTrial).toBe(false);
     expect(h.enqueue).not.toHaveBeenCalled();
+  });
+  it("thrown brain: 200 with fallback spread across many clips", async () => {
+    h.brain.mockRejectedValue(new Error("brain down"));
+    h.moments = Array.from({ length: 12 }, (_, i) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, start_s: 0, end_s: 8, heuristic_score: i === 5 ? 9 : 1, signals: [] }));
+    const r = await POST(req({ videoId: V }));
+    expect(r.status).toBe(200);
+    const shots = parseRecipe((await r.json()).recipe).shots;
+    expect(new Set(shots.map((s) => s.clipId)).size).toBeGreaterThanOrEqual(4);
+    expect(shots[0]!.clipId).toBe(h.moments[5].id);
+    expect(shots.every((s) => s.endS - s.startS <= 4)).toBe(true);
   });
   it("uses the brain recipe when valid and its clips are this video's", async () => {
     const planned = parseRecipe({ ...(await (await POST(req({ videoId: V }))).json()).recipe, hookText: "Brain hook" });

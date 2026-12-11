@@ -8,6 +8,7 @@ export async function renewalReminders(d: Deps): Promise<number> {
   for (const s of subs) {
     const ok = await sendOnce(d, s.userId, s.email, "renewal_reminder", `${s.subId}:${s.periodEnd}`, {
       plan: s.plan,
+      interval: s.interval,
       renewsAt: new Date(s.periodEnd).toISOString(),
     });
     if (ok) sent++;

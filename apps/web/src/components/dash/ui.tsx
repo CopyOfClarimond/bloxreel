@@ -49,12 +49,12 @@ export function useBusy() {
   return [busy, run] as const;
 }
 
-export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+export function Toggle({ checked, onChange, label, disabled, describedBy }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean; describedBy?: string }) {
   return (
     <label className="flex cursor-pointer items-center justify-between gap-3 py-1.5 text-sm">
       <span>{label}</span>
       <button
-        type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled}
+        type="button" role="switch" aria-checked={checked} aria-label={label} aria-describedby={describedBy} disabled={disabled}
         onClick={() => onChange(!checked)}
         className={`relative h-6 w-10 shrink-0 rounded-full border border-white/15 transition-colors duration-150 disabled:opacity-40 ${checked ? "bg-white/40" : "bg-white/10"}`}
       >

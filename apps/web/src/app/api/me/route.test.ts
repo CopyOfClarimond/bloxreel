@@ -10,7 +10,7 @@ vi.mock("@/lib/server/kill", () => ({ killSwitch: async () => "none" }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminSupabase: () => ({
     from: (t: string) => {
-      const b: any = { select: () => b, eq: () => b, in: () => b, order: () => (t === "games" ? Promise.resolve({ data: [{ id: "g1", name: "Game", place_id: "55", universe_id: 9 }, { id: "g2", name: "B", place_id: null, universe_id: "10" }] }) : b), limit: () => b };
+      const b: any = { select: () => b, eq: () => (t === "game_post_settings" ? Promise.resolve({ data: [{ game_id: "g1", per_day: 2, times: ["09:00", "18:00"] }] }) : b), in: () => b, order: () => (t === "games" ? Promise.resolve({ data: [{ id: "g1", name: "Game", place_id: "55", universe_id: 9 }, { id: "g2", name: "B", place_id: null, universe_id: "10" }] }) : b), limit: () => b };
       b.maybeSingle = async () => ({ data: t === "profiles" ? { email: "a@b.com" } : h.sub });
       return b;
     },
@@ -27,7 +27,10 @@ describe("POST /api/me", () => {
     const r = await POST(req());
     expect(await r.json()).toEqual({
       email: "a@b.com", plan: "pro", credits: 7,
-      games: [{ id: "g1", name: "Game", placeId: 55, universeId: 9 }, { id: "g2", name: "B", placeId: null, universeId: 10 }],
+      games: [
+        { id: "g1", name: "Game", placeId: 55, universeId: 9, perDay: 2, times: ["09:00", "18:00"] },
+        { id: "g2", name: "B", placeId: null, universeId: 10, perDay: 1, times: ["18:00"] },
+      ],
     });
   });
   it("plan null without a subscription", async () => {

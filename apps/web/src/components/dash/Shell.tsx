@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
-import { CreditCard, Link2, Menu as MenuIcon, Monitor, Plus, X } from "lucide-react";
-import { Toaster } from "sonner";
+import { Clapperboard, CreditCard, Link2, Menu as MenuIcon, Monitor, Plus, X } from "lucide-react";
+import { toast, Toaster } from "sonner";
 import { PLANS } from "@bloxreel/shared";
 import { isDemo } from "@/lib/env";
 import { useDashboard } from "@/lib/data/store";
@@ -97,6 +97,21 @@ export default function Shell({ children }: { children: ReactNode }) {
   const [drawer, setDrawer] = useState(false);
   const [adding, setAdding] = useState(false);
   const low = d.account.runwayDays <= 3;
+  const router = useRouter();
+
+  // If the desktop app takes focus (blur / tab hidden) within 1.5 s it opened; otherwise offer the download.
+  const filmWeek = () => {
+    let opened = false;
+    const mark = () => { opened = true; };
+    window.addEventListener("blur", mark);
+    document.addEventListener("visibilitychange", mark);
+    window.location.href = "bloxreel://film-week";
+    setTimeout(() => {
+      window.removeEventListener("blur", mark);
+      document.removeEventListener("visibilitychange", mark);
+      if (!opened && document.hasFocus()) toast("Couldn't open the desktop app.", { action: { label: "Get it", onClick: () => router.push("/app/start") } });
+    }, 1500);
+  };
 
   return (
     <div className="min-h-dvh">
@@ -110,9 +125,17 @@ export default function Shell({ children }: { children: ReactNode }) {
             <MenuIcon size={18} aria-hidden />
           </button>
           <h1 className="mr-auto font-display text-xl font-extrabold tracking-tight md:text-2xl">{titleFor(path)}</h1>
-          <p className="hidden items-center gap-1.5 text-xs text-muted lg:flex">
-            <Monitor size={14} aria-hidden /> Make videos in the desktop app
-          </p>
+          {d.account.videosLeft === 0 ? (
+            <Link href="/app/upgrade" className="btn btn-block !h-9 !px-3 text-sm">
+              <Clapperboard size={16} aria-hidden /> Get videos to film
+            </Link>
+          ) : (
+            <button type="button" onClick={filmWeek} aria-label="Film next week's videos in the desktop app" className="btn btn-block !h-9 !px-3 text-sm">
+              <Clapperboard size={16} aria-hidden />
+              <span className="max-sm:hidden">Film next week</span>
+              <span className="sm:hidden">Film week</span>
+            </button>
+          )}
           <span className="flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1.5 text-sm font-semibold">
             <Odometer value={d.account.videosLeft} /> <span className="text-muted">videos left</span>
           </span>

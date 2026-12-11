@@ -14,14 +14,11 @@ import Anthropic from "@anthropic-ai/sdk";
 import { createBrain } from "@bloxreel/brain";
 import { planEdit, probe, render, validateOutput, type ClipInfo } from "@bloxreel/editor";
 import { createMailer } from "@bloxreel/emails";
-import {
-  createInstagram, createTikTok, createYouTube, decryptToken, encryptToken, parseKey,
-  type Metrics, type Platform, type PlatformAdapter,
-} from "@bloxreel/platforms";
+import { createZernio, type Metrics, type Platform, type PlatformAdapter } from "@bloxreel/platforms";
 import { parseRecipe } from "@bloxreel/shared";
 import { Resend } from "resend";
 import type {
-  Brain, Crypto, Db, Deps, JobConfig, KillSwitch, Media, NudgeTarget, PostRow, SocialRow, Storage, UserRow, VideoRow,
+  Brain, Db, Deps, JobConfig, KillSwitch, Media, NudgeTarget, PostRow, SocialRow, Storage, UserRow, VideoRow,
 } from "./deps";
 import { toTemplateProps } from "./email-props";
 
@@ -52,8 +49,8 @@ const toVideo = (r: any): VideoRow => ({
   bytes: r.bytes === null ? null : Number(r.bytes), durationS: r.duration_s, isTrial: r.is_trial, hasAi: r.has_ai, createdAt: ms(r.created_at) ?? 0,
 });
 const toSocial = (r: any): SocialRow => ({
-  id: r.id, userId: r.user_id, platform: r.platform, platformUserId: r.platform_user_id, handle: r.handle, accessEnc: r.access_enc,
-  refreshEnc: r.refresh_enc, expiresAt: ms(r.expires_at), status: r.status,
+  id: r.id, userId: r.user_id, platform: r.platform, platformUserId: r.platform_user_id, zernioAccountId: r.zernio_account_id ?? "",
+  handle: r.handle, status: r.status,
 });
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -97,13 +94,6 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
     },
     async markSocial(id, status) {
       ok(await s.from("social_accounts").update({ status }).eq("id", id), "markSocial");
-    },
-    async saveTokens(id, t) {
-      ok(await s.from("social_accounts").update({ access_enc: t.accessEnc, refresh_enc: t.refreshEnc, expires_at: t.expiresAt === null ? null : iso(t.expiresAt), key_version: t.keyVersion }).eq("id", id), "saveTokens");
-    },
-    async listSocialsExpiring(beforeMs) {
-      const r = await s.from("social_accounts").select("*").eq("status", "active").not("expires_at", "is", null).lt("expires_at", iso(beforeMs));
-      return must(r, "listSocialsExpiring").map(toSocial);
     },
 
     async getUser(id): Promise<UserRow | null> {
@@ -187,9 +177,9 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
     },
 
     async listRenewingSubs(fromMs, toMs) {
-      const r = await s.from("subscriptions").select("id, user_id, plan, current_period_end, profiles!inner(email)").eq("status", "active").eq("cancel_at_period_end", false).gte("current_period_end", iso(fromMs)).lt("current_period_end", iso(toMs));
+      const r = await s.from("subscriptions").select("id, user_id, plan, billing_interval, current_period_end, profiles!inner(email)").eq("status", "active").eq("cancel_at_period_end", false).gte("current_period_end", iso(fromMs)).lt("current_period_end", iso(toMs));
       return must(r, "listRenewingSubs").map((x) => ({
-        subId: x.id as string, userId: x.user_id as string, email: (x.profiles as unknown as { email: string }).email, plan: x.plan as string, periodEnd: Date.parse(x.current_period_end as string),
+        subId: x.id as string, userId: x.user_id as string, email: (x.profiles as unknown as { email: string }).email, plan: x.plan as string, interval: x.billing_interval === "year" ? "year" : "month", periodEnd: Date.parse(x.current_period_end as string),
       }));
     },
     async listRunwayGames() {
@@ -283,14 +273,16 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
   };
 }
 
-// ---------- Storage (R2) ----------
+// ---------- Storage (R2 or Supabase S3) ----------
 export function makeStorage(): Storage {
   let c: S3Client | null = null;
   const bucket = () => need("R2_BUCKET");
   const s3 = () =>
     (c ??= new S3Client({
-      region: "auto",
-      endpoint: `https://${need("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`,
+      // STORAGE_S3_ENDPOINT = Supabase Storage S3 (free prototype); otherwise Cloudflare R2.
+      region: process.env.STORAGE_S3_REGION || "auto",
+      endpoint: process.env.STORAGE_S3_ENDPOINT || `https://${need("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`,
+      forcePathStyle: !!process.env.STORAGE_S3_ENDPOINT,
       credentials: { accessKeyId: need("R2_ACCESS_KEY_ID"), secretAccessKey: need("R2_SECRET_ACCESS_KEY") },
     }));
   return {
@@ -364,41 +356,19 @@ export function makeMedia(): Media {
   };
 }
 
-// ---------- Crypto, platforms, mail, brain ----------
-export function makeCrypto(): Crypto {
-  const keys: Record<number, Buffer> = {};
-  for (const part of need("TOKEN_KEYS").split(",")) {
-    const m = /^\s*(\d+):(.+)$/.exec(part);
-    if (!m) throw new Error("TOKEN_KEYS must look like 1:base64,2:base64");
-    keys[Number(m[1])] = parseKey(m[2]!);
-  }
-  const current = Math.max(...Object.keys(keys).map(Number));
-  return { keyVersion: current, encrypt: (p) => encryptToken(p, { keys, current }), decrypt: (b) => decryptToken(b, keys) };
-}
+// ---------- Platforms (Zernio), mail, brain ----------
+// Without ZERNIO_API_KEY the adapters are never called: config.postingEnabled is false and the logic skips posting.
+export const zernioConfigured = () => !!process.env.ZERNIO_API_KEY;
 
-// Adapters are built lazily so a task that never posts to TikTok does not need TikTok keys.
 export function makePlatforms(): Record<Platform, PlatformAdapter> {
-  const lazy = (mk: () => PlatformAdapter): PlatformAdapter => {
-    let a: PlatformAdapter | null = null;
-    const get = () => (a ??= mk());
-    return {
-      get platform() { return get().platform; },
-      refresh: (t) => get().refresh(t),
-      publish: (i) => get().publish(i),
-      checkStatus: (t, id) => {
-        const f = get().checkStatus;
-        if (!f) throw new Error("checkStatus not supported");
-        return f.call(get(), t, id);
-      },
-      stats: (t, id) => get().stats(t, id),
-      revoke: (t) => get().revoke(t),
-    };
-  };
-  const yt = lazy(() => createYouTube({ clientId: need("GOOGLE_YT_CLIENT_ID"), clientSecret: need("GOOGLE_YT_CLIENT_SECRET") }));
-  const tt = lazy(() => createTikTok({ clientKey: need("TIKTOK_CLIENT_KEY"), clientSecret: need("TIKTOK_CLIENT_SECRET") }));
-  const ig = lazy(() => createInstagram());
-  // Only TikTok and Instagram have async status; keep checkStatus undefined on YouTube so the logic skips it.
-  return { youtube: { ...yt, checkStatus: undefined }, tiktok: tt, instagram: ig };
+  const client = () => createZernio({ apiKey: need("ZERNIO_API_KEY") });
+  const lazy = (platform: Platform): PlatformAdapter => ({
+    platform,
+    publish: (i) => client().adapter(platform).publish(i),
+    checkStatus: (id) => client().adapter(platform).checkStatus(id),
+    stats: (id) => client().adapter(platform).stats(id),
+  });
+  return { youtube: lazy("youtube"), tiktok: lazy("tiktok"), instagram: lazy("instagram") };
 }
 
 export function makeSendEmail(): Deps["sendEmail"] {
@@ -448,9 +418,10 @@ export function realDeps(): Deps {
     maxUploadBytes: 200 * 1024 * 1024,
     dailySpendAlertUsd: Number(process.env.AI_DAILY_ALERT_USD ?? 0),
     opsEmails: (process.env.OPS_EMAILS ?? "").split(",").map((x) => x.trim()).filter(Boolean),
+    postingEnabled: zernioConfigured(),
   };
   return {
-    db: makeDb(s), storage: makeStorage(), media: makeMedia(), platforms: makePlatforms(), crypto: makeCrypto(),
+    db: makeDb(s), storage: makeStorage(), media: makeMedia(), platforms: makePlatforms(),
     sendEmail: makeSendEmail(), brain: makeBrain(s), logger, config, now: Date.now,
   };
 }

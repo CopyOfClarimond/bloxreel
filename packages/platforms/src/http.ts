@@ -1,11 +1,14 @@
 import type { Platform } from "./types";
 
+/** "zernio" for calls that belong to no single platform (profiles, connect, accounts). */
+export type Source = Platform | "zernio";
+
 export type ErrorKind = "auth" | "rate_limit" | "quota" | "invalid" | "transient" | "unknown";
 
 export class PlatformError extends Error {
   constructor(
     readonly kind: ErrorKind,
-    readonly platform: Platform,
+    readonly platform: Source,
     message: string,
     readonly status?: number,
     readonly code?: string,
@@ -16,7 +19,7 @@ export class PlatformError extends Error {
 }
 
 export interface HttpOpts {
-  platform: Platform;
+  platform: Source;
   timeoutMs?: number;
   retries?: number;
   fetch?: typeof fetch;
@@ -39,7 +42,7 @@ export function redact(text: string, secrets: (string | undefined)[] = []): stri
 const has = (ids: string[], ...any: string[]) => any.some((a) => ids.includes(a));
 
 export function errorFromResponse(
-  platform: Platform,
+  platform: Source,
   status: number,
   body: unknown,
   secrets: (string | undefined)[] = [],
@@ -57,8 +60,8 @@ export function errorFromResponse(
   const code = ids[0];
 
   let kind: ErrorKind;
-  if (status === 401 || has(ids, "invalid_grant", "access_token_invalid", "token_expired", "scope_not_authorized", "190", "UNAUTHENTICATED", "authError")) kind = "auth";
-  else if (has(ids, "quotaExceeded", "dailyLimitExceeded", "uploadLimitExceeded", "spam_risk_too_many_posts", "reached_active_user_cap", "2207042")) kind = "quota";
+  if (status === 401 || has(ids, "invalid_grant", "access_token_invalid", "token_expired", "scope_not_authorized", "190", "UNAUTHENTICATED", "authError", "reconnect_required", "invalid_credentials")) kind = "auth";
+  else if (has(ids, "quotaExceeded", "dailyLimitExceeded", "uploadLimitExceeded", "spam_risk_too_many_posts", "reached_active_user_cap", "2207042", "usage_limit_reached", "payment_required")) kind = "quota";
   else if (status === 429 || has(ids, "rate_limit_exceeded", "rateLimitExceeded", "userRateLimitExceeded", "4", "17", "32", "613")) kind = "rate_limit";
   else if (status >= 500) kind = "transient";
   else if (status >= 400) kind = "invalid";

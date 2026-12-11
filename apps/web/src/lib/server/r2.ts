@@ -3,7 +3,9 @@ import {
   CompleteMultipartUploadCommand,
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   S3Client,
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
@@ -12,10 +14,15 @@ import { serverEnv } from "@/lib/env";
 
 const PART_URL_TTL_S = 15 * 60;
 
+// verify: Supabase Storage S3 docs list CreateMultipartUpload/UploadPart/Complete/Abort/Head/Delete/DeleteObjects/ListObjectsV2 and
+// SigV4 presigned URLs as supported, but say nothing about CORS on object requests or ETag exposure. With the Supabase endpoint,
+// browser PUTs to presigned part URLs must be tested once: if the browser cannot read the ETag header, uploads fail at "complete".
 function cfg() {
   const e = serverEnv();
-  if (!e.R2_ACCOUNT_ID || !e.R2_ACCESS_KEY_ID || !e.R2_SECRET_ACCESS_KEY || !e.R2_BUCKET) return null;
-  return { bucket: e.R2_BUCKET, account: e.R2_ACCOUNT_ID, id: e.R2_ACCESS_KEY_ID, secret: e.R2_SECRET_ACCESS_KEY };
+  if (!e.R2_ACCESS_KEY_ID || !e.R2_SECRET_ACCESS_KEY || !e.R2_BUCKET) return null;
+  const endpoint = e.STORAGE_S3_ENDPOINT ?? (e.R2_ACCOUNT_ID ? `https://${e.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : null);
+  if (!endpoint) return null;
+  return { bucket: e.R2_BUCKET, endpoint, override: !!e.STORAGE_S3_ENDPOINT, region: e.STORAGE_S3_REGION ?? "auto", id: e.R2_ACCESS_KEY_ID, secret: e.R2_SECRET_ACCESS_KEY };
 }
 
 let client: S3Client | null = null;
@@ -23,8 +30,9 @@ function s3() {
   const c = cfg();
   if (!c) return null;
   client ??= new S3Client({
-    region: "auto",
-    endpoint: `https://${c.account}.r2.cloudflarestorage.com`,
+    region: c.region,
+    endpoint: c.endpoint,
+    forcePathStyle: c.override,
     credentials: { accessKeyId: c.id, secretAccessKey: c.secret },
   });
   return { s3: client, bucket: c.bucket };
@@ -79,4 +87,17 @@ export async function abortMultipart(key: string, uploadId: string) {
 export async function deleteObject(key: string) {
   const r = s3();
   if (r) await r.s3.send(new DeleteObjectCommand({ Bucket: r.bucket, Key: key }));
+}
+
+export async function deletePrefix(prefix: string) {
+  const r = s3();
+  if (!r) return;
+  if (!prefix.endsWith("/") || prefix.length < 4) throw new Error("deletePrefix needs a specific folder prefix"); // never wipe the bucket by mistake
+  let token: string | undefined;
+  do {
+    const l = await r.s3.send(new ListObjectsV2Command({ Bucket: r.bucket, Prefix: prefix, ContinuationToken: token }));
+    const keys = (l.Contents ?? []).map((o) => ({ Key: o.Key! }));
+    if (keys.length) await r.s3.send(new DeleteObjectsCommand({ Bucket: r.bucket, Delete: { Objects: keys } }));
+    token = l.IsTruncated ? l.NextContinuationToken : undefined;
+  } while (token);
 }

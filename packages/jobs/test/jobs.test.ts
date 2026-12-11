@@ -5,7 +5,7 @@ import { publishPost } from "../src/logic/publish";
 import { renewalReminders, runwayAlerts } from "../src/logic/reminders";
 import { spendWatch } from "../src/logic/spend";
 import { checkpointFor, pullStats, statsIntervalMs } from "../src/logic/stats";
-import { refreshTokens } from "../src/logic/refresh";
+import { checkPostStatus } from "../src/logic/status";
 import { validateVideo } from "../src/logic/validate";
 import { renderTrial } from "../src/logic/render-trial";
 import { FakeAdapter, T0, makeDeps, platformError, post, social, video } from "./fakes";
@@ -20,16 +20,16 @@ describe("publish-post", () => {
     expect(r).toEqual({ state: "published", platformPostId: "plat1" });
     expect(db.posts.get("p1")).toMatchObject({ status: "published", platformPostId: "plat1", attempts: 1 });
     expect(db.videos.get("v1")!.status).toBe("posted");
-    expect(adapter.calls[0]!.tokens.accessToken).toBe("acc");
-    expect(adapter.calls[0]!.video.url).toBeUndefined();
+    expect(adapter.calls[0]).toMatchObject({ accountId: "zacc1", idempotencyKey: "bloxreel-post-p1" });
+    expect(adapter.calls[0]!.videoUrl).toContain("u/u1/v/v1/master.mp4");
   });
 
-  it("gives Instagram a 1-hour signed URL", async () => {
-    const { deps, db, } = makeDeps();
-    db.posts.set("p1", post({ platform: "instagram" }));
-    const ig = deps.platforms.instagram as FakeAdapter;
-    await publishPost(deps, "p1");
-    expect(ig.calls[0]!.video.url).toContain("ttl=3600");
+  it("does nothing without a Zernio key", async () => {
+    const { deps, db, adapter } = makeDeps();
+    deps.config.postingEnabled = false;
+    expect(await publishPost(deps, "p1")).toEqual({ state: "skipped", reason: "posting_not_configured" });
+    expect(db.posts.get("p1")!.status).toBe("scheduled");
+    expect(adapter.calls).toHaveLength(0);
   });
 
   it("processing result keeps post publishing", async () => {
@@ -84,19 +84,13 @@ describe("publish-post", () => {
     expect(adapter.calls).toHaveLength(0);
   });
 
-  it("refreshes tokens expiring within 5 min and saves them re-encrypted", async () => {
-    const { deps, db, adapter } = makeDeps();
-    db.socials.set("s1", social({ expiresAt: T0 + 2 * 60_000 }));
-    await publishPost(deps, "p1");
-    expect(adapter.refreshes).toBe(1);
-    expect(db.socials.get("s1")!.accessEnc).toBe("enc:new-acc");
-    expect(adapter.calls[0]!.tokens.accessToken).toBe("new-acc");
-  });
-
-  it("does not refresh a healthy token", async () => {
-    const { deps, adapter } = makeDeps();
-    await publishPost(deps, "p1");
-    expect(adapter.refreshes).toBe(0);
+  it("auth error flags the account and keeps the post for reconnect", async () => {
+    const { deps, db, adapter, sent } = makeDeps();
+    adapter.publishImpl = async () => { throw platformError("auth"); };
+    expect((await publishPost(deps, "p1")).state).toBe("blocked_auth");
+    expect(db.posts.get("p1")!.status).toBe("needs_reconnect");
+    expect(db.socials.get("s1")!.status).toBe("needs_reconnect");
+    expect(sent.map((e) => e.template)).toEqual(["reconnect_needed"]);
   });
 });
 
@@ -134,15 +128,29 @@ describe("pull-stats", () => {
   });
 });
 
-describe("refresh-tokens", () => {
-  it("refreshes expiring accounts and flags dead ones", async () => {
-    const { deps, db, adapter } = makeDeps();
-    db.socials.set("s2", social({ id: "s2", expiresAt: T0 + 20 * H }));
-    db.socials.set("s3", social({ id: "s3", expiresAt: T0 + 2 * D }));
-    adapter.refresh = async () => { throw platformError("auth"); };
-    const r = await refreshTokens(deps);
-    expect(r.reconnect).toBe(2); // s1 (1h) and s2 (20h) expire within 24h; s3 does not
-    expect(db.socials.get("s3")!.status).toBe("active");
+describe("check-post-status", () => {
+  const publishing = (deps: ReturnType<typeof makeDeps>) => deps.db.posts.set("p1", post({ status: "publishing", platformPostId: "ZP1" }));
+  it("published flips post and video; failed emails; processing waits", async () => {
+    const m = makeDeps();
+    publishing(m);
+    expect((await checkPostStatus(m.deps, "p1", 1)).state).toBe("processing");
+    m.adapter.statusImpl = async () => ({ status: "published" });
+    expect((await checkPostStatus(m.deps, "p1", 2)).state).toBe("done");
+    expect(m.db.posts.get("p1")).toMatchObject({ status: "published", platformPostId: "ZP1" });
+    expect(m.db.videos.get("v1")!.status).toBe("posted");
+
+    const f = makeDeps();
+    publishing(f);
+    f.adapter.statusImpl = async () => ({ status: "failed", reason: "too long" });
+    expect((await checkPostStatus(f.deps, "p1", 1)).state).toBe("failed");
+    expect(f.sent.map((e) => e.template)).toEqual(["post_failed"]);
+  });
+
+  it("skips without a Zernio key", async () => {
+    const m = makeDeps();
+    publishing(m);
+    m.deps.config.postingEnabled = false;
+    expect((await checkPostStatus(m.deps, "p1", 1)).state).toBe("skipped");
   });
 });
 
@@ -197,10 +205,11 @@ describe("render-trial", () => {
 describe("renewal-reminder", () => {
   it("is idempotent per subscription + period", async () => {
     const { deps, db, sent } = makeDeps();
-    db.renewing = [{ subId: "sub1", userId: "u1", email: "u1@x.io", plan: "pro", periodEnd: T0 + 3 * D }];
+    db.renewing = [{ subId: "sub1", userId: "u1", email: "u1@x.io", plan: "pro", interval: "month", periodEnd: T0 + 3 * D }];
     expect(await renewalReminders(deps)).toBe(1);
     expect(await renewalReminders(deps)).toBe(0);
     expect(sent).toHaveLength(1);
+    expect(sent[0]!.data).toMatchObject({ interval: "month" });
     // next period is a new reminder
     db.renewing = [{ ...db.renewing[0]!, periodEnd: T0 + 33 * D }];
     expect(await renewalReminders(deps)).toBe(1);

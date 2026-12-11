@@ -1,7 +1,5 @@
-import type { PublishInput } from "@bloxreel/platforms";
 import type { Deps, PostRow } from "../deps";
 import { markNeedsReconnect, platformErrorKind, sendOnce } from "./common";
-import { getFreshTokens } from "./tokens";
 
 export type PublishOutcome =
   | { state: "skipped"; reason: string }
@@ -11,7 +9,8 @@ export type PublishOutcome =
   | { state: "failed"; error: string };
 
 const RUNNABLE = new Set(["scheduled", "publishing", "needs_reconnect"]);
-const IG_URL_TTL_S = 3600;
+// Zernio fetches the file when the post goes out, which can be minutes later.
+const VIDEO_URL_TTL_S = 24 * 3600;
 
 async function failPost(d: Deps, post: PostRow, error: string): Promise<void> {
   await d.db.markPost(post.id, { status: "failed", lastError: error.slice(0, 500) });
@@ -23,6 +22,7 @@ export async function publishPost(d: Deps, postId: string): Promise<PublishOutco
   const post = await d.db.getPost(postId);
   if (!post) return { state: "skipped", reason: "missing" };
   if (!RUNNABLE.has(post.status)) return { state: "skipped", reason: `status ${post.status}` };
+  if (!d.config.postingEnabled) return { state: "skipped", reason: "posting_not_configured" };
 
   // Post stays 'scheduled': the 5-minute dispatcher retries once the switch is off.
   if ((await d.db.getKillSwitch()) === "all") return { state: "skipped", reason: "kill_switch" };
@@ -48,18 +48,12 @@ export async function publishPost(d: Deps, postId: string): Promise<PublishOutco
   await d.db.markPost(post.id, { status: "publishing", attempts: post.attempts + 1, lastError: null });
 
   try {
-    const tokens = await getFreshTokens(d, social);
     const head = await d.storage.headObject(video.masterKey);
     if (!head) throw Object.assign(new Error("master missing in storage"), { name: "PlatformError", kind: "invalid" });
     const key = video.masterKey;
-    const input: PublishInput = {
-      tokens,
-      video: {
-        sizeBytes: head.size,
-        durationS: video.durationS ?? 0,
-        read: (s, e) => d.storage.read(key, s, e),
-        url: post.platform === "instagram" ? await d.storage.signedGetUrl(key, IG_URL_TTL_S) : undefined,
-      },
+    const res = await d.platforms[post.platform].publish({
+      accountId: social.zernioAccountId,
+      videoUrl: await d.storage.signedGetUrl(key, VIDEO_URL_TTL_S),
       meta: {
         title: post.title ?? "",
         description: post.caption ?? undefined,
@@ -67,8 +61,9 @@ export async function publishPost(d: Deps, postId: string): Promise<PublishOutco
         isAi: video.hasAi,
       },
       opts: post.platformOpts,
-    };
-    const res = await d.platforms[post.platform].publish(input);
+      // Same key on every retry of this post, so a lost response never double-posts.
+      idempotencyKey: `bloxreel-post-${post.id}`,
+    });
     await d.db.markPost(post.id, {
       platformPostId: res.platformPostId,
       status: res.status === "published" ? "published" : "publishing",

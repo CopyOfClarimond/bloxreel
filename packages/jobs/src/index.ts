@@ -3,7 +3,6 @@ export { publishPost, publishRetriesExhausted } from "./logic/publish";
 export { checkPostStatus, STATUS_MAX_CHECKS } from "./logic/status";
 export { dueToDispatch } from "./logic/dispatch";
 export { pullStats } from "./logic/stats";
-export { refreshTokens } from "./logic/refresh";
 export { validateVideo } from "./logic/validate";
 export { renderTrial } from "./logic/render-trial";
 export { lifecycle, cleanupFailed } from "./logic/lifecycle";

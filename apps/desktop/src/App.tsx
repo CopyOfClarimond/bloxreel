@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { call, errText, isSignedOut } from "./api";
 import { runBatch, type VideoState } from "./pipeline";
 
 type Session = "loading" | "out" | "in";
 type Studio = { running: boolean; connected: boolean; mcpFound: boolean; directorOk: boolean };
-type Game = { id: string; name: string };
+type Game = { id: string; name: string; perDay: number; times: string[] };
 type Me = { email: string; plan: "cheap" | "pro" | null; credits: number; games: Game[] };
 
 export function App() {
@@ -71,6 +72,10 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
   const [running, setRunning] = useState(false);
   const [err, setErr] = useState<string>();
   const abort = useRef<AbortController | undefined>(undefined);
+  const stopRef = useRef(false);
+  const [week, setWeek] = useState(0);
+  const [weekDone, setWeekDone] = useState(false);
+  const [stopping, setStopping] = useState(false);
 
   const guard = useCallback((e: unknown) => (isSignedOut(e) ? onSignedOut() : setErr(errText(e))), [onSignedOut]);
 
@@ -89,24 +94,75 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
   useEffect(loadGames, [loadGames]);
   useEffect(() => { if (!gameId && games[0]) setGameId(games[0].id); }, [games, gameId]);
 
-  const make = async () => {
-    setErr(undefined); setRunning(true); setVideos({});
+  const run = async (n: number, soft?: () => boolean) => {
+    setErr(undefined); setRunning(true); setVideos({}); setWeekDone(false);
     abort.current = new AbortController();
     try {
-      await runBatch(gameId, count, abort.current.signal, (v) => setVideos((m) => ({ ...m, [v.id]: v })));
+      await runBatch(gameId, n, abort.current.signal, (v) => setVideos((m) => ({ ...m, [v.id]: v })), soft);
     } catch (e) {
       guard(e);
     } finally {
       setRunning(false);
     }
   };
+  const make = () => { setWeek(0); return run(count); };
 
   const trial = me?.plan === null && me.credits === 0; // display only; the real flag is isTrial from reserve
   const ready = !!me && !!studio?.running && studio.mcpFound && studio.directorOk && !!gameId;
+  const game = games.find((g) => g.id === gameId);
+  const weekTotal = me && game ? Math.min((game.perDay ?? 0) * 7, me.credits) : 0;
+  const weekBlock = !me || !studio ? "Loading…"
+    : !studio.running ? "Open Roblox Studio with your game first."
+    : !studio.mcpFound || !studio.directorOk ? "Studio is not ready. See the status above."
+    : me.credits <= 0 ? "No videos left — get more on the website"
+    : !game ? "Pick a game first."
+    : weekTotal < 1 ? "This game has no posting plan yet. Set it on the website."
+    : undefined;
+
+  const filmWeek = () => {
+    if (weekBlock || running) return;
+    setWeek(weekTotal); stopRef.current = false; setStopping(false);
+    void run(weekTotal, () => stopRef.current).then(() => setWeekDone(true));
+  };
+  // Tray / deep link ask for a start; wait until me + studio are loaded so the same guards apply.
+  const [wantFilm, setWantFilm] = useState(false);
+  useEffect(() => {
+    const take = () => invoke<boolean>("take_film_week").then((b) => b && setWantFilm(true)).catch(() => {});
+    take();
+    const un = listen("film-week", take);
+    return () => { void un.then((f) => f()); };
+  }, []);
+  useEffect(() => {
+    if (!wantFilm || !me || !studio) return;
+    setWantFilm(false);
+    filmWeek();
+  });
+
   const list = Object.values(videos);
+  const weekLive = running && week > 0;
+  const otherGames = games.filter((g) => g.id !== gameId);
+  const status = weekLive ? `Filming video ${Math.min(list.length, week)} of ${week}` : weekDone ? "Week finished." : "";
   return (
     <main className="app">
-      <div className="row"><h1>BloxReel</h1><button className="btn" onClick={() => invoke("sign_out").then(onSignedOut)}>Sign out</button></div>
+      <section className="card hero" aria-label="Film next week">
+        <button className="btn btn-cta btn-hero" disabled={!!weekBlock || running} onClick={filmWeek} aria-describedby="week-sub">
+          <span className="hero-title">Film next week</span>
+          <span id="week-sub" className="hero-sub">
+            {weekBlock ?? `${weekTotal} videos for ${game?.name} · Studio must be open`}
+          </span>
+        </button>
+        {weekLive && <>
+          <p className="num">{status}</p>
+          <button className="btn" onClick={() => { stopRef.current = true; setStopping(true); }} disabled={stopping}>
+            {stopping ? "Stopping after this video…" : "Cancel after this video"}
+          </button>
+        </>}
+        {weekDone && !running && otherGames.length > 0 && (
+          <p>Next: open {otherGames[0]!.name} in Studio to film its week.</p>
+        )}
+        <div className="sr" aria-live="polite" role="status">{status}</div>
+      </section>
+      <div className="row"><h1>BloxReel</h1></div>
       <section className="card" aria-label="Studio status">
         <div className="row"><span><span className={`dot ${studio?.running ? "on" : ""}`} />Roblox Studio {studio?.running ? "is open" : "is closed"}</span></div>
         {studio && !studio.mcpFound && <span className="err">Studio MCP not found. Update Roblox Studio.</span>}
@@ -127,7 +183,7 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
         {err && <p className="err" role="alert">{err} <button className="btn" onClick={loadGames}>Retry</button></p>}
         {running
           ? <button className="btn" onClick={() => abort.current?.abort()}>Cancel batch</button>
-          : <button className="btn btn-cta" disabled={!ready} onClick={make}>Make videos</button>}
+          : <button className="btn" disabled={!ready} onClick={make}>Make videos</button>}
         {!studio?.running && <span className="muted">Open Roblox Studio with your game first.</span>}
       </section>
       {list.length > 0 && (
@@ -142,6 +198,7 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
           ))}
         </section>
       )}
+      <button className="btn" onClick={() => invoke("sign_out").then(onSignedOut)}>Sign out</button>
     </main>
   );
 }

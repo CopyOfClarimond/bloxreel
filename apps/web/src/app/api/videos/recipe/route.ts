@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 import { isDemo } from "@/lib/env";
 import { desktopRoute, fail, killSwitch, unavailable } from "@/lib/server/guard";
@@ -59,7 +60,10 @@ export const POST = desktopRoute({
       },
       userId,
       { videoId: v.id },
-    );
+    ).catch((e) => {
+      Sentry.captureException(e);
+      return null; // brain down: plain fallback edit instead of a 500
+    });
     const recipe = pickPlanned(planned, new Set(moments.map((m) => m.id))) ?? fallbackRecipe(moments, gameName, videoType);
 
     // Only the first writer wins; a racing call returns what was saved.

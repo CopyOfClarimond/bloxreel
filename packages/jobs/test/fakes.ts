@@ -1,4 +1,4 @@
-import type { Metrics, Platform, PlatformAdapter, PublishInput, Tokens } from "@bloxreel/platforms";
+import type { Metrics, Platform, PlatformAdapter, PublishInput, StatusResult } from "@bloxreel/platforms";
 import type {
   Db, Deps, KillSwitch, NudgeTarget, UnpaidTrialVideo, PostRow, RenewingSub, RunwayGame, SocialRow, StatsTarget, VideoRow, WeeklyTotals,
 } from "../src/deps";
@@ -14,8 +14,7 @@ export const video = (o: Partial<VideoRow> = {}): VideoRow => ({
   bytes: 1000, durationS: 30, isTrial: false, hasAi: false, createdAt: T0 - 1000, ...o,
 });
 export const social = (o: Partial<SocialRow> = {}): SocialRow => ({
-  id: "s1", userId: "u1", platform: "tiktok", platformUserId: "open1", handle: "h", accessEnc: "enc:acc",
-  refreshEnc: "enc:ref", expiresAt: T0 + 3_600_000, status: "active", ...o,
+  id: "s1", userId: "u1", platform: "tiktok", platformUserId: "open1", zernioAccountId: "zacc1", handle: "h", status: "active", ...o,
 });
 
 export class FakeDb implements Db {
@@ -54,12 +53,6 @@ export class FakeDb implements Db {
   async insertMetric(postId: string, _u: string, checkpoint: string, metrics: Metrics) { this.metrics.push({ postId, checkpoint, metrics }); }
   async getSocial(id: string) { return this.socials.get(id) ?? null; }
   async markSocial(id: string, status: SocialRow["status"]) { this.socials.set(id, { ...this.socials.get(id)!, status }); }
-  async saveTokens(id: string, t: { accessEnc: string; refreshEnc: string | null; expiresAt: number | null }) {
-    this.socials.set(id, { ...this.socials.get(id)!, accessEnc: t.accessEnc, refreshEnc: t.refreshEnc, expiresAt: t.expiresAt });
-  }
-  async listSocialsExpiring(before: number) {
-    return [...this.socials.values()].filter((s) => s.status === "active" && s.expiresAt !== null && s.expiresAt < before);
-  }
   async getUser(id: string) { return this.users.get(id) ?? null; }
   async claimEmail(u: string, k: string, r: string) {
     const key = `${u}|${k}|${r}`;
@@ -103,14 +96,13 @@ export class FakeDb implements Db {
 
 export class FakeAdapter implements PlatformAdapter {
   calls: PublishInput[] = [];
-  refreshes = 0;
+  statusImpl: () => Promise<StatusResult> = async () => ({ status: "processing" });
   publishImpl: (i: PublishInput) => Promise<{ platformPostId: string; status: "published" | "processing" }> =
     async () => ({ platformPostId: "plat1", status: "published" });
   constructor(public platform: Platform = "tiktok") {}
-  async refresh(t: Tokens): Promise<Tokens> { this.refreshes++; return { ...t, accessToken: "new-acc", expiresAt: T0 + 86_400_000 }; }
   async publish(i: PublishInput) { this.calls.push(i); return this.publishImpl(i); }
+  async checkStatus() { return this.statusImpl(); }
   async stats(): Promise<Metrics> { return { views: 10, likes: 1, comments: 0, shares: 0 }; }
-  async revoke() {}
 }
 
 export const platformError = (kind: string) => Object.assign(new Error(`tiktok: ${kind}`), { name: "PlatformError", kind });
@@ -138,11 +130,10 @@ export function makeDeps(over: Partial<Deps> = {}) {
       renderTrial: async () => ({ durationS: 20 }),
     },
     platforms: { tiktok: adapter, youtube: new FakeAdapter("youtube"), instagram: new FakeAdapter("instagram") },
-    crypto: { encrypt: (p) => `enc:${p}`, decrypt: (b) => b.replace(/^enc:/, ""), keyVersion: 1 },
     sendEmail: async (template, to, data) => { sent.push({ template, to, data }); },
     brain: { writePostCopy: async () => {} },
     logger: { info() {}, warn() {}, error() {} },
-    config: { maxUploadBytes: 200 * 1024 * 1024, dailySpendAlertUsd: 50, opsEmails: ["ops@x.io"] },
+    config: { maxUploadBytes: 200 * 1024 * 1024, dailySpendAlertUsd: 50, opsEmails: ["ops@x.io"], postingEnabled: true },
     now: () => T0,
     ...over,
   };

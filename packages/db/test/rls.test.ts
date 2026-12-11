@@ -14,7 +14,7 @@ beforeAll(async () => {
   for (const [u, g] of [[a, gameA], [b, gameB]]) {
     await asService(db, "insert into videos(user_id, game_id, type) values ($1,$2,'progression')", [u, g]);
     await asService(db, "select grant_credits($1::uuid, 1, 'pack', gen_random_uuid()::text, null)", [u]);
-    await asService(db, "insert into social_accounts(user_id, platform, platform_user_id, access_enc) values ($1,'youtube','p','secret')", [u]);
+    await asService(db, "insert into social_accounts(user_id, platform, platform_user_id, zernio_account_id) values ($1,'youtube','p',gen_random_uuid()::text)", [u]);
     await asService(db, "insert into devices(user_id, name, install_id_hash, token_hash) values ($1,'pc','i',gen_random_uuid()::text)", [u]);
   }
   const v = await asService(db, "select id from videos where user_id = $1", [a]);
@@ -49,7 +49,7 @@ describe("RLS", () => {
   });
 
   it("secret columns are not readable", async () => {
-    await expect(asUser(db, a, "select access_enc from social_accounts")).rejects.toThrow(/permission denied/);
+    await expect(asUser(db, a, "select zernio_account_id from social_accounts")).rejects.toThrow(/permission denied/);
     await expect(asUser(db, a, "select token_hash from devices")).rejects.toThrow(/permission denied/);
     expect((await asUser(db, a, "select handle, name from social_accounts, devices")).length).toBeGreaterThan(0);
   });

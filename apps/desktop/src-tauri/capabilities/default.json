@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Webview only gets core events/invoke. Shell, MCP and network run in Rust behind our own commands.",
   "windows": ["main", "preview"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "deep-link:default"]
 }

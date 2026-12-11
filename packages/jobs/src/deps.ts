@@ -40,10 +40,9 @@ export interface SocialRow {
   userId: string;
   platform: Platform;
   platformUserId: string;
+  /** Zernio account id: what every publish, status and stats call uses. */
+  zernioAccountId: string;
   handle: string | null;
-  accessEnc: string | null;
-  refreshEnc: string | null;
-  expiresAt: number | null;
   status: "active" | "needs_reconnect" | "revoked";
 }
 
@@ -64,6 +63,7 @@ export interface RenewingSub {
   userId: string;
   email: string;
   plan: string;
+  interval: "month" | "year";
   periodEnd: number;
 }
 
@@ -113,9 +113,6 @@ export interface Db {
 
   getSocial(id: string): Promise<SocialRow | null>;
   markSocial(id: string, status: SocialRow["status"]): Promise<void>;
-  saveTokens(id: string, t: { accessEnc: string; refreshEnc: string | null; expiresAt: number | null; keyVersion: number }): Promise<void>;
-  /** Active accounts whose access token expires before `beforeMs`. */
-  listSocialsExpiring(beforeMs: number): Promise<SocialRow[]>;
 
   getUser(id: string): Promise<UserRow | null>;
   /** True if the row was newly inserted (email_log unique user+kind+ref). */
@@ -182,12 +179,6 @@ export interface Media {
   }): Promise<{ durationS: number }>;
 }
 
-export interface Crypto {
-  encrypt(plain: string): string;
-  decrypt(blob: string): string;
-  keyVersion: number;
-}
-
 export type SendEmail = (template: string, to: string, data: object) => Promise<void>;
 
 /** Local minimal view of packages/brain. */
@@ -206,6 +197,8 @@ export interface JobConfig {
   maxUploadBytes: number;
   dailySpendAlertUsd: number;
   opsEmails: string[];
+  /** False when ZERNIO_API_KEY is missing: posting, status checks and stats do nothing and posts stay scheduled. */
+  postingEnabled: boolean;
 }
 
 export interface Deps {
@@ -213,7 +206,6 @@ export interface Deps {
   storage: Storage;
   media: Media;
   platforms: Record<Platform, PlatformAdapter>;
-  crypto: Crypto;
   sendEmail: SendEmail;
   brain: Brain;
   logger: Logger;

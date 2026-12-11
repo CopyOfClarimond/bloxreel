@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Gift, Info } from "lucide-react";
 import Turnstile from "@/components/Turnstile";
 import { EVENTS, track } from "@/lib/analytics";
+import { DELETED_MSG } from "@/lib/deletedMsg";
 import { isDemo, publicEnv } from "@/lib/env";
 import { safeNext } from "@/lib/safeNext";
 import { createBrowserSupabase } from "@/lib/supabase/client";
@@ -40,7 +41,9 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
   const supabase = useMemo(() => createBrowserSupabase(), []);
   const captcha = useRef("");
   const [captchaKey, setCaptchaKey] = useState(0);
-  const [sendErr, setSendErr] = useState<{ text: string; retry?: () => void } | null>(null);
+  const [sendErr, setSendErr] = useState<{ text: string; retry?: () => void } | null>(
+    params.get("error") === "deleted" ? { text: DELETED_MSG } : null,
+  );
   const [codeErr, setCodeErr] = useState(false);
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");

@@ -201,8 +201,8 @@ function SettingsForm({ game }: { game: Game }) {
         )}
 
         <Section title="Autopilot">
-          <Toggle label="Autopilot" checked={draft.autopilot} onChange={toggleAutopilot} />
-          <p className="text-sm text-muted">Approve automatically using these settings. You can still edit or remove anything in Scheduled.</p>
+          <Toggle label="Autopilot" describedBy="st-ap-help" checked={draft.autopilot} onChange={toggleAutopilot} />
+          <p id="st-ap-help" className="text-sm text-muted">On: every new video posts by itself at your posting times, no OK needed. Off: every video waits in To approve until you OK it. Either way you can edit or remove anything in Scheduled.</p>
           <Err id="st-ap-err" text={(apTried || submitted) && needsPrivacy ? "Choose who can see TikTok posts first, then turn autopilot on." : null} />
         </Section>
 

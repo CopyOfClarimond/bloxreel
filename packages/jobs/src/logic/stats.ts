@@ -1,6 +1,5 @@
 import type { Deps, StatsTarget } from "../deps";
 import { DAY, HOUR, MIN, markNeedsReconnect, platformErrorKind } from "./common";
-import { getFreshTokens } from "./tokens";
 
 const SLACK = 5 * MIN;
 
@@ -22,6 +21,7 @@ export function statsDue(t: StatsTarget, now: number): boolean {
 
 export async function pullStats(d: Deps): Promise<{ fetched: number; skipped: number; failed: number }> {
   const now = d.now();
+  if (!d.config.postingEnabled) return { fetched: 0, skipped: 0, failed: 0 };
   const targets = await d.db.listPostsForStats(now - 30 * DAY);
   const out = { fetched: 0, skipped: 0, failed: 0 };
   for (const t of targets) {
@@ -31,8 +31,7 @@ export async function pullStats(d: Deps): Promise<{ fetched: number; skipped: nu
       const social = p.socialAccountId ? await d.db.getSocial(p.socialAccountId) : null;
       if (!social || social.status !== "active") { out.skipped++; continue; }
       try {
-        const tokens = await getFreshTokens(d, social);
-        const m = await d.platforms[p.platform].stats(tokens, p.platformPostId!);
+        const m = await d.platforms[p.platform].stats(p.platformPostId!);
         await d.db.insertMetric(p.id, p.userId, checkpointFor(now - p.slotAt!), m);
         out.fetched++;
       } catch (e) {

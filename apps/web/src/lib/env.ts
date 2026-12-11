@@ -25,13 +25,10 @@ const serverSchema = z.object({
   R2_ACCESS_KEY_ID: opt,
   R2_SECRET_ACCESS_KEY: opt,
   R2_BUCKET: opt,
-  TOKEN_KEYS: opt,
-  GOOGLE_YT_CLIENT_ID: opt,
-  GOOGLE_YT_CLIENT_SECRET: opt,
-  TIKTOK_CLIENT_KEY: opt,
-  TIKTOK_CLIENT_SECRET: opt,
-  META_APP_ID: opt,
-  META_APP_SECRET: opt,
+  STORAGE_S3_ENDPOINT: opt,
+  STORAGE_S3_REGION: opt,
+  ZERNIO_API_KEY: opt,
+  ZERNIO_WEBHOOK_SECRET: opt,
 });
 
 const publicSchema = z.object({

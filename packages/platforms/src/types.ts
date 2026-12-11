@@ -1,28 +1,10 @@
 export type Platform = "youtube" | "tiktok" | "instagram";
 
-export interface Tokens {
-  accessToken: string;
-  refreshToken?: string;
-  /** epoch ms */
-  expiresAt?: number;
-  /** Instagram: ig-user-id. TikTok: open_id. */
-  accountId?: string;
-}
-
-export interface VideoInput {
-  sizeBytes: number;
-  durationS: number;
-  /** Bytes [start, end), end exclusive. Streams from R2 so the file is never fully in memory. */
-  read?: (start: number, end: number) => Promise<Uint8Array>;
-  /** Instagram only: signed URL Meta fetches itself. */
-  url?: string;
-}
-
 export interface PostMeta {
   title: string;
   description?: string;
   tags?: string[];
-  /** Sets YouTube containsSyntheticMedia and TikTok is_aigc. */
+  /** Sets YouTube containsSyntheticMedia and TikTok video_made_with_ai. */
   isAi?: boolean;
 }
 
@@ -47,31 +29,32 @@ export interface Metrics {
 }
 
 export interface PublishResult {
+  /** The Zernio post id: status and stats are read with it. */
   platformPostId: string;
   status: "published" | "processing";
 }
 
 export interface StatusResult {
   status: "published" | "processing" | "failed";
-  /** TikTok: public video id once available (publish_id is not the video id). */
-  platformPostId?: string;
   reason?: string;
 }
 
 export interface PublishInput {
-  tokens: Tokens;
-  video: VideoInput;
+  /** Zernio account id (social_accounts.zernio_account_id). */
+  accountId: string;
+  /** Public https URL of the master file (signed R2 URL). Zernio fetches it. */
+  videoUrl: string;
   meta: PostMeta;
   opts?: PublishOpts;
+  /** Same key on retry returns the first post, never a duplicate. */
+  idempotencyKey: string;
 }
 
 export interface PlatformAdapter {
   platform: Platform;
-  refresh(tokens: Tokens): Promise<Tokens>;
   publish(input: PublishInput): Promise<PublishResult>;
-  checkStatus?(tokens: Tokens, id: string): Promise<StatusResult>;
-  stats(tokens: Tokens, platformPostId: string): Promise<Metrics>;
-  revoke(tokens: Tokens): Promise<void>;
+  checkStatus(postId: string): Promise<StatusResult>;
+  stats(postId: string): Promise<Metrics>;
 }
 
 export interface BaseConfig {
