@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import { useDashboard } from "@/lib/data/store";
 import { DOWNLOAD_URL } from "@/components/onboarding/mock";
@@ -15,9 +15,21 @@ export default function AppHome() {
     if (first) router.replace(`/app/games/${first.id}/approve`);
   }, [first, router]);
 
+  // Self-updating checklist: re-read the account every 4 s (and on tab focus) until the first game shows up.
+  // Lazy read is safe: the list only renders after the dashboard loads on the client (skeleton before that).
+  const [downloaded, setDownloaded] = useState(() => typeof window !== "undefined" && localStorage.getItem("br_downloaded") === "1");
+  const { reload } = d;
+  useEffect(() => {
+    if (first) return;
+    const t = setInterval(reload, 4000);
+    window.addEventListener("focus", reload);
+    return () => { clearInterval(t); window.removeEventListener("focus", reload); };
+  }, [first, reload]);
+
   if (first || d.status === "loading") return <Skeleton className="h-40" />;
 
-  const done = [false, d.account.devicesLinked > 0, false, false];
+  const linked = d.account.devicesLinked > 0;
+  const done = [downloaded || linked, linked, false, false];
   const steps = ["Download the app", "Link your PC", "Open your game in Studio", "Get your free video"];
   return (
     <div className="anim-in mx-auto max-w-xl rounded-[20px] border border-line bg-surface p-8 shadow-card">
@@ -36,7 +48,11 @@ export default function AppHome() {
           </li>
         ))}
       </ol>
-      <a href={DOWNLOAD_URL} className="btn btn-block mt-6 w-full !h-12">Download for Windows</a>
+      {linked ? (
+        <p className="mt-6 text-center text-sm font-semibold text-muted">Next: open your game in Roblox Studio, then press Film in the BloxReel app. This page updates by itself.</p>
+      ) : (
+        <a href={DOWNLOAD_URL} onClick={() => { localStorage.setItem("br_downloaded", "1"); setDownloaded(true); }} className="btn btn-block mt-6 w-full !h-12">Download for Windows</a>
+      )}
     </div>
   );
 }
