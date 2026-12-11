@@ -1,3 +1,6 @@
+# Usage: powershell -ExecutionPolicy Bypass -File scripts\paste-keys.ps1           (prototype keys)
+#        powershell -ExecutionPolicy Bypass -File scripts\paste-keys.ps1 -Launch   (keys bought for launch, see LAUNCH.md)
+param([switch]$Launch)
 # Fills apps/web/.env.local from your clipboard, one key at a time.
 # For each key: click "copy" on the website, come back here, press Enter. Values are never printed.
 $envFile = Join-Path $PSScriptRoot "..\apps\web\.env.local"
@@ -14,6 +17,29 @@ $keys = @(
   @{ Name = "ZERNIO_API_KEY";                Where = "Zernio > Settings > API keys (sk_...)  [optional]"; Starts = "sk_" }
 )
 
+if ($Launch) {
+  $keys = @(
+    @{ Name = "RESEND_API_KEY";                  Where = "Resend > API Keys (re_...)"; Starts = "re_" },
+    @{ Name = "PADDLE_API_KEY";                  Where = "Paddle (live) > Developer Tools > Authentication > API key"; Starts = "" },
+    @{ Name = "NEXT_PUBLIC_PADDLE_CLIENT_TOKEN"; Where = "Paddle > Developer Tools > Authentication > Client-side token"; Starts = "" },
+    @{ Name = "PADDLE_WEBHOOK_SECRET";           Where = "Paddle > Developer Tools > Notifications > your destination > secret"; Starts = "" },
+    @{ Name = "PADDLE_PRICE_CHEAP_MONTHLY";      Where = "Paddle > Catalog > Starter monthly price id"; Starts = "pri_" },
+    @{ Name = "PADDLE_PRICE_CHEAP_YEARLY";       Where = "Paddle > Catalog > Starter yearly price id"; Starts = "pri_" },
+    @{ Name = "PADDLE_PRICE_PRO_MONTHLY";        Where = "Paddle > Catalog > Pro monthly price id"; Starts = "pri_" },
+    @{ Name = "PADDLE_PRICE_PRO_YEARLY";         Where = "Paddle > Catalog > Pro yearly price id"; Starts = "pri_" },
+    @{ Name = "PADDLE_PRICE_PACK10";             Where = "Paddle > Catalog > 10-video pack price id"; Starts = "pri_" },
+    @{ Name = "PADDLE_PRICE_PACK30";             Where = "Paddle > Catalog > 30-video pack price id"; Starts = "pri_" },
+    @{ Name = "PADDLE_PRICE_PACK90";             Where = "Paddle > Catalog > 90-video pack price id"; Starts = "pri_" },
+    @{ Name = "ANTHROPIC_API_KEY";               Where = "console.anthropic.com > API Keys (sk-ant-...)"; Starts = "sk-ant-" },
+    @{ Name = "HIGGSFIELD_KEY";                  Where = "Higgsfield > API > key"; Starts = "" },
+    @{ Name = "HIGGSFIELD_SECRET";               Where = "Higgsfield > API > secret"; Starts = "" },
+    @{ Name = "SENTRY_DSN";                      Where = "Sentry > Project > Client Keys (DSN)"; Starts = "https://" },
+    @{ Name = "NEXT_PUBLIC_SENTRY_DSN";          Where = "Same Sentry DSN again"; Starts = "https://" },
+    @{ Name = "UPSTASH_REDIS_REST_URL";          Where = "Upstash > Redis database > REST URL"; Starts = "https://" },
+    @{ Name = "UPSTASH_REDIS_REST_TOKEN";        Where = "Upstash > Redis database > REST token"; Starts = "" },
+    @{ Name = "NEXT_PUBLIC_GOOGLE_CLIENT_ID";    Where = "Google Cloud > Clients > Client ID (...apps.googleusercontent.com)"; Starts = "" }
+  )
+}
 $lines = Get-Content $envFile
 $last = ""
 foreach ($k in $keys) {
