@@ -5,6 +5,8 @@ const opt = z.preprocess((v) => (v === "" ? undefined : v), z.string().optional(
 
 const serverSchema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: opt,
+  // Same key under a name Vercel's Supabase integration doesn't manage (its own copy can be blank and locked).
+  SUPABASE_ADMIN_KEY: opt,
   UPSTASH_REDIS_REST_URL: opt,
   UPSTASH_REDIS_REST_TOKEN: opt,
   TURNSTILE_SECRET: opt,
