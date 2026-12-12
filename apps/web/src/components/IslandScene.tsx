@@ -709,7 +709,7 @@ export default function IslandScene({ progress, layout }: { progress: Progress; 
     <div ref={wrap} style={{ position: "absolute", inset: 0 }}>
       <style>{`@keyframes rec-blink{0%,50%{opacity:1}50.01%,100%{opacity:.1}}`}</style>
       <Canvas
-        dpr={[1, 1.5]}
+        dpr={layout === "mobile" ? [1, 1.25] : [1, 1.5]} // phones: fewer pixels, less heat
         frameloop={visible ? "always" : "never"}
         gl={{ antialias: true, alpha: true, powerPreference: "high-performance", toneMapping: THREE.NeutralToneMapping }}
         camera={{ fov: 35, position: [12, 9, 14] }}

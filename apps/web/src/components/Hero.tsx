@@ -125,13 +125,12 @@ export default function Hero() {
       // mobile condition needed: matchMedia skips the handler when no condition matches
       mm.add(
         {
-          pin: "(min-width: 768px)",
           wide: "(min-width: 1024px)",
           mobile: "(max-width: 767px)",
           reduce: "(prefers-reduced-motion: reduce)",
         },
         (ctx) => {
-          const { pin, wide, reduce } = ctx.conditions as { pin: boolean; wide: boolean; reduce: boolean };
+          const { wide, mobile, reduce } = ctx.conditions as { wide: boolean; mobile: boolean; reduce: boolean };
 
           gsap.set("[data-row]", { xPercent: -50, yPercent: -50 });
           gsap.set("[data-hero-phone]", { rotation: wide ? -6 : 0 });
@@ -155,8 +154,6 @@ export default function Hero() {
             gsap.to(el, { y: -10, duration: 2.4 + i * 0.5, ease: "sine.inOut", yoyo: true, repeat: -1, delay: 1.3 });
           });
 
-          if (!pin) return;
-
           gsap.to("[data-rec-dot]", { opacity: 0.25, duration: 0.5, yoyo: true, repeat: -1, ease: "sine.inOut" });
 
           // mouse tilt
@@ -171,9 +168,10 @@ export default function Hero() {
             tiltHero[0](nx * 6);
             tiltHero[1](-ny * 4);
           };
-          window.addEventListener("pointermove", onMove, { passive: true });
+          if (!mobile) window.addEventListener("pointermove", onMove, { passive: true });
 
-          const base = () => (window.innerHeight < 640 ? 0.85 : 1) * (wide ? 1 : 0.85);
+          // phones scale with screen height so short ones (iPhone SE) still fit
+          const base = () => (mobile ? 0.6 * Math.min(1, window.innerHeight / 812) : (window.innerHeight < 640 ? 0.85 : 1) * (wide ? 1 : 0.85));
           const off = () => (wide ? 300 : Math.min(300, window.innerWidth * 0.3));
           const sideOp = wide ? 0.15 : 0;
 
@@ -216,7 +214,7 @@ export default function Hero() {
             scrollTrigger: {
               trigger: section,
               start: "top top",
-              end: "+=7200",
+              end: mobile ? "+=4800" : "+=7200",
               pin: true,
               scrub: 1,
               anticipatePin: 1,
@@ -242,6 +240,9 @@ export default function Hero() {
             )
             .to("[data-hero-chip]", { x: (i: number) => (i ? 60 : -60), opacity: 0, duration: 1, stagger: 0.1 }, 0)
             .fromTo("[data-steps-head]", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.4 }, 1.0);
+
+          // phones: island starts below the hero text, rises to the middle for the steps
+          if (mobile) tl.to("[data-world]", { yPercent: -55, duration: 1.2 }, 0);
 
           // step 0: connect
           tl.to("[data-seg-fill='0']", { scaleX: 1, duration: 0.6, ease: "none" }, 1.4)
@@ -298,7 +299,7 @@ export default function Hero() {
               { opacity: sideOp, scale: () => base() * 0.7, x: 380, duration: 0.8 },
               8.4,
             )
-            .to("[data-row-phone='center']", { x: 0, y: 40, scale: () => base() * 0.98, duration: 0.8 }, 8.4)
+            .to("[data-row-phone='center']", { x: 0, y: () => (mobile ? -60 + Math.max(0, 812 - window.innerHeight) * 0.24 : 40), scale: () => base() * (mobile ? 0.7 : 0.98), duration: 0.8 }, 8.4)
             .fromTo("[data-viral-glow]", { opacity: 0 }, { opacity: 1, duration: 0.7 }, 8.6)
             .fromTo(
               "[data-viral-badge]",
@@ -307,7 +308,7 @@ export default function Hero() {
               8.8,
             )
             .fromTo("[data-viral-count]", { opacity: 0 }, { opacity: 1, duration: 0.3 }, 8.9)
-            .fromTo("[data-analytics]", { x: 60, opacity: 0 }, { x: 0, opacity: 1, duration: 0.7 }, 9.0)
+            .fromTo("[data-analytics]", mobile ? { y: 40, opacity: 0 } : { x: 60, opacity: 0 }, { x: 0, y: 0, opacity: 1, duration: 0.7 }, 9.0)
             .set({}, {}, 12);
 
           gsap.to("[data-viral-pulse]", { scale: 1.04, duration: 0.7, yoyo: true, repeat: -1, ease: "sine.inOut" });
@@ -329,7 +330,7 @@ export default function Hero() {
   );
 
   return (
-    <section ref={root} id="how" className="relative overflow-hidden md:h-[100svh] md:min-h-[600px]">
+    <section ref={root} id="how" className="relative h-[100svh] min-h-[600px] overflow-hidden">
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 z-0"
@@ -376,8 +377,8 @@ export default function Hero() {
         </div>
       </div>
 
-      {/* 3D world: block between text and phone on mobile, full-bleed behind on md+ */}
-      <div data-world className="relative z-0 h-[420px] md:absolute md:inset-0 md:h-auto">
+      {/* 3D world: lower part on phones (below the hero text), full-bleed behind on md+ */}
+      <div data-world className="absolute inset-x-0 bottom-0 top-[60%] z-0 [mask-image:linear-gradient(to_bottom,transparent,#000_20%)] md:inset-0 md:[mask-image:none]">
         <div className="absolute inset-0">
           <IslandScene progress={progressRef} layout={layout} />
         </div>
@@ -386,23 +387,6 @@ export default function Hero() {
           className="pointer-events-none absolute inset-0"
           style={{ background: "radial-gradient(70% 60% at 50% 50%, transparent, var(--bg))" }}
         />
-      </div>
-
-      {/* mobile phone */}
-      <div className="flex justify-center px-6 pb-14 pt-2 md:hidden">
-        <div data-hero-enter>
-          <div data-hero-inner>
-            <Phone
-              scene="simulator"
-              platform="shorts"
-              caption="POV: YOU REBIRTH 100 TIMES"
-              handle="@yourgame"
-              viewsStart={48200}
-              className="w-[220px]"
-              label="Demo short: simulator rebirth"
-            />
-          </div>
-        </div>
       </div>
 
       {/* hero phone (md+) */}
@@ -456,8 +440,8 @@ export default function Hero() {
       </div>
 
       {/* pinned step head */}
-      <div className="pinned-only pointer-events-none absolute inset-x-0 top-[96px] z-20 flex justify-center">
-        <div data-steps-head className="w-[640px] max-w-full text-center opacity-0">
+      <div className="pinned-only pointer-events-none absolute inset-x-0 top-[80px] z-20 flex justify-center md:top-[96px]">
+        <div data-steps-head className="w-[640px] max-w-full px-6 text-center opacity-0">
           <div className="flex justify-center gap-1.5" aria-hidden>
             {STEPS.map((_, i) => (
               <div key={i} className="h-[3px] w-14 overflow-hidden rounded-full bg-white/15">
@@ -469,8 +453,8 @@ export default function Hero() {
             {STEPS.map((s, i) => (
               <div key={s.title} data-step={i} className="absolute inset-x-0 top-0 opacity-0">
                 <div className="text-[13px] font-bold tracking-[0.2em] text-muted">0{i + 1}</div>
-                <div className="mt-1 font-display text-[40px] font-black leading-tight text-white">{s.title}</div>
-                <p className="mt-1 text-[16px] text-muted">{s.desc}</p>
+                <div className="mt-1 font-display text-[28px] font-black leading-tight text-white md:text-[40px]">{s.title}</div>
+                <p className="mt-1 text-[14px] text-muted md:text-[16px]">{s.desc}</p>
               </div>
             ))}
           </div>
@@ -585,7 +569,7 @@ export default function Hero() {
             {DAYS.map((d, i) => (
               <div
                 key={d}
-                className="relative flex h-[66px] w-[60px] flex-col items-center rounded-[10px] border border-line bg-white/5 pt-1.5"
+                className="relative flex h-[66px] w-[60px] min-w-0 shrink flex-col items-center rounded-[10px] border border-line bg-white/5 pt-1.5"
               >
                 <span className="text-[11px] leading-none text-muted">{d}</span>
                 <span
@@ -596,7 +580,7 @@ export default function Hero() {
                 />
                 <span
                   data-day-check
-                  className="absolute left-8 top-[33px] flex size-5 items-center justify-center rounded-full bg-white text-black opacity-0"
+                  className="absolute left-[calc(50%+2px)] top-[33px] flex size-5 items-center justify-center rounded-full bg-white text-black opacity-0"
                 >
                   <Check size={14} aria-hidden />
                 </span>
@@ -612,11 +596,11 @@ export default function Hero() {
       </div>
 
       {/* analytics card, right of the viral phone */}
-      <div className="pinned-only pointer-events-none absolute left-[min(calc(50%_+_190px),calc(100%_-_262px))] top-[56%] z-20 origin-left -translate-y-1/2 scale-[.85] lg:left-[min(calc(50%_+_190px),calc(100%_-_316px))] lg:scale-100">
+      <div className="pinned-only pointer-events-none absolute bottom-[20px] left-1/2 z-20 origin-bottom -translate-x-1/2 scale-[.85] max-md:[@media(max-height:740px)]:scale-[.68] md:bottom-auto md:left-[min(calc(50%_+_190px),calc(100%_-_262px))] md:top-[56%] md:origin-left md:translate-x-0 md:-translate-y-1/2 lg:left-[min(calc(50%_+_190px),calc(100%_-_316px))] lg:scale-100">
         <div data-analytics className="relative opacity-0">
           <div
             aria-hidden
-            className="absolute right-full top-1/2 w-[60px] border-t border-dashed border-white/30"
+            className="absolute right-full top-1/2 hidden w-[60px] border-t border-dashed border-white/30 md:block"
           />
           <AnalyticsCard />
         </div>

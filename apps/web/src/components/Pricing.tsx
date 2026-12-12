@@ -176,7 +176,7 @@ export default function Pricing() {
   );
 
   return (
-    <section ref={root} id="pricing" className="mx-auto max-w-[1200px] px-6 py-20 md:py-[120px]">
+    <section ref={root} id="pricing" className="mx-auto max-w-[1200px] overflow-x-clip px-6 py-20 md:py-[120px]">
       <style>{`
         @keyframes price-spin{to{transform:rotate(360deg)}}
         .price-spin{animation:price-spin 4s linear infinite}

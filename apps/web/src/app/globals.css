@@ -145,14 +145,8 @@ body {
   50% { opacity: 0.3; }
 }
 
-/* steps: pinned (desktop) vs list (mobile / reduced motion) */
-.steps-list { display: block; }
-@media (min-width: 768px) {
-  .steps-list { display: none; }
-}
-@media (max-width: 767px) {
-  .pinned-only { display: none; }
-}
+/* steps: pinned scroll story, or a plain list with reduced motion */
+.steps-list { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .steps-list { display: block !important; }
   .pinned-only { display: none !important; }
