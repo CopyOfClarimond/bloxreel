@@ -28,7 +28,7 @@ Stack: Next.js/Vercel · Supabase (Postgres + Auth) · Trigger.dev · **Paddle**
 | 3 | **Instagram:** Business/Creator account. Reels are posted from a public `video_url`. Daily limit is read from `content_publishing_limit` (verify 50 vs 100). Token lasts 60 days. | Signed R2 URL valid 1 h. Daily token refresh. |
 | 4 | Vercel functions take ~4.5 MB request bodies max. | Video goes desktop → R2 directly via signed URLs. |
 | 5 | Supabase's built-in email: ~2 emails/hour. | Resend SMTP before launch. |
-| 6 | Higgsfield: prepaid, ~$0.08/s of output, webhook on finish. **Resale terms unconfirmed.** | Still an M0 check. |
+| 6 | Higgsfield: prepaid, ~$0.07/s of output. Commercial use inside our product is allowed by their terms. | See [docs/HIGGSFIELD.md](docs/HIGGSFIELD.md). |
 | 7 | Paddle webhooks are signed HMAC-SHA256 over `timestamp:raw body` (`Paddle-Signature` header). Sandbox and live have different secrets. | Verify on the raw body, before any JSON parsing. |
 | 8 | Supabase Auth supports Cloudflare Turnstile CAPTCHA and per-IP rate limits (OTP default 30 or 360/h, verify). | Turn on Turnstile + tighten limits (section 11). |
 | 9 | Vercel Firewall: DDoS mitigation, IP blocks and custom rules are free. Managed bot ruleset is on Pro. WAF rate-limit rules are paid per request. BotID deep checks cost $1 / 1,000. | Edge layer of the security plan (section 11). |
@@ -99,11 +99,11 @@ All tables have RLS on, owner-only `select`, and no client writes.
 | Table | Key columns | Notes |
 |---|---|---|
 | `profiles` | id, email, adult_confirmed_at, paddle_customer_id, trial_used_at, upload_strikes, blocked_at, deleted_at | |
-| `subscriptions` | paddle_subscription_id, plan (`cheap`/`pro`), status (`active`/`past_due`/`paused`/`canceled`), current_period_end | Written only by the Paddle webhook |
+| `subscriptions` | paddle_subscription_id, plan (`cheap`/`pro`/`studio`), status (`active`/`past_due`/`paused`/`canceled`), current_period_end | Written only by the Paddle webhook |
 | `credit_ledger` | delta, bucket (`plan`/`pack`/`trial`/`referral`), reason, **ref unique**, expires_at | Balance = sum of unexpired rows |
 | `devices` | name, install_id, token_hash, last_seen_at, revoked_at | |
 | `device_codes` | device_code_hash, user_code, user_id, approved_at, expires_at, attempts | |
-| `trial_claims` | email_hash, install_id_hash, universe_id, ip_prefix_hash | Survives account deletion, so there's only one free video per person/PC/game |
+| `trial_claims` | email_hash, install_id_hash, universe_id, ip_prefix_hash | Survives account deletion, so there's only one claim (3 free videos) per person/PC/game |
 | `games` | universe_id, place_id, name, profile jsonb, settings jsonb, ownership_confirmed_at | unique (user_id, universe_id) |
 | `game_post_settings` | game_id, platforms[], times[], per_day, timezone, autopilot, tiktok jsonb (privacy, comments, duet, stitch, commercial) | Settings for the schedule + autopilot |
 | `lessons` | game_id, text, evidence jsonb, confidence, retired_at | Learning loop |
@@ -138,26 +138,26 @@ Desktop                                     Server
                                             user + global AI spend cap · kill switch
                                             reserve_video() × count (stops at 0)
                                             Claude plans recipes (profile + lessons, 80/20 explore)
-                                            Pro: start generate-hook now (runs while PC records)
+                                            (Pro AI intros are made after the upload, see below)
   <- {videos:[{id, recipe}]}
 2 POST /api/desktop/agent/step {video_id, tool_results[]}   (loop)
                                             server-built prompt + allowlisted tools only
                                             max steps + max $ per video; ai_usage logged
   <- {tool_calls[]} | {done, edit_plan}
 3 ffmpeg edit locally → master.mp4 (+ preview.mp4 watermarked, trial only)
-  Pro: GET /api/desktop/videos/:id/hook → signed R2 URL, stitched locally
+  Pro: the AI intro is joined on the server after validation, not on the PC
 4 upload (section 8)
 5 POST …/complete → validate-video      |   POST …/fail {reason} → refund_video()
 ```
 - **Allowlist on both sides:** the server only returns allowed tool names; the desktop refuses anything else. `save_place`, `insert_asset`, script edits can never run. The **only** `execute_luau` call allowed is injecting our own hash-checked **Director** script into a Play session (FORMATS.md §2). Claude never writes code that runs in Studio; it sends Director commands.
 - **Stale work:** `cleanup` refunds videos stuck in `reserved`/`recording` for 3 h.
-- **Higgsfield:** submit with `hf_webhook=/api/webhooks/higgsfield?job={id}&t={secret}`. `secret` is random per job and only its hash is stored. Failed or NSFW → plain video, cost still logged.
+- **Higgsfield:** made on the server after the upload passed its checks (`make-intro`, polling, no webhook). Failed or refused → normal video. See [docs/HIGGSFIELD.md](docs/HIGGSFIELD.md).
 - **Free video (rendered on our server, not the PC):** for the trial only, the desktop uploads the raw clips + the edit plan, and the `render-trial` task (Trigger.dev, ffmpeg) renders both files. So the **clean master never exists on the user's PC** before they pay. Costs about 1–3¢ per trial. Paid videos are still edited on the PC.
 - **Preview protection** (honest limit: a phone camera pointed at the screen can't be stopped, so the goal is making copies worthless):
   - 540p only, with a semi-transparent "FREE PREVIEW · BloxReel" watermark across the middle that jumps position every 2 s (can't be cropped out), plus a tiny burned-in account code (traceable if leaked).
   - Desktop app plays it in a window with Windows **capture protection** (`WDA_EXCLUDEFROMCAPTURE`, Tauri content protection): OBS, Snipping Tool, Discord and Teams capture a blank window (Windows 10 2004+; verify per build).
   - Web plays it streamed from a 15-min signed URL, no download button, no right-click menu, `controlsList="nodownload"`.
-  - Multi-account farming is already blocked by `trial_claims` (one free video per email, PC and Roblox game).
+  - Multi-account farming is already blocked by `trial_claims` (one claim of 3 free videos per email, PC and Roblox game).
 - **Free video:** allowed only if `trial_used_at` is null **and** none of email hash / install_id / universe_id has a `trial_claims` row. The master stays locked; only the preview gets signed URLs until the user pays.
 
 ---
@@ -200,7 +200,7 @@ Desktop                                     Server
 |---|---|---|
 | `render-trial` | free video clips uploaded | Server ffmpeg render of preview + master (trial only) |
 | `validate-video` | upload complete | ffprobe checks → ready → captions → approve list |
-| `generate-hook` / `store-hook` | batch start / Higgsfield webhook | Pro hook clip into R2 |
+| `make-intro` | upload checks passed | Pro AI intro: make the clip, join it, move the video on |
 | `publish-post` | delayed to the slot | publish + schedule stats |
 | `pull-stats` | +24 h, +72 h, +7 d | stats → `post_stats` |
 | `study-game` | weekly + 72 h after a batch | Claude ranks winners/losers → `lessons` |
@@ -228,13 +228,15 @@ Platform apps, OAuth and token refresh are handled by Zernio. The scopes and tok
 
 ## 10. Billing (Paddle Billing)
 
-- **Catalog:** `cheap` monthly, `pro` monthly (+ yearly for each, "2 months free"), credit packs as one-time prices. Prices are set after M0.
+- **Catalog:** `cheap` (Starter) $29, `pro` $49, `studio` $99 monthly (+ yearly for each at 10 months' price), credit packs as one-time prices. All numbers: `packages/shared/src/plans.ts`.
+- **Switching:** up = `prorated_immediately`, and the webhook calls `grant_upgrade_credits` (the extra videos for the days left, once per plan and month). Down = `do_not_bill`: at once, no charge, no money back.
+- **Limits per plan:** games in `add_game` (adding) and `mayFilm` (filming), social sets in `social_sets` / `approve_videos`, AI intros in `claim_ai_intro`, AI budget in `ai_left` / `ai_hold`. Migration `20261219000000_pricing.sql`.
 - **Checkout:** Paddle.js overlay opened from our paywall. Before it opens, our page shows the required **"I'm 18 or older" checkbox** (Paddle checkout can't add custom checkboxes). The server stores `adult_confirmed_at` and passes `customData: {user_id}` to the checkout.
 - **Webhook** `/api/webhooks/paddle`: verify `Paddle-Signature` on the raw body (5 s tolerance, live/sandbox secrets) → insert `billing_events` (skip duplicates) → handle:
   - `transaction.completed` + pack price → `grant(n,'pack', ref='txn:'+id)`
   - `transaction.completed` + subscription → `grant(plan_n,'plan', ref='txn:'+id, expires=period_end)`
   - `subscription.created/updated/paused/resumed/canceled/past_due` → upsert `subscriptions`. **Always re-fetch the subscription from the Paddle API** (events can arrive out of order).
-- **Cancel page is ours** (GROWTH §5): one reason question → matching offer on the same page as **Cancel anyway**: pause 1–3 months (Paddle pause), switch to cheap, or cancel at period end. 2 clicks max.
+- **Cancel page is ours** (GROWTH §5): one reason question → matching offer on the same page as **Cancel anyway**: pause 1–3 months (Paddle pause), switch to the next smaller plan, or cancel at period end. 2 clicks max.
 - **Customer portal:** Paddle's hosted portal (session link from the API) for card, invoices and receipts.
 - **Failed payments:** Paddle's built-in payment recovery/dunning (verify what's included). `past_due` keeps posting for 7 days, then batches stop. Scheduled posts already made still go out (their videos were paid for).
 - **Refunds/chargebacks:** handled by Paddle. On `adjustment` events, take the matching unused credits back.
@@ -274,9 +276,9 @@ Platform apps, OAuth and token refresh are handled by Zernio. The scopes and tok
 - `audit_log` on every sign-in, device link, social connect and deletion.
 
 ### 11.3 Free video / credit abuse
-- One free video per email **and** PC install **and** Roblox game (`trial_claims`, kept after account deletion as hashes).
-- Disposable-email domains can sign up but don't get the free video (list in `packages/shared`).
-- Soft cap: max 3 free videos per IP /24 per day.
+- One claim of 3 free videos per email **and** PC install **and** Roblox game (`trial_claims`, kept after account deletion as hashes).
+- Disposable-email domains can sign up but don't get the free videos (list in `packages/shared`).
+- Soft cap: max 3 claims per IP /24 per day.
 - Every paid action reserves a credit first (`reserve_video`). No credit = no Claude call, no Higgsfield call, no upload URL.
 - Per-video caps: max agent steps, max tokens, max $. Per-user monthly AI $ cap. Global daily $ cap. **`spend-watch` cron** emails the owners when daily AI spend passes the alert line. Org spend limits are also set in the Anthropic + Higgsfield consoles.
 
@@ -299,8 +301,8 @@ Platform apps, OAuth and token refresh are handled by Zernio. The scopes and tok
 
 ### 11.6 Webhooks and outbound calls
 - Paddle: signature on the raw body + timestamp tolerance + dedupe table.
-- Higgsfield: per-job random secret in the URL (hash stored), the job must be pending, and it's handled once.
-- Result files are downloaded only from Higgsfield's known hosts (no SSRF). We never fetch user-supplied URLs.
+- Higgsfield: no webhook; the job polls with our key and takes each job once.
+- Result files: https only, no private addresses, no redirects, 100 MB cap. We never fetch user-supplied URLs.
 
 ### 11.7 Web app
 - Server actions get Next.js's built-in Origin check. Our POST route handlers check `Origin` too. Cookies are httpOnly, Secure, SameSite=Lax.

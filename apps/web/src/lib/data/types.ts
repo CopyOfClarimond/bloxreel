@@ -1,6 +1,6 @@
-import type { FormatId, Platform, PlanId, PostStatus, VideoStatus, VideoType } from "@bloxreel/shared";
+import type { FormatId, Platform, PlanId, PostStatus, SocialSet, TIKTOK_PRIVACY, VideoStatus, VideoType } from "@bloxreel/shared";
 
-export type TikTokPrivacy = "PUBLIC_TO_EVERYONE" | "MUTUAL_FOLLOW_FRIENDS" | "FOLLOWER_OF_CREATOR" | "SELF_ONLY";
+export type TikTokPrivacy = (typeof TIKTOK_PRIVACY)[number];
 
 export type TiktokOpts = {
   privacy: TikTokPrivacy | null;
@@ -14,6 +14,8 @@ export type ContentSettings = {
   music: "hype" | "chill" | "funny" | "epic";
   captionStyle: "bold" | "clean";
   allowAi: boolean;
+  /** a short animated title, made without AI, in front of videos that get no AI intro. Off unless switched on. */
+  introTemplate: boolean;
   /** topics the edit must not touch, max 300 chars */
   avoid: string;
 };
@@ -24,8 +26,10 @@ export type PostingSettings = {
   timezone: string;
   /** null = never saved; the first approval offers to save it */
   tiktok: TiktokOpts | null;
+  /** which accounts this game posts to; set 2 needs Studio */
+  socialSet: SocialSet;
   /** undefined = defaults */
-  content?: ContentSettings;
+  content?: Partial<ContentSettings>;
 };
 
 export type Game = {
@@ -56,6 +60,10 @@ export type Video = {
   hasAi: boolean;
   captions: Captions;
   hashtags: string[];
+  /** a free video: only its watermarked preview can be watched and downloaded */
+  isTrial: boolean;
+  /** getPreviewUrlAction(id) has something to play */
+  hasPreview: boolean;
   tiktok?: TiktokOpts;
 };
 
@@ -67,7 +75,18 @@ export type Post = {
   status: PostStatus;
 };
 
-export type PlatformStats = { views: number; likes: number; comments: number; shares: number; avgViewDurationS: number };
+/** Where viewers left, worst first. Written by the study job (packages/jobs/src/logic/learn.ts, Drop). */
+export type Drop = { fromS: number; toS: number; lostPct: number; usualPct: number | null; onScreen: string; cause: string };
+
+export type PlatformStats = {
+  views: number; likes: number; comments: number; shares: number;
+  /** 0 = the platform did not say */
+  avgViewDurationS: number;
+  /** percent of viewers still watching at each second; replays can pass 100 */
+  retention?: { s: number; pct: number }[];
+  /** undefined = not studied yet, [] = nobody left more than usual */
+  drops?: Drop[];
+};
 
 export type Stats = {
   perPlatform: Partial<Record<Platform, PlatformStats>>;
@@ -92,14 +111,18 @@ export type Lesson = {
   weight: -1 | 0 | 1;
 };
 
-export type Social = { platform: Platform; connected: boolean; handle?: string };
+/** One entry per platform and set. */
+export type Social = { platform: Platform; set: SocialSet; connected: boolean; handle?: string };
 
 export type Account = {
+  id: string;
   email: string;
-  plan: PlanId;
+  /** null = no running subscription */
+  plan: PlanId | null;
+  /** free ones included, also before the first is filmed */
   videosLeft: number;
+  freeVideos: number;
   packVideos: number;
-  periodEnd: number;
   runwayDays: number;
   devicesLinked: number;
   socials: Social[];

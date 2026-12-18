@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BRAND, SIGNUP_HREF } from "@/lib/site";
 import CtaButton from "./CtaButton";
+import MotionToggle from "./MotionToggle";
 
 const LINKS = [
   ["How it works", "#how"],
@@ -29,12 +30,13 @@ export default function Nav() {
         scrolled ? "border-line bg-[rgba(9,9,11,.72)] backdrop-blur-[12px]" : "border-transparent bg-transparent"
       }`}
     >
-      <div className="flex h-[68px] w-full items-center justify-between px-6 md:px-10 xl:px-[clamp(40px,5vw,96px)]">
+      <div className="flex h-[68px] w-full items-center justify-between px-4 sm:px-6 md:px-10 xl:px-[clamp(40px,5vw,96px)]">
         <Link href="/" className="flex items-center gap-2.5">
           <span className="block h-[22px] w-[22px] rotate-12 rounded-[2px] bg-white" aria-hidden />
           <span className="font-display text-[18px] font-black text-white">{BRAND}</span>
         </Link>
-        <nav className="flex items-center gap-6">
+        <nav aria-label="Main" className="flex items-center gap-3 sm:gap-6">
+          <MotionToggle />
           {LINKS.map(([l, h]) => (
             <a key={h} href={h} className={`hidden md:inline ${linkCls}`}>
               {l}

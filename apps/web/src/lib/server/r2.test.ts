@@ -6,7 +6,7 @@ const made: any[] = [];
 const sent: { name: string; input: any }[] = [];
 vi.mock("@/lib/env", () => ({ serverEnv: () => env }));
 vi.mock("@aws-sdk/s3-request-presigner", () => ({
-  getSignedUrl: async (_c: unknown, cmd: { input: { PartNumber: number } }, o: { expiresIn: number }) => `https://signed/${cmd.input.PartNumber}?ttl=${o.expiresIn}`,
+  getSignedUrl: async (_c: unknown, cmd: { input: { PartNumber: number; ContentLength?: number } }, o: { expiresIn: number }) => `https://signed/${cmd.input.PartNumber}?ttl=${o.expiresIn}&len=${cmd.input.ContentLength}`,
 }));
 vi.mock("@aws-sdk/client-s3", () => {
   const cmd = (name: string) => class { input: any; constructor(i: any) { this.input = i; (this as any).name = name; } };
@@ -34,7 +34,7 @@ beforeEach(() => {
 describe("r2 without keys", () => {
   it("is not configured, returns inert demo values, never calls S3", async () => {
     expect(r2Configured()).toBe(false);
-    const r = await startMultipart("u/x.mp4", 2);
+    const r = await startMultipart("u/x.mp4", { partSize: 10, count: 2 }, 15);
     expect(r.uploadId).toBe("demo-upload");
     expect(r.urls).toHaveLength(2);
     expect(await headSize("k")).toBeNull();
@@ -47,11 +47,12 @@ describe("r2 without keys", () => {
 describe("r2 with keys", () => {
   it("startMultipart pins video/mp4, signs one 15-minute URL per part", async () => {
     configure();
-    const r = await startMultipart("u/x.mp4", 3);
+    const r = await startMultipart("u/x.mp4", { partSize: 10, count: 3 }, 25);
     expect(sent[0].input).toMatchObject({ Bucket: "b", Key: "u/x.mp4", ContentType: "video/mp4" });
     expect(r.uploadId).toBe("UP1");
     expect(r.urls.map((u) => u.partNumber)).toEqual([1, 2, 3]);
     expect(r.urls[0].url).toContain("ttl=900");
+    expect(r.urls.map((u) => /len=(\w+)/.exec(u.url)![1])).toEqual(["10", "10", "5"]); // the size is signed: a URL is not good for 5 GB
   });
   it("completeMultipart sorts parts by number", async () => {
     configure();

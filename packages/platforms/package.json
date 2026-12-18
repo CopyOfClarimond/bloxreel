@@ -9,9 +9,6 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
-  "dependencies": {
-    "@bloxreel/shared": "*"
-  },
   "devDependencies": {
     "@types/node": "^20",
     "typescript": "^5",

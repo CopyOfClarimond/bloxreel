@@ -4,10 +4,14 @@ import { parseRecipe } from "@bloxreel/shared";
 
 const V = "11111111-1111-4111-8111-111111111111";
 const C1 = "22222222-2222-4222-8222-222222222222";
+const JPG = "/9j/4AAQSkZJRgABAQAAAQAB";
 const h = vi.hoisted(() => ({
   demo: false,
   enqueue: vi.fn(async () => undefined),
-  brain: vi.fn(async (): Promise<unknown> => ({ hook: "demo" })),
+  brain: vi.fn(async (): Promise<unknown> => null),
+  info: vi.fn(async (): Promise<unknown> => null),
+  game: null as any,
+  rpc: vi.fn(async () => ({ error: null })),
   video: null as any,
   moments: [] as any[],
   writes: [] as { table: string; patch: any }[],
@@ -19,14 +23,16 @@ vi.mock("@/lib/ratelimit", () => ({ limit: async () => ({ ok: true, retryAfterS:
 vi.mock("@/lib/server/device", () => ({ requireDevice: async () => ({ deviceId: "d", userId: "u" }) }));
 vi.mock("@/lib/server/kill", () => ({ killSwitch: async () => "none" }));
 vi.mock("@/lib/server/hooks", () => ({ enqueue: h.enqueue, runBrain: h.brain }));
+vi.mock("@/lib/server/recipe", async (orig) => ({ ...(await orig<object>()), fetchGameInfo: h.info }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminSupabase: () => ({
+    rpc: h.rpc,
     from: (t: string) => {
       let op = "select";
       const b: any = {
         select: () => b, eq: () => b, is: () => b, not: () => b, in: () => b, order: () => b, limit: () => b,
         update: (patch: any) => { op = "update"; h.writes.push({ table: t, patch }); return b; },
-        maybeSingle: async () => ({ data: t === "videos" ? h.video : t === "games" ? { name: "Tower", profile: {} } : null }),
+        maybeSingle: async () => ({ data: t === "videos" ? h.video : t === "games" ? h.game : null }),
         then: (res: any) => Promise.resolve(op === "update" ? { data: h.raced ? [] : [{ id: V }] } : { data: t === "moments" ? h.moments : [] }).then(res),
       };
       return b;
@@ -40,7 +46,8 @@ const video = (o: any = {}) => ({ id: V, status: "uploading", recipe: null, is_t
 
 beforeEach(() => {
   h.demo = false; h.raced = false; h.writes = []; h.enqueue.mockClear(); h.brain.mockReset();
-  h.brain.mockResolvedValue({ hook: "demo" });
+  h.brain.mockResolvedValue(null); h.rpc.mockClear(); h.info.mockReset(); h.info.mockResolvedValue(null);
+  h.game = { name: "Tower", profile: { genre: "obby" }, universe_id: 7 };
   h.video = video(); h.moments = [{ id: C1, start_s: 0, end_s: 12, heuristic_score: 3, signals: [] }];
 });
 
@@ -51,9 +58,9 @@ describe("POST /api/videos/recipe", () => {
     expect(j.isTrial).toBe(false);
     expect(parseRecipe(j.recipe).shots[0]!.clipId).toBe(C1);
   });
-  it("saves a fallback recipe when the brain returns nothing usable; paid video starts no render", async () => {
+  it("saves a fallback recipe when the brain has no story; paid video starts no render", async () => {
     const j = await (await POST(req({ videoId: V }))).json();
-    expect(parseRecipe(j.recipe).shots[0]).toMatchObject({ clipId: C1, startS: 3, endS: 7 });
+    expect(parseRecipe(j.recipe).shots[0]).toMatchObject({ clipId: C1 });
     expect(h.writes.find((w) => w.table === "videos")!.patch.recipe).toEqual(j.recipe);
     expect(j.isTrial).toBe(false);
     expect(h.enqueue).not.toHaveBeenCalled();
@@ -65,14 +72,48 @@ describe("POST /api/videos/recipe", () => {
     expect(r.status).toBe(200);
     const shots = parseRecipe((await r.json()).recipe).shots;
     expect(new Set(shots.map((s) => s.clipId)).size).toBeGreaterThanOrEqual(4);
-    expect(shots[0]!.clipId).toBe(h.moments[5].id);
-    expect(shots.every((s) => s.endS - s.startS <= 4)).toBe(true);
+    expect(shots.at(-1)!.clipId).toBe(h.moments[5].id);
   });
-  it("uses the brain recipe when valid and its clips are this video's", async () => {
-    const planned = parseRecipe({ ...(await (await POST(req({ videoId: V }))).json()).recipe, hookText: "Brain hook" });
-    h.brain.mockResolvedValue([planned]);
-    expect((await (await POST(req({ videoId: V }))).json()).recipe.hookText).toBe("Brain hook");
-    expect((h.brain.mock.calls.at(-1) as unknown[])[3]).toEqual({ videoId: V });
+  it("uses the brain's recipe and gives it notes, frames in order and facts", async () => {
+    const C2 = "33333333-3333-4333-8333-333333333333";
+    h.moments = [{ id: C2, start_s: 0, end_s: 5, heuristic_score: 1, signals: [], note: "2.5s Wins: 0 -> 1" }, ...h.moments];
+    const planned = { ...(await (await POST(req({ videoId: V }))).json()).recipe, hookText: "Brain premise" };
+    h.brain.mockResolvedValue(planned);
+    const body = { videoId: V, frames: [{ momentId: C1, jpegs: [JPG] }, { momentId: C2, jpegs: [JPG, JPG] }], facts: { stats: [{ name: "Wins", from: "0", to: 1 }], seconds: 60 } };
+    expect((await (await POST(req(body))).json()).recipe.hookText).toBe("Brain premise");
+    const [step, input, user, video] = h.brain.mock.calls.at(-1) as any[];
+    expect([step, user, video]).toEqual(["plan", "u", V]);
+    expect(input.moments.map((m: any) => m.id)).toEqual([C1, C2]);
+    expect(input.moments[1].note).toBe("2.5s Wins: 0 -> 1");
+    expect(input.frames).toHaveLength(2);
+    expect(input.facts).toEqual({ stats: [{ name: "Wins", from: "0", to: "1" }], seconds: 60 });
+  });
+  it("rejects bad frames before any AI call", async () => {
+    const f = (o: object) => ({ videoId: V, frames: [{ momentId: C1, jpegs: [JPG], ...o }] });
+    const bad = [f({ jpegs: ["iVBORw0KGgo="] }), f({ jpegs: ["/9j/" + "A".repeat(210_000)] }), f({ jpegs: [] }), f({ jpegs: [JPG, JPG, JPG, JPG] }), f({ jpegs: ["/9j/<script>"] }), f({ momentId: V }), { videoId: V, frames: Array(13).fill({ momentId: C1, jpegs: [JPG] }) }, { videoId: V, facts: { stats: [{ name: "x".repeat(41), from: "0", to: "1" }], seconds: 1 } }];
+    for (const b of bad) expect((await POST(req(b))).status).toBe(400);
+    expect((await POST(req({ videoId: V, pad: "x".repeat(3.6 * 1024 * 1024) }))).status).toBe(413);
+    expect(h.brain).not.toHaveBeenCalled();
+  });
+  it("fills an empty game profile from Roblox once", async () => {
+    h.game = { name: "Tower", profile: { contentSettings: { music: "chill" } }, universe_id: 7 };
+    h.info.mockResolvedValue({ name: "Tower!", description: "Climb it", genre: "Obby" });
+    const j = await (await POST(req({ videoId: V }))).json();
+    expect(h.info).toHaveBeenCalledWith(7);
+    expect(h.writes.find((w) => w.table === "games")!.patch.profile).toMatchObject({ description: "Climb it", genre: "Obby", contentSettings: { music: "chill" } });
+    expect((h.brain.mock.calls.at(-1) as any[])[1].game).toMatchObject({ name: "Tower", description: "Climb it" });
+    expect(j.recipe.music.trackId).toMatch(/^chill-/);
+    h.info.mockClear(); h.game = { name: "Tower", profile: { description: "x" }, universe_id: 7 };
+    await POST(req({ videoId: V }));
+    expect(h.info).not.toHaveBeenCalled();
+  });
+  it("trial render that cannot be queued: video failed, credit back, honest error", async () => {
+    h.video = video({ is_trial: true });
+    h.enqueue.mockRejectedValueOnce(new Error("trigger down"));
+    const r = await POST(req({ videoId: V }));
+    expect(r.status).toBe(502);
+    expect((await r.json()).error).toContain("credit is back");
+    expect(h.rpc).toHaveBeenCalledWith("close_video", expect.objectContaining({ p_video: V, p_to: "failed", p_cap: null }));
   });
   it("trial: queues the server render once and marks validating", async () => {
     h.video = video({ is_trial: true });

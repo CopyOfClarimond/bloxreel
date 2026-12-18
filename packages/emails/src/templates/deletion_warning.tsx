@@ -4,10 +4,10 @@ export type DeletionWarningProps = Base & { deleteDate: string; keepUrl: string 
 
 export function DeletionWarning({ deleteDate, keepUrl, ...b }: DeletionWarningProps) {
   return (
-    <Layout {...b} preview={`Your account will be deleted on ${deleteDate}`} why="You got this because your BloxReel account is scheduled for deletion.">
-      <H>Your account will be deleted on {deleteDate}</H>
-      <P>Your videos, connections and settings will be removed then, and this can't be undone. Want to stay? Sign in before that date.</P>
-      <P><Btn href={keepUrl}>Keep my account</Btn></P>
+    <Layout {...b} preview={`Free videos are deleted on ${deleteDate}`} why="You got this because free BloxReel videos are kept for 7 days.">
+      <H>Free videos are deleted on {deleteDate}</H>
+      <P>We keep each free video for 7 days. Download it before then, or pick a plan to keep it without the watermark and post it. Your account and your games stay either way.</P>
+      <P><Btn href={keepUrl}>Keep my videos</Btn></P>
     </Layout>
   );
 }

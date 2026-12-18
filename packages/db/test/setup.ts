@@ -13,13 +13,24 @@ grant usage on schema public, auth to anon, authenticated, service_role;
 grant execute on function auth.uid() to anon, authenticated;
 `;
 
-export async function makeDb(): Promise<PGlite> {
-  const db = new PGlite();
-  await db.exec(SHIM);
+/** What a real Supabase project does: everything new in public is handed to the API roles unless a migration takes it away. */
+export const SUPABASE_DEFAULTS = `
+  alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+  alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+  alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;`;
+
+/** Applies the migrations whose file name passes the filter, in order. */
+export async function migrate(db: PGlite, only: (file: string) => boolean = () => true): Promise<void> {
   const dir = join(import.meta.dirname, "../../../supabase/migrations");
-  for (const f of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".sql") && only(f)).sort()) {
     await db.exec(readFileSync(join(dir, f), "utf8"));
   }
+}
+
+export async function makeDb(extraShim = "", only?: (file: string) => boolean): Promise<PGlite> {
+  const db = new PGlite();
+  await db.exec(SHIM + extraShim);
+  await migrate(db, only);
   return db;
 }
 

@@ -11,15 +11,18 @@ import {
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import Anthropic from "@anthropic-ai/sdk";
-import { createBrain } from "@bloxreel/brain";
+import { createBrain, studyLessons } from "@bloxreel/brain";
 import { planEdit, probe, render, validateOutput, type ClipInfo } from "@bloxreel/editor";
 import { createMailer } from "@bloxreel/emails";
-import { createZernio, type Metrics, type Platform, type PlatformAdapter } from "@bloxreel/platforms";
-import { parseRecipe } from "@bloxreel/shared";
+import { createZernio, mergeMetrics, type Metrics, type Platform, type PlatformAdapter } from "@bloxreel/platforms";
+import { AI_CAPS_USD, LIMITS, PLATFORMS, VIDEOS_PER_MONTH, parseRecipe } from "@bloxreel/shared";
 import { Resend } from "resend";
 import type {
-  Brain, Db, Deps, JobConfig, KillSwitch, Media, NudgeTarget, PostRow, SocialRow, Storage, UserRow, VideoRow,
+  ApproveResult, Brain, CloseResult, Db, Deps, JobConfig, KillSwitch, Media, NudgeTarget, PostRow, SocialRow, Storage, UserRow, VideoRow,
 } from "./deps";
+import { INTRO_S } from "./logic/intro";
+import type { LearnDeps, LessonRow, StudyPost } from "./logic/learn";
+import { noLinks } from "./logic/common";
 import { toTemplateProps } from "./email-props";
 
 const need = (name: string): string => {
@@ -36,6 +39,24 @@ const must = <T>(r: { data: T | null; error: { message: string } | null }, what:
 const ok = (r: { error: { message: string } | null }, what: string) => {
   if (r.error) throw new Error(`${what}: ${r.error.message}`);
 };
+
+type Res<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
+const PAGE = 1000;
+/** Supabase returns at most 1000 rows per select. The query needs a stable order. */
+export async function allRows<T>(q: (from: number, to: number) => Res<T>, what: string): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; ; i += PAGE) {
+    const rows = must(await q(i, i + PAGE - 1), what);
+    out.push(...rows);
+    if (rows.length < PAGE) return out;
+  }
+}
+/** Ids travel in the URL, so a long list is split. */
+async function inChunks<T>(ids: string[], q: (chunk: string[], from: number, to: number) => Res<T>, what: string): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += 100) out.push(...(await allRows((f, t) => q(ids.slice(i, i + 100), f, t), what)));
+  return out;
+}
 
 // ---------- row mappers ----------
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -60,13 +81,29 @@ export function supabaseAdmin(): SupabaseClient {
 
 // ---------- Db ----------
 export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
+  // A read error must throw (and retry), not look like "row is gone".
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const one = async (table: string, cols: string, id: string): Promise<any> => must(await s.from(table).select(cols).eq("id", id).maybeSingle(), `read ${table}`);
+  const paidUsers = async (ids: string[]) =>
+    new Set((await inChunks(ids, (c, f, t) => s.from("credit_ledger").select("user_id").in("user_id", c).like("ref", "paddle:%").is("grant_id", null).order("id").range(f, t), "paid users")).map((x) => x.user_id as string));
   return {
     async getPost(id) {
-      const r = await s.from("posts").select("*").eq("id", id).maybeSingle();
-      return r.data ? toPost(r.data) : null;
+      const r = await one("posts", "*", id);
+      return r ? toPost(r) : null;
+    },
+    async claimPost(id, runId) {
+      const r = await one("posts", "attempts", id);
+      if (!r) return false;
+      const patch = { status: "publishing", run_id: runId, attempts: r.attempts + 1, last_error: null, updated_at: iso(now()) };
+      const fresh = must(await s.from("posts").update(patch).eq("id", id).eq("status", "scheduled").lte("slot_at", iso(now())).select("id"), "claimPost");
+      if (fresh.length) return true;
+      return must(await s.from("posts").update(patch).eq("id", id).eq("status", "publishing").eq("run_id", runId).select("id"), "claimPost retry").length > 0;
+    },
+    async listStuckPosts(beforeMs) {
+      return must(await s.from("posts").select("*").eq("status", "publishing").lt("updated_at", iso(beforeMs)).order("updated_at").limit(200), "listStuckPosts").map(toPost);
     },
     async getDuePosts(at, limit) {
-      const r = await s.from("posts").select("*").eq("status", "scheduled").not("social_account_id", "is", null).lte("slot_at", iso(at)).order("slot_at").limit(limit);
+      const r = await s.from("posts").select("*").eq("status", "scheduled").lte("slot_at", iso(at)).order("slot_at").limit(limit);
       return must(r, "getDuePosts").map(toPost);
     },
     async markPost(id, p) {
@@ -78,10 +115,13 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
       ok(await s.from("posts").update(patch).eq("id", id), "markPost");
     },
     async listPostsForStats(sinceMs) {
-      const r = await s.from("posts").select("*, post_stats(fetched_at)").eq("status", "published").not("platform_post_id", "is", null).gte("slot_at", iso(sinceMs));
-      return must(r, "listPostsForStats").map((row) => {
-        const times = ((row.post_stats ?? []) as { fetched_at: string }[]).map((x) => Date.parse(x.fetched_at));
-        return { post: toPost(row), lastStatsAt: times.length ? Math.max(...times) : null };
+      const rows = await allRows((f, t) => s.from("posts").select("*, videos(duration_s), post_stats(checkpoint, metrics, fetched_at)").eq("status", "published").not("platform_post_id", "is", null).gte("slot_at", iso(sinceMs)).order("id").range(f, t), "listPostsForStats");
+      return rows.map((row) => {
+        const stats = ((row.post_stats ?? []) as { metrics: Metrics; fetched_at: string }[]).map((x) => ({ m: x.metrics, at: Date.parse(x.fetched_at) })).sort((a, b) => a.at - b.at);
+        return {
+          post: toPost(row), lastStatsAt: stats.at(-1)?.at ?? null, durationS: (row.videos as { duration_s: number | null } | null)?.duration_s ?? null,
+          stored: stats.reduce<Metrics | null>((old, x) => mergeMetrics(old, x.m), null),
+        };
       });
     },
     async insertMetric(postId, userId, checkpoint, m: Metrics) {
@@ -89,22 +129,44 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
     },
 
     async getSocial(id) {
-      const r = await s.from("social_accounts").select("*").eq("id", id).maybeSingle();
-      return r.data ? toSocial(r.data) : null;
+      const r = await one("social_accounts", "*", id);
+      return r ? toSocial(r) : null;
     },
     async markSocial(id, status) {
       ok(await s.from("social_accounts").update({ status }).eq("id", id), "markSocial");
     },
+    async listStaleSocials() {
+      const rows = must(await s.rpc("stale_socials"), "stale_socials") as { id: string; user_id: string; zernio_account_id: string | null }[];
+      return rows.map((r) => ({ id: r.id, userId: r.user_id, zernioAccountId: r.zernio_account_id }));
+    },
+    async disconnectSocials(userId, ids) {
+      ok(await s.rpc("disconnect_socials", { p_user: userId, p_accounts: ids }), "disconnect_socials");
+    },
+    async listSocialProfiles() {
+      const rows = await allRows((f, t) => s.from("profiles").select("zernio_profile_id").not("zernio_profile_id", "is", null).is("deleted_at", null).order("id").range(f, t), "listSocialProfiles");
+      return rows.map((p) => p.zernio_profile_id as string);
+    },
+    async knownZernioIds(ids) {
+      const rows = await inChunks(ids, (c, f, t) => s.from("social_accounts").select("zernio_account_id").in("zernio_account_id", c).order("id").range(f, t), "knownZernioIds");
+      return new Set(rows.map((r) => r.zernio_account_id as string));
+    },
+    async forgetOrphanStats() {
+      ok(await s.rpc("forget_orphan_stats"), "forget_orphan_stats");
+    },
 
     async getUser(id): Promise<UserRow | null> {
-      const r = await s.from("profiles").select("id, email, blocked_at").eq("id", id).maybeSingle();
-      return r.data ? { id: r.data.id, email: r.data.email, blockedAt: ms(r.data.blocked_at) } : null;
+      const r = await one("profiles", "id, email, blocked_at, deleted_at", id);
+      return r ? { id: r.id, email: r.email, blockedAt: ms(r.blocked_at ?? r.deleted_at) } : null;
     },
     async claimEmail(userId, kind, ref) {
       const r = await s.from("email_log").insert({ user_id: userId, kind, ref });
       if (r.error?.code === "23505") return false;
       ok(r, "claimEmail");
       return true;
+    },
+    async optionalMailToken(userId) {
+      const r = await one("profiles", "email_token, emails_off_at, deleted_at", userId);
+      return r && !r.emails_off_at && !r.deleted_at ? (r.email_token as string) : null;
     },
     async unclaimEmail(userId, kind, ref) {
       ok(await s.from("email_log").delete().eq("user_id", userId).eq("kind", kind).eq("ref", ref), "unclaimEmail");
@@ -125,10 +187,10 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
     },
 
     async getVideo(id) {
-      const r = await s.from("videos").select("*").eq("id", id).maybeSingle();
-      return r.data ? toVideo(r.data) : null;
+      const r = await one("videos", "*", id);
+      return r ? toVideo(r) : null;
     },
-    async markVideo(id, p) {
+    async markVideo(id, p, onlyIf) {
       const patch: Record<string, unknown> = { updated_at: iso(now()) };
       if (p.status !== undefined) patch.status = p.status;
       if (p.masterKey !== undefined) patch.master_key = p.masterKey;
@@ -136,11 +198,49 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
       if (p.bytes !== undefined) patch.bytes = p.bytes;
       if (p.durationS !== undefined) patch.duration_s = p.durationS;
       if (p.error !== undefined) patch.error = p.error;
-      ok(await s.from("videos").update(patch).eq("id", id), "markVideo");
+      if (p.introS !== undefined) patch.intro_s = p.introS;
+      const q = s.from("videos").update(patch).eq("id", id);
+      return must(await (onlyIf ? q.in("status", onlyIf) : q).select("id"), "markVideo").length > 0;
     },
-    async refundVideo(videoId) {
-      const r = await s.rpc("refund_video", { p_video: videoId });
-      return must(r, "refund_video") === true;
+    async closeVideo(videoId, from, reason, cap) {
+      return must(await s.rpc("close_video", { p_video: videoId, p_from: from, p_to: "failed", p_error: reason, p_cap: cap }), "close_video") as CloseResult;
+    },
+    async listReadyVideos({ before, userId }) {
+      const rows = await allRows((f, t) => {
+        let q = s.from("videos").select("id, user_id, is_trial").eq("status", "ready").not("master_key", "is", null);
+        if (before !== undefined) q = q.lt("updated_at", iso(before));
+        if (userId) q = q.eq("user_id", userId);
+        return q.order("id").range(f, t);
+      }, "listReadyVideos");
+      const paid = await paidUsers([...new Set(rows.filter((v) => v.is_trial).map((v) => v.user_id as string))]);
+      return rows.filter((v) => !v.is_trial || paid.has(v.user_id)).map((v) => v.id as string);
+    },
+    hasPaid: async (userId) => (await paidUsers([userId])).has(userId),
+    async getGamePosting(gameId) {
+      const g = await one("games", "name, profile, game_post_settings(*)", gameId);
+      const raw = g?.game_post_settings;
+      const p = ((Array.isArray(raw) ? raw[0] : raw) ?? {}) as Record<string, unknown>; // one-to-one comes back as an object
+      // same defaults as apps/web/src/lib/data/server.ts for a game without a settings row
+      return {
+        gameName: g?.name ?? "my game", autopilot: p.autopilot === true, platforms: (p.platforms as Platform[]) ?? [...PLATFORMS],
+        times: (p.times as string[]) ?? ["18:00"], perDay: (p.per_day as number) ?? 1, timezone: (p.timezone as string) ?? "UTC",
+        introTemplate: g?.profile?.contentSettings?.introTemplate === true,
+      };
+    },
+    async listGameSlots(gameId) {
+      const rows = await allRows((f, t) => s.from("posts").select("id, slot_at, videos!inner(game_id)").eq("videos.game_id", gameId).not("status", "in", "(draft,cancelled)").gte("slot_at", iso(now() - 2 * 86_400_000)).order("id").range(f, t), "listGameSlots");
+      return rows.map((p) => Date.parse(p.slot_at as string));
+    },
+    async createDraftPosts(v, drafts) {
+      if (!drafts.length) return;
+      ok(await s.from("posts").upsert(drafts.map((p) => ({ ...p, user_id: v.userId, video_id: v.id })), { onConflict: "video_id,platform", ignoreDuplicates: true }), "createDraftPosts");
+    },
+    async approveVideo(userId, videoId, slotAt) {
+      const { error } = await s.rpc("approve_videos", { p_user: userId, p_items: [{ videoId, slotAt: iso(slotAt) }], p_tiktok: null });
+      if (!error) return "ok";
+      const known = (["slot_taken", "no_accounts", "tiktok_privacy", "not_waiting", "set_locked"] as ApproveResult[]).find((k) => error.message.includes(k));
+      if (known) return known;
+      throw new Error(`approve_videos: ${error.message}`);
     },
     async addUploadStrike(userId) {
       return Number(must(await s.rpc("add_upload_strike", { p_user: userId }), "add_upload_strike"));
@@ -149,22 +249,42 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
       const r = await s.from("moments").select("id, clip_key").eq("video_id", videoId);
       return must(r, "listClipKeys").map((m) => ({ clipId: m.id as string, key: m.clip_key as string }));
     },
-    async listStuckVideos({ processingBefore, recordingBefore }) {
+    async listStuckVideos({ processingBefore, recordingBefore, editingBefore }) {
       const a = await s.from("videos").select("*").in("status", ["reserved", "recording"]).lt("updated_at", iso(recordingBefore));
       const b = await s.from("videos").select("*").in("status", ["uploading", "validating"]).lt("updated_at", iso(processingBefore));
-      return [...must(a, "stuck a"), ...must(b, "stuck b")].map(toVideo);
+      return [...must(a, "stuck a"), ...must(b, "stuck b")]
+        .filter((v) => v.status !== "uploading" || !v.recipe || Date.parse(v.updated_at) < editingBefore)
+        .map(toVideo);
     },
 
     async listOldRawClips(beforeMs) {
-      const r = await s.from("moments").select("id, clip_key, videos!inner(created_at)").lt("videos.created_at", iso(beforeMs));
-      return must(r, "listOldRawClips").map((m) => ({ momentId: m.id as string, key: m.clip_key as string }));
+      const rows = await allRows((f, t) => s.from("moments").select("id, clip_key, videos!inner(created_at)").lt("videos.created_at", iso(beforeMs)).order("id").range(f, t), "listOldRawClips");
+      return rows.map((m) => ({ momentId: m.id as string, key: m.clip_key as string }));
     },
     async deleteMoments(ids) {
-      if (ids.length) ok(await s.from("moments").delete().in("id", ids), "deleteMoments");
+      for (let i = 0; i < ids.length; i += 100) ok(await s.from("moments").delete().in("id", ids.slice(i, i + 100)), "deleteMoments");
     },
     async listOldTrialPreviews(beforeMs) {
       const r = await s.from("videos").select("id, preview_key").eq("is_trial", true).not("preview_key", "is", null).lt("created_at", iso(beforeMs));
       return must(r, "listOldTrialPreviews").map((v) => ({ videoId: v.id as string, key: v.preview_key as string }));
+    },
+    async listDeadMasters({ closedBefore, postedBefore }) {
+      const closed = await allRows((f, t) => s.from("videos").select("id, master_key, preview_key, has_ai").in("status", ["rejected", "refunded", "failed"]).not("master_key", "is", null).lt("updated_at", iso(closedBefore)).order("id").range(f, t), "dead masters");
+      const posted = await allRows((f, t) => s.from("videos").select("id, master_key, preview_key, has_ai, posts(status)").eq("status", "posted").not("master_key", "is", null).lt("updated_at", iso(postedBefore)).order("id").range(f, t), "posted masters");
+      const done = posted.filter((v) => !(v.posts as { status: string }[]).some((p) => ["scheduled", "publishing", "needs_reconnect"].includes(p.status)));
+      return [...closed, ...done].map((v) => ({ videoId: v.id as string, keys: [v.master_key, v.preview_key, v.has_ai ? (v.master_key as string).replace(/[^/]+$/, "intro.mp4") : null].filter((k): k is string => !!k) }));
+    },
+    async listTrash(beforeMs) {
+      return must(await s.from("storage_trash").select("id, prefix").lt("created_at", iso(beforeMs)).order("id").limit(1000), "listTrash").map((t) => ({ id: Number(t.id), prefix: t.prefix as string }));
+    },
+    async deleteTrash(id) {
+      ok(await s.from("storage_trash").delete().eq("id", id), "deleteTrash");
+    },
+    async listLeftoverProfiles() {
+      return must(await s.from("profiles").select("id, zernio_profile_id").not("deleted_at", "is", null).not("zernio_profile_id", "is", null).order("deleted_at").limit(500), "listLeftoverProfiles").map((p) => ({ userId: p.id as string, profileId: p.zernio_profile_id as string }));
+    },
+    async clearProfile(userId) {
+      ok(await s.from("profiles").update({ zernio_profile_id: null }).eq("id", userId), "clearProfile");
     },
     async listSoftDeletedUsers(beforeMs) {
       const r = await s.from("profiles").select("id").not("deleted_at", "is", null).lt("deleted_at", iso(beforeMs));
@@ -177,18 +297,26 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
     },
 
     async listRenewingSubs(fromMs, toMs) {
-      const r = await s.from("subscriptions").select("id, user_id, plan, billing_interval, current_period_end, profiles!inner(email)").eq("status", "active").eq("cancel_at_period_end", false).gte("current_period_end", iso(fromMs)).lt("current_period_end", iso(toMs));
-      return must(r, "listRenewingSubs").map((x) => ({
-        subId: x.id as string, userId: x.user_id as string, email: (x.profiles as unknown as { email: string }).email, plan: x.plan as string, interval: x.billing_interval === "year" ? "year" : "month", periodEnd: Date.parse(x.current_period_end as string),
+      const cols = "id, user_id, plan, billing_interval, current_period_end, resumes_at, profiles!inner(email)";
+      const [renews, resumes] = await Promise.all([
+        // resumes_at set = it pauses on that day instead of renewing
+        s.from("subscriptions").select(cols).eq("status", "active").eq("cancel_at_period_end", false).is("resumes_at", null).gte("current_period_end", iso(fromMs)).lt("current_period_end", iso(toMs)),
+        s.from("subscriptions").select(cols).neq("status", "canceled").gte("resumes_at", iso(fromMs)).lt("resumes_at", iso(toMs)),
+      ]);
+      return [...must(renews, "listRenewingSubs"), ...must(resumes, "listRenewingSubs paused")].map((x) => ({
+        subId: x.id as string, userId: x.user_id as string, email: (x.profiles as unknown as { email: string }).email, plan: x.plan as string, interval: x.billing_interval === "year" ? "year" : "month",
+        periodEnd: Date.parse((x.resumes_at ?? x.current_period_end) as string), ...(x.resumes_at ? { resumes: true } : {}),
       }));
     },
     async listRunwayGames() {
       // Only games that have posted or scheduled at least once: a brand-new game with no videos is not "out of runway".
-      const r = await s.from("posts").select("status, slot_at, videos!inner(game_id, games!inner(name, user_id, profiles!inner(email)))").in("status", ["scheduled", "published"]);
-      type G = { game_id: string; games: { name: string; user_id: string; profiles: { email: string } } };
+      // Two weeks after the last post the mails stop, and a deleted account gets none.
+      const rows = await allRows((f, t) => s.from("posts").select("status, slot_at, videos!inner(game_id, games!inner(name, user_id, profiles!inner(email, deleted_at)))").in("status", ["scheduled", "published"]).gte("slot_at", iso(now() - 14 * 86_400_000)).order("id").range(f, t), "listRunwayGames");
+      type G = { game_id: string; games: { name: string; user_id: string; profiles: { email: string; deleted_at: string | null } } };
       const byGame = new Map<string, { gameId: string; gameName: string; userId: string; email: string; lastSlotAt: number | null }>();
-      for (const row of must(r, "listRunwayGames")) {
+      for (const row of rows) {
         const v = row.videos as unknown as G;
+        if (v.games.profiles.deleted_at) continue;
         const g = byGame.get(v.game_id) ?? { gameId: v.game_id, gameName: v.games.name, userId: v.games.user_id, email: v.games.profiles.email, lastSlotAt: null };
         if (row.status === "scheduled" && row.slot_at) g.lastSlotAt = Math.max(g.lastSlotAt ?? 0, Date.parse(row.slot_at as string));
         byGame.set(v.game_id, g);
@@ -196,10 +324,10 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
       return [...byGame.values()];
     },
     async getWeeklyTotals(sinceMs) {
-      const r = await s.from("posts").select("user_id, title, profiles!inner(email), post_stats(checkpoint, metrics)").eq("status", "published").gte("slot_at", iso(sinceMs));
+      const rows = await allRows((f, t) => s.from("posts").select("user_id, title, profiles!inner(email), post_stats(checkpoint, metrics)").eq("status", "published").gte("slot_at", iso(sinceMs)).is("profiles.deleted_at", null).order("id").range(f, t), "getWeeklyTotals");
       const rank = { "24h": 0, "72h": 1, "7d": 2 } as Record<string, number>;
       const out = new Map<string, { userId: string; email: string; posts: number; views: number; likes: number; comments: number; shares: number; bestTitle: string | null; bestViews: number; scheduledNextWeek?: number }>();
-      for (const p of must(r, "getWeeklyTotals")) {
+      for (const p of rows) {
         const stats = ((p.post_stats ?? []) as { checkpoint: string; metrics: Metrics }[]).sort((a, b) => rank[b.checkpoint]! - rank[a.checkpoint]!)[0]?.metrics;
         const t = out.get(p.user_id as string) ?? { userId: p.user_id as string, email: (p.profiles as unknown as { email: string }).email, posts: 0, views: 0, likes: 0, comments: 0, shares: 0, bestTitle: null, bestViews: 0 };
         t.posts++;
@@ -209,8 +337,8 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
       }
       if (out.size) {
         const nowMs = now();
-        const q = await s.from("posts").select("user_id").eq("status", "scheduled").gte("slot_at", iso(nowMs)).lt("slot_at", iso(nowMs + 7 * 86_400_000)).in("user_id", [...out.keys()]);
-        for (const row of must(q, "weekly scheduled")) {
+        const next = await inChunks([...out.keys()], (c, f, t) => s.from("posts").select("user_id").eq("status", "scheduled").gte("slot_at", iso(nowMs)).lt("slot_at", iso(nowMs + 7 * 86_400_000)).in("user_id", c).order("id").range(f, t), "weekly scheduled");
+        for (const row of next) {
           const t = out.get(row.user_id as string);
           if (t) t.scheduledNextWeek = (t.scheduledNextWeek ?? 0) + 1;
         }
@@ -220,44 +348,47 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
     async listNudgeTargets(sinceMs) {
       const out: NudgeTarget[] = [];
       // install: signed up, never linked a PC, never paid
-      const a = await s.from("profiles").select("id, email, created_at, devices(id), subscriptions(id)").is("deleted_at", null).gte("created_at", iso(sinceMs));
-      for (const p of must(a, "nudge install")) {
+      const a = await allRows((f, t) => s.from("profiles").select("id, email, created_at, devices(id), subscriptions(id)").is("deleted_at", null).gte("created_at", iso(sinceMs)).order("id").range(f, t), "nudge install");
+      for (const p of a) {
         if ((p.devices as unknown[]).length === 0 && (p.subscriptions as unknown[]).length === 0) out.push({ userId: p.id, email: p.email, step: "install", sinceMs: Date.parse(p.created_at as string) });
       }
       // first_video: linked a PC recently, has no video yet, never paid
-      const b = await s.from("devices").select("user_id, created_at, profiles!inner(email, deleted_at)").gte("created_at", iso(sinceMs));
+      const b = await allRows((f, t) => s.from("devices").select("user_id, created_at, profiles!inner(email, deleted_at)").gte("created_at", iso(sinceMs)).order("id").range(f, t), "nudge devices");
       const first = new Map<string, { email: string; at: number }>();
-      for (const d of must(b, "nudge devices")) {
+      for (const d of b) {
         const pr = d.profiles as unknown as { email: string; deleted_at: string | null };
         const at = Date.parse(d.created_at as string);
         if (!pr.deleted_at && at < (first.get(d.user_id as string)?.at ?? Infinity)) first.set(d.user_id as string, { email: pr.email, at });
       }
       if (first.size) {
         const ids = [...first.keys()];
-        const [v, sub] = await Promise.all([s.from("videos").select("user_id").in("user_id", ids), s.from("subscriptions").select("user_id").in("user_id", ids)]);
-        const skip = new Set([...must(v, "nudge videos"), ...must(sub, "nudge subs")].map((r) => r.user_id as string));
+        const [v, sub] = await Promise.all([
+          inChunks(ids, (c, f, t) => s.from("videos").select("user_id").in("user_id", c).order("id").range(f, t), "nudge videos"),
+          inChunks(ids, (c, f, t) => s.from("subscriptions").select("user_id").in("user_id", c).order("id").range(f, t), "nudge subs"),
+        ]);
+        const skip = new Set([...v, ...sub].map((r) => r.user_id as string));
         for (const [userId, f] of first) if (!skip.has(userId)) out.push({ userId, email: f.email, step: "first_video", sinceMs: f.at });
       }
       return out;
     },
     async listUnpaidTrialVideos(fromMs, toMs) {
-      const r = await s.from("videos").select("id, user_id, created_at, profiles!inner(email)").eq("is_trial", true).eq("status", "ready").not("preview_key", "is", null).gte("created_at", iso(fromMs)).lt("created_at", iso(toMs));
-      const rows = must(r, "listUnpaidTrialVideos");
-      if (!rows.length) return [];
-      const paid = new Set(must(await s.from("subscriptions").select("user_id").in("user_id", rows.map((x) => x.user_id)), "unpaid subs").map((x) => x.user_id as string));
+      const rows = await allRows((f, t) => s.from("videos").select("id, user_id, created_at, profiles!inner(email)").eq("is_trial", true).eq("status", "ready").not("preview_key", "is", null).is("profiles.deleted_at", null).gte("created_at", iso(fromMs)).lt("created_at", iso(toMs)).order("id").range(f, t), "listUnpaidTrialVideos");
+      const paid = await paidUsers(rows.map((x) => x.user_id as string)); // pack buyers count as paying too
       return rows.filter((x) => !paid.has(x.user_id)).map((x) => ({ userId: x.user_id as string, email: (x.profiles as unknown as { email: string }).email, videoId: x.id as string, createdAt: Date.parse(x.created_at as string) }));
     },
     async listWinBackCandidates(fromMs, toMs) {
       const r = await s.from("subscriptions").select("user_id, profiles!inner(email, deleted_at)").eq("status", "canceled").gte("updated_at", iso(fromMs)).lt("updated_at", iso(toMs));
       const rows = must(r, "listWinBackCandidates").filter((x) => !(x.profiles as unknown as { deleted_at: string | null }).deleted_at);
       if (!rows.length) return [];
-      const live = new Set(must(await s.from("subscriptions").select("user_id").in("user_id", rows.map((x) => x.user_id)).neq("status", "canceled"), "winback live").map((x) => x.user_id as string));
+      const live = new Set((await inChunks(rows.map((x) => x.user_id as string), (c, f, t) => s.from("subscriptions").select("user_id").in("user_id", c).neq("status", "canceled").order("id").range(f, t), "winback live")).map((x) => x.user_id as string));
       const seen = new Set<string>();
       return rows.filter((x) => !live.has(x.user_id) && !seen.has(x.user_id) && seen.add(x.user_id)).map((x) => ({ userId: x.user_id as string, email: (x.profiles as unknown as { email: string }).email }));
     },
     async getAiSpendSince(sinceMs) {
-      const r = await s.from("ai_usage").select("cost_usd").gte("created_at", iso(sinceMs));
-      return must(r, "getAiSpendSince").reduce((sum, x) => sum + Number(x.cost_usd), 0);
+      return Number(must(await s.rpc("ai_spend_since", { p_since: iso(sinceMs) }), "ai_spend_since"));
+    },
+    async grantYearlyCredits() {
+      return Number(must(await s.rpc("grant_yearly_credits", { p_videos: VIDEOS_PER_MONTH }), "grant_yearly_credits"));
     },
     async getKillSwitch(): Promise<KillSwitch> {
       const env = process.env.KILL_SWITCH;
@@ -347,7 +478,7 @@ export function makeMedia(): Media {
         info[c.clipId] = { path: c.path, durationS: p.durationS, width: p.width, height: p.height, fps: p.fps, hasAudio: p.acodec !== "" };
       }
       const assets = editorAssets(r.music.trackId);
-      const plan = planEdit(r, info, assets, { endCard: true, watermark });
+      const plan = planEdit(r, info, assets, { watermark });
       await render(plan, previewOut, "preview");
       await render({ ...plan, watermark: undefined }, masterOut, "master");
       return { durationS: plan.totalS };
@@ -360,8 +491,7 @@ export function editorAssets(trackId: string, dirs = [process.env.EDITOR_ASSETS_
   const dir = dirs.find((d): d is string => !!d && existsSync(join(d, "fonts", "font.ttf")));
   if (!dir) throw new Error("editor assets not found (set EDITOR_ASSETS_DIR)");
   const music = join(dir, "music", `${trackId}.mp3`);
-  const sfx = join(dir, "sfx", "pop.wav");
-  return { fontPath: join(dir, "fonts", "font.ttf"), musicPath: existsSync(music) ? music : undefined, sfxPopPath: existsSync(sfx) ? sfx : undefined };
+  return { fontPath: join(dir, "fonts", "font.ttf"), musicPath: existsSync(music) ? music : undefined, sfxDir: join(dir, "sfx") };
 }
 
 // ---------- Platforms (Zernio), mail, brain ----------
@@ -379,36 +509,55 @@ export function makePlatforms(): Record<Platform, PlatformAdapter> {
   return { youtube: lazy("youtube"), tiktok: lazy("tiktok"), instagram: lazy("instagram") };
 }
 
+export async function deleteSocialProfile(profileId: string): Promise<void> {
+  const z = createZernio({ apiKey: need("ZERNIO_API_KEY") });
+  for (const a of await z.listAccounts(profileId).catch(() => [])) await z.deleteAccount(a.id); // left over when the first try failed
+  await z.deleteProfile(profileId);
+}
+
+export const zernioAccounts: Deps["zernioAccounts"] = {
+  list: async (profileId) => (await createZernio({ apiKey: need("ZERNIO_API_KEY") }).listAccounts(profileId)).map((a) => a.id),
+  remove: (id) => createZernio({ apiKey: need("ZERNIO_API_KEY") }).deleteAccount(id),
+};
+
 export function makeSendEmail(): Deps["sendEmail"] {
   const key = process.env.RESEND_API_KEY;
   const mailer = createMailer({ resend: key ? new Resend(key) : null, from: process.env.EMAIL_FROM ?? "BloxReel <hello@mail.bloxreel.test>" });
-  return async (template, to, data) => {
+  return async (template, to, data, unsubToken) => {
     // Templates are chosen by our own jobs; props are checked by the template's own types at the call site in the logic files.
     const site = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3100";
-    const props = toTemplateProps(template, data as Record<string, unknown>, site);
+    const props = { ...toTemplateProps(template, data as Record<string, unknown>, site), ...(unsubToken ? { unsubscribeUrl: `${site}/api/unsubscribe?token=${unsubToken}` } : {}) };
     const r = await (mailer.send as (t: string, to: string, p: object) => ReturnType<typeof mailer.send>)(template, to, props);
     if (!r.ok) throw new Error(`email ${template} failed: ${r.reason}`);
   };
 }
+
+/** What is left of the user's AI budget this month, by plan. */
+export const aiLeft = async (s: SupabaseClient, userId: string): Promise<number> =>
+  Number(must(await s.rpc("ai_left", { p_user: userId, p_caps: AI_CAPS_USD }), "ai_left"));
 
 export function makeBrain(s: SupabaseClient): Brain {
   return {
     async writePostCopy(videoId) {
       const key = process.env.ANTHROPIC_API_KEY;
       if (!key) return; // no key: posts keep their draft copy, the user edits it on the approve screen
-      const q = await s.from("videos").select("user_id, recipe, games(profile)").eq("id", videoId).maybeSingle();
+      const q = await s.from("videos").select("user_id, recipe, games(name, profile)").eq("id", videoId).maybeSingle();
       ok(q, "writePostCopy video");
-      const v = q.data as { user_id: string; recipe: unknown; games: { profile: unknown } | null } | null;
-      if (!v?.recipe) return;
+      const v = q.data as { user_id: string; recipe: unknown; games: { name: string; profile: object | null } | null } | null;
+      if (!v?.recipe || (await aiLeft(s, v.user_id)) <= 0) return;
+      const usage: PromiseLike<unknown>[] = [];
       const brain = createBrain({
         client: new Anthropic({ apiKey: key }),
-        onUsage: (u) => void s.from("ai_usage").insert({ user_id: v.user_id, video_id: videoId, provider: "anthropic", model: u.call, tokens_in: u.inputTokens, tokens_out: u.outputTokens, cost_usd: u.costUsd }),
+        // A Supabase query is only sent once it is awaited or .then-ed: with a bare `void` the spend was never recorded.
+        onUsage: (u) => void usage.push(s.from("ai_usage").insert({ user_id: v.user_id, video_id: videoId, provider: "anthropic", model: u.call, tokens_in: u.inputTokens, tokens_out: u.outputTokens, cost_usd: u.costUsd }).then((r) => r.error && logger.warn("ai_usage insert failed", { error: r.error.message }))),
       });
-      const game = v.games?.profile;
-      const c = await brain.writeCaptions({ game: (game ?? { name: "", genre: "", description: "", mechanics: [], currencies: [], rarityWords: [] }) as never, recipe: parseRecipe(v.recipe) });
+      // profile is {} for a new game, so the defaults go under it, not instead of it
+      const game = { name: v.games?.name ?? "", genre: "", description: "", mechanics: [], currencies: [], rarityWords: [], ...(v.games?.profile ?? {}) };
+      const c = await brain.writeCaptions({ game: game as never, recipe: parseRecipe(v.recipe) }).finally(() => Promise.all(usage));
       const copy = { youtube: { title: c.youtube.title, caption: c.youtube.description }, tiktok: { title: null, caption: c.tiktok.caption }, instagram: { title: null, caption: c.instagram.caption } };
+      const hashtags = c.hashtags.map((t) => t.replace(/[^\p{L}\p{N}_]/gu, "")).filter(Boolean);
       for (const p of ["youtube", "tiktok", "instagram"] as const) {
-        ok(await s.from("posts").update({ title: copy[p].title, caption: copy[p].caption, hashtags: c.hashtags }).eq("video_id", videoId).eq("platform", p), "writePostCopy update");
+        ok(await s.from("posts").update({ title: copy[p].title && noLinks(copy[p].title), caption: noLinks(copy[p].caption), hashtags }).eq("video_id", videoId).eq("platform", p).eq("status", "draft"), "writePostCopy update");
       }
     },
   };
@@ -424,12 +573,81 @@ export function realDeps(): Deps {
   const s = supabaseAdmin();
   const config: JobConfig = {
     maxUploadBytes: 200 * 1024 * 1024,
-    dailySpendAlertUsd: Number(process.env.AI_DAILY_ALERT_USD ?? 0),
+    dailySpendAlertUsd: Number(process.env.AI_DAILY_ALERT_USD) || LIMITS.aiDailyAlertUsd, // unset or mistyped must not switch the stop off
     opsEmails: (process.env.OPS_EMAILS ?? "").split(",").map((x) => x.trim()).filter(Boolean),
     postingEnabled: zernioConfigured(),
   };
   return {
-    db: makeDb(s), storage: makeStorage(), media: makeMedia(), platforms: makePlatforms(),
+    db: makeDb(s), storage: makeStorage(), media: makeMedia(), platforms: makePlatforms(), deleteSocialProfile, zernioAccounts,
     sendEmail: makeSendEmail(), brain: makeBrain(s), logger, config, now: Date.now,
+  };
+}
+
+// ---------- learning loop ----------
+export function makeLearnDb(s: SupabaseClient): LearnDeps["db"] {
+  const group = <T>(rows: { gameId: string; row: T }[]) => {
+    const out = new Map<string, T[]>();
+    for (const r of rows) out.set(r.gameId, [...(out.get(r.gameId) ?? []), r.row]);
+    return out;
+  };
+  return {
+    getKillSwitch: () => makeDb(s).getKillSwitch(),
+    async gamesToStudy(now, limit) {
+      const rows = must(await s.rpc("games_to_study", { p_now: iso(now), p_limit: limit }), "games_to_study") as { game_id: string; user_id: string; name: string; timezone: string; studied_at: string | null }[];
+      return rows.map((g) => ({ gameId: g.game_id, userId: g.user_id, name: g.name, timezone: g.timezone, studiedAt: g.studied_at }));
+    },
+    async listStudyPosts(gameIds, sinceMs) {
+      const rows = await allRows((f, t) => s.from("posts")
+        .select("id, video_id, platform, social_account_id, slot_at, videos!inner(game_id, recipe, duration_s, opening_signals, has_ai, intro_s), post_stats(checkpoint, metrics)")
+        .in("videos.game_id", gameIds).eq("status", "published").gte("slot_at", iso(sinceMs)).order("id").range(f, t), "listStudyPosts");
+      return group(rows.map((p) => {
+        const v = p.videos as unknown as { game_id: string; recipe: unknown; duration_s: number | null; opening_signals: unknown; has_ai: boolean; intro_s: number | null };
+        const introS = v.has_ai ? INTRO_S : v.intro_s;
+        const row: StudyPost = {
+          id: p.id, videoId: p.video_id, platform: p.platform, channel: p.social_account_id ?? p.platform, slotAt: Date.parse(p.slot_at),
+          // An intro plays before the recipe's first shot, so that shot is not the opening.
+          recipe: introS ? { ...(v.recipe as object), introS, ...(v.has_ai ? {} : { introName: "intro title" }) } : v.recipe, durationS: v.duration_s,
+          openingSignals: !introS && Array.isArray(v.opening_signals) ? v.opening_signals.map(String) : [],
+          stats: p.post_stats as StudyPost["stats"],
+        };
+        return { gameId: v.game_id, row };
+      }));
+    },
+    async listLessons(gameIds) {
+      const rows = await allRows((f, t) => s.from("lessons").select("id, game_id, text, confidence, about, source, evidence").in("game_id", gameIds).is("retired_at", null).order("id").range(f, t), "listLessons");
+      return group(rows.map((l) => {
+        const row: LessonRow = { id: l.id, text: l.text, confidence: l.confidence, about: l.about, source: l.source, videos: Array.isArray(l.evidence) ? l.evidence.length : 0 };
+        return { gameId: l.game_id as string, row };
+      }));
+    },
+    async studySpend(userIds, sinceMs) {
+      const rows = must(await s.rpc("study_spend_since", { p_users: userIds, p_since: iso(sinceMs) }), "study_spend_since") as { user_id: string; usd: number | string }[];
+      return new Map(rows.map((r) => [r.user_id, Number(r.usd)]));
+    },
+    async saveStudy(g, now, change, drops) {
+      return must(await s.rpc("save_study", { p_game: g.gameId, p_prev: g.studiedAt, p_now: iso(now), p_lessons: change.lessons, p_retire: change.retire, p_drops: drops }), "save_study") === true;
+    },
+  };
+}
+
+export function realLearnDeps(): LearnDeps {
+  const s = supabaseAdmin();
+  const key = process.env.ANTHROPIC_API_KEY;
+  return {
+    db: makeLearnDb(s), logger, now: Date.now,
+    study: key ? async (userId, input) => {
+      if ((await aiLeft(s, userId)) <= 0) throw new Error("the plan's AI budget for this month is used up");
+      let costUsd = 0;
+      const usage: PromiseLike<unknown>[] = [];
+      const out = await studyLessons({
+        client: new Anthropic({ apiKey: key }),
+        onUsage: (u) => {
+          costUsd += u.costUsd;
+          // model = the call name, as in makeBrain: study_spend_since() counts these rows
+          usage.push(s.from("ai_usage").insert({ user_id: userId, provider: "anthropic", model: u.call, tokens_in: u.inputTokens, tokens_out: u.outputTokens, cost_usd: u.costUsd }).then((r) => r.error && logger.warn("ai_usage insert failed", { error: r.error.message })));
+        },
+      }, input).finally(() => Promise.all(usage));
+      return { out, costUsd };
+    } : null,
   };
 }

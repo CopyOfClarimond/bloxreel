@@ -76,7 +76,10 @@ pub fn run() {
 
     tauri::Builder::default()
         // Must be first. With the "deep-link" feature a second launch's URL is forwarded to on_open_url.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            media::log("BloxReel was started a second time: showing the open window");
+            show_main(app)
+        }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
@@ -84,6 +87,11 @@ pub fn run() {
         .manage(PendingFilm::default())
         .setup(move |app| {
             let h = app.handle();
+            media::init_log(h);
+            media::log(&format!("BloxReel {} started", env!("CARGO_PKG_VERSION")));
+            let st = api::ApiState::new(base.clone(), api::install_id(h));
+            let test_mode = st.test_mode;
+            app.manage(st);
             let dl = h.clone();
             h.deep_link().on_open_url(move |e| {
                 if e.urls().iter().any(|u| is_film_week(u.as_str())) {
@@ -92,17 +100,19 @@ pub fn run() {
             });
             // shortcut: dev builds register the scheme at runtime; installers register it from tauri.conf.json.
             #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
-            let _ = h.deep_link().register_all();
-            app.manage(api::ApiState::new(base.clone(), api::install_id(h)));
+            if !test_mode {
+                let _ = h.deep_link().register_all();
+            }
             app.manage(mcp::load_templates(h));
 
             let show = MenuItem::with_id(app, "show", "Open BloxReel", true, None::<&str>)?;
             let film = MenuItem::with_id(app, "film", "Film next week", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = if test_mode { Menu::with_items(app, &[&show, &quit])? } else { Menu::with_items(app, &[&film, &show, &quit])? };
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().expect("window icon").clone())
                 .tooltip("BloxReel")
-                .menu(&Menu::with_items(app, &[&film, &show, &quit])?)
+                .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "show" => show_main(app),
@@ -129,10 +139,22 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             api::config, api::api_call, api::device_start, api::device_poll, api::sign_out,
-            mcp::studio_status, mcp::mcp_connect, mcp::mcp_call, mcp::director_run,
+            mcp::studio_status, mcp::mcp_connect, mcp::mcp_call, mcp::director_run, mcp::trigger_run, mcp::studio_press,
             media::work_dir, media::ffmpeg_run, media::ffmpeg_cancel, media::ffprobe,
+            media::import_clip, media::free_space_gb, media::remove_files, media::read_jpegs, media::log_error,
+            media::copy_problem_report, media::local_video,
             upload::upload_video, open_preview, take_film_week,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running BloxReel");
+        .build(tauri::generate_context!())
+        .expect("error while building BloxReel")
+        .run(|app, event| match event {
+            // The tray keeps the app alive: only an explicit app.exit(code) (tray Quit) may end it.
+            tauri::RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => show_main(app),
+            tauri::RunEvent::Exit => media::log("BloxReel closed"),
+            _ => {
+                let _ = app;
+            }
+        });
 }

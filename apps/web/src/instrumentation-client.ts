@@ -8,6 +8,7 @@ if (publicEnv.NEXT_PUBLIC_SENTRY_DSN) {
       dsn: publicEnv.NEXT_PUBLIC_SENTRY_DSN,
       tracesSampleRate: 0.1,
       beforeSend: (event) => scrubEvent(event),
+      beforeSendTransaction: (event) => scrubEvent(event), // traces carry URLs too
     }),
   );
 }

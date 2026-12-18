@@ -27,6 +27,8 @@ if ($Launch) {
     @{ Name = "PADDLE_PRICE_CHEAP_YEARLY";       Where = "Paddle > Catalog > Starter yearly price id"; Starts = "pri_" },
     @{ Name = "PADDLE_PRICE_PRO_MONTHLY";        Where = "Paddle > Catalog > Pro monthly price id"; Starts = "pri_" },
     @{ Name = "PADDLE_PRICE_PRO_YEARLY";         Where = "Paddle > Catalog > Pro yearly price id"; Starts = "pri_" },
+    @{ Name = "PADDLE_PRICE_STUDIO_MONTHLY";     Where = "Paddle > Catalog > Studio monthly price id"; Starts = "pri_" },
+    @{ Name = "PADDLE_PRICE_STUDIO_YEARLY";      Where = "Paddle > Catalog > Studio yearly price id"; Starts = "pri_" },
     @{ Name = "PADDLE_PRICE_PACK10";             Where = "Paddle > Catalog > 10-video pack price id"; Starts = "pri_" },
     @{ Name = "PADDLE_PRICE_PACK30";             Where = "Paddle > Catalog > 30-video pack price id"; Starts = "pri_" },
     @{ Name = "PADDLE_PRICE_PACK90";             Where = "Paddle > Catalog > 90-video pack price id"; Starts = "pri_" },

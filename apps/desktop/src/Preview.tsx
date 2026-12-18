@@ -4,7 +4,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 export function Preview({ path }: { path: string }) {
   return (
     <div className="preview" onContextMenu={(e) => e.preventDefault()}>
-      <video src={convertFileSrc(path)} controls autoPlay loop controlsList="nodownload noremoteplayback" disablePictureInPicture />
+      <video src={path.startsWith("https://") ? path : convertFileSrc(path)} controls autoPlay loop controlsList="nodownload noremoteplayback" disablePictureInPicture />
     </div>
   );
 }

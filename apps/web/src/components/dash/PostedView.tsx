@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useDashboard, useGameData } from "@/lib/data/store";
 import Odometer from "./Odometer";
+import PostProblems from "./PostProblems";
 import VideoThumb from "./VideoThumb";
 import { Empty, ErrorState, PlatformIcon, Skeleton } from "./ui";
 
@@ -65,6 +66,7 @@ export default function PostedView() {
                 </span>
               ))}
             </div>
+            <PostProblems posts={p.posts} />
             <div className="px-1 pb-1 pt-2"><Sparkline series={p.stats.series} /></div>
           </li>
         ))}

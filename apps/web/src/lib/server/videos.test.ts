@@ -1,11 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, expect, it } from "vitest";
-import { refundVideo, reserveVideo } from "./videos";
+import { inboxKey, plainVideoError, refundVideo, reserveVideo, watchKey } from "./videos";
 
 type Rec = { table: string; op: string; arg?: unknown; filters: Record<string, unknown> };
 // Tiny chainable fake: records writes, answers selects from `rows`.
-function fake(o: { game?: boolean; video?: { id: string; status: string } | null; rpc?: Record<string, { data?: unknown; error?: { message: string } | null }> }) {
+function fake(o: { game?: boolean; video?: { id: string; status: string } | null; rpc?: Record<string, { data?: unknown; error?: { message: string } | null }>; freeTries?: number }) {
   const log: Rec[] = [];
+  const rpcArgs: any[] = [];
   const db = {
     from(table: string) {
       const rec: Rec = { table, op: "select", filters: {} };
@@ -16,42 +17,58 @@ function fake(o: { game?: boolean; video?: { id: string; status: string } | null
         delete: () => { rec.op = "delete"; return b; },
         eq: (k: string, v: unknown) => { rec.filters[k] = v; return b; },
         maybeSingle: async () => ({ data: table === "games" ? (o.game === false ? null : { id: "g" }) : (o.video ?? null) }),
-        then: (res: (v: unknown) => unknown) => { log.push(rec); return Promise.resolve({ error: null }).then(res); },
+        then: (res: (v: unknown) => unknown) => { log.push(rec); return Promise.resolve({ error: null, count: table === "credit_ledger" ? o.freeTries ?? 0 : undefined }).then(res); },
       };
       return b;
     },
-    rpc: async (name: string) => o.rpc?.[name] ?? { data: null, error: null },
+    rpc: async (name: string, args: unknown) => { rpcArgs.push(args); return o.rpc?.[name] ?? { data: null, error: null }; },
   };
-  return { db: db as never, log };
+  return { db: db as never, log, rpcArgs };
 }
 
 describe("reserveVideo", () => {
   it("404 when the game is not the user's, nothing written", async () => {
     const { db, log } = fake({ game: false });
-    expect(await reserveVideo(db, "u", "g", "real")).toEqual({ ok: false, status: 404, reason: "no_game" });
+    expect(await reserveVideo(db, "u", "g")).toEqual({ ok: false, status: 404, reason: "no_game" });
     expect(log).toHaveLength(0);
   });
   it("402 and the unpaid row is deleted when no credits", async () => {
     const { db, log } = fake({ rpc: { reserve_video: { error: { message: "no_credits" } } } });
-    expect(await reserveVideo(db, "u", "g", "real")).toEqual({ ok: false, status: 402, reason: "no_videos_left" });
+    expect(await reserveVideo(db, "u", "g")).toEqual({ ok: false, status: 402, reason: "no_videos_left" });
     expect(log.some((r) => r.op === "delete" && r.table === "videos")).toBe(true);
   });
   it("403 when blocked", async () => {
     const { db } = fake({ rpc: { reserve_video: { error: { message: "blocked" } } } });
-    expect(await reserveVideo(db, "u", "g", "ai")).toMatchObject({ ok: false, status: 403 });
+    expect(await reserveVideo(db, "u", "g")).toMatchObject({ ok: false, status: 403 });
   });
   it("unknown rpc error throws (becomes a 500, not a silent success)", async () => {
     const { db } = fake({ rpc: { reserve_video: { error: { message: "boom" } } } });
-    await expect(reserveVideo(db, "u", "g", "real")).rejects.toThrow(/boom/);
+    await expect(reserveVideo(db, "u", "g")).rejects.toThrow(/boom/);
   });
-  it("trial bucket marks the video as trial; ai kind sets has_ai", async () => {
+  it("trial bucket marks the video as trial; only a joined AI intro may set has_ai", async () => {
     const { db, log } = fake({ rpc: { reserve_video: { data: "trial" } } });
-    const r = await reserveVideo(db, "u", "g", "real");
+    const r = await reserveVideo(db, "u", "g");
     expect(r).toMatchObject({ ok: true, isTrial: true });
     expect(log.find((x) => x.op === "update")?.arg).toEqual({ is_trial: true });
     const ai = fake({ rpc: { reserve_video: { data: "plan" } } });
-    await reserveVideo(ai.db, "u", "g", "ai");
-    expect(ai.log.find((x) => x.op === "insert")?.arg).toMatchObject({ has_ai: true, type: "ai_hook", status: "reserved" });
+    await reserveVideo(ai.db, "u", "g");
+    const row = ai.log.find((x) => x.op === "insert")?.arg;
+    expect(row).toMatchObject({ type: "gameplay_highlight", status: "reserved" });
+    expect(row).not.toHaveProperty("has_ai");
+  });
+});
+
+describe("free video farming", () => {
+  it("free videos that keep failing stop being free after 7 tries: all three plus four failures", async () => {
+    for (const [freeTries, allowed] of [[6, true], [7, false]] as const) {
+      const f = fake({ freeTries, rpc: { reserve_video: { data: "plan" } } });
+      await reserveVideo(f.db, "u", "g");
+      expect(f.rpcArgs[0]).toMatchObject({ p_allow_trial: allowed });
+    }
+  });
+  it("aliases of one inbox are one person", () => {
+    for (const e of ["jdoe@gmail.com", "J.Doe+2@Gmail.com ", "j.d.o.e@googlemail.com"]) expect(inboxKey(e)).toBe("jdoe@gmail.com");
+    expect(inboxKey("a.b+x@studio.com")).toBe("a.b@studio.com"); // dots matter elsewhere
   });
 });
 
@@ -59,14 +76,25 @@ describe("refundVideo", () => {
   it("not_found for someone else's video", async () => {
     expect(await refundVideo(fake({ video: null }).db, "u", "v")).toBe("not_found");
   });
-  it("only refunds unfinished states", async () => {
-    expect(await refundVideo(fake({ video: { id: "v", status: "posted" } }).db, "u", "v")).toBe("not_refundable");
-    expect(await refundVideo(fake({ video: { id: "v", status: "approved" } }).db, "u", "v")).toBe("not_refundable");
+  it("passes on what the database decided (states and cap are tested in packages/db)", async () => {
+    for (const [data, out] of [["ok", "refunded"], ["capped", "capped"], ["bad_status", "not_refundable"]] as const) {
+      expect(await refundVideo(fake({ video: { id: "v", status: "x" }, rpc: { close_video: { data } } }).db, "u", "v")).toBe(out);
+    }
+    await expect(refundVideo(fake({ video: { id: "v", status: "x" }, rpc: { close_video: { error: { message: "down" } } } }).db, "u", "v")).rejects.toThrow(/down/);
   });
-  it("refunds a failed video and marks it refunded", async () => {
-    const { db, log } = fake({ video: { id: "v", status: "failed" }, rpc: { refund_video: { data: true } } });
-    expect(await refundVideo(db, "u", "v")).toBe("refunded");
-    expect(log.find((x) => x.op === "update")?.arg).toMatchObject({ status: "refunded" });
+});
+
+describe("watchKey", () => {
+  const v = { status: "ready", is_trial: true, master_key: "M", preview_key: "P" };
+  it("a free video never gives its master, a paid one only after the checks", () => {
+    expect(watchKey(v)).toBe("P");
+    expect(watchKey({ ...v, preview_key: null })).toBeNull();
+    expect(watchKey({ ...v, is_trial: false })).toBe("M");
+    expect(watchKey({ ...v, is_trial: false, status: "validating" })).toBeNull();
+  });
+  it("errors are plain and only for failed videos", () => {
+    expect(plainVideoError({ status: "ready", error: "x" })).toBeNull();
+    expect(plainVideoError({ status: "failed", error: "Daily refund limit reached" })).not.toMatch(/credit is back/);
   });
 });
 

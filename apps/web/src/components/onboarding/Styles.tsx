@@ -24,8 +24,8 @@ export default function ObStyles() {
 
 export const card = "rounded-[20px] border border-line bg-surface shadow-card";
 export const btn =
-  "inline-flex items-center justify-center gap-2 rounded-[10px] border border-line bg-white/5 px-4 py-2.5 text-[14px] font-semibold text-text transition-[transform,background-color] duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [@media(hover:hover)]:hover:bg-white/10";
+  "inline-flex items-center justify-center gap-2 rounded-[10px] border border-line bg-white/5 px-4 py-2.5 text-[14px] font-semibold text-text transition-[transform,background-color] duration-150 active:scale-[0.97] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [@media(hover:hover)]:hover:bg-white/10";
 export const btnSolid =
-  "inline-flex items-center justify-center gap-2 rounded-[10px] bg-white px-4 py-2.5 text-[14px] font-bold text-black transition-[transform,background-color] duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [@media(hover:hover)]:hover:bg-white/85";
+  "inline-flex items-center justify-center gap-2 rounded-[10px] bg-white px-4 py-2.5 text-[14px] font-bold text-black transition-[transform,background-color] duration-150 active:scale-[0.97] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [@media(hover:hover)]:hover:bg-white/85";
 export const btnDanger =
-  "inline-flex items-center justify-center gap-2 rounded-[10px] border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-[14px] font-semibold text-red-300 transition-[transform,background-color] duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-300 [@media(hover:hover)]:hover:bg-red-500/20";
+  "inline-flex items-center justify-center gap-2 rounded-[10px] border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-[14px] font-semibold text-red-300 transition-[transform,background-color] duration-150 active:scale-[0.97] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-300 [@media(hover:hover)]:hover:bg-red-500/20";

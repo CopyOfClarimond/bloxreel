@@ -1,6 +1,6 @@
 //! Resumable multipart upload (docs/desktop-api.md: uploads/start, complete, abort).
 //! The signed URLs, upload id and finished ETags are kept on disk, so a killed app, a sleeping PC
-//! or dropped Wi-Fi re-sends only the missing parts. URLs last 1 h; after that the upload is aborted and restarted.
+//! or dropped Wi-Fi re-sends only the missing parts. URLs last 15 minutes; after that the upload is aborted and restarted.
 use crate::api::{self, ApiState};
 use crate::media::work_dir_path;
 use serde::{Deserialize, Serialize};
@@ -29,7 +29,12 @@ pub struct ClipMeta {
     start_s: f64,
     #[serde(rename = "endS")]
     end_s: f64,
-    last: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    signals: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    score: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
 }
 
 fn e2s<E: std::fmt::Display>(e: E) -> String {
@@ -52,17 +57,51 @@ fn is_uuid(s: &str) -> bool {
 }
 
 /// kind "final": the edited video. kind "clip": a raw recording; `clip` is then required (its id is the
-/// moment id the recipe uses as clipId; last=true on a trial's final clip makes the server render).
+/// moment id the recipe uses as clipId).
+/// "network: ..." and "http 5xx" errors keep the saved state: calling again sends only what is missing.
 #[tauri::command]
 pub async fn upload_video(app: AppHandle, st: State<'_, ApiState>, video_id: String, kind: String, path: String, clip: Option<ClipMeta>) -> Result<(), String> {
-    if !is_uuid(&video_id) || !["clip", "final"].contains(&kind.as_str()) || (kind == "clip") != clip.is_some() {
+    match upload_once(&app, &st, &video_id, &kind, &path, &clip).await {
+        Err(e) if e == EXPIRED => upload_once(&app, &st, &video_id, &kind, &path, &clip).await,
+        r => r,
+    }
+}
+
+/// The saved upload is dead and was dropped; the next try starts a new one.
+const EXPIRED: &str = "upload expired";
+
+enum PartError {
+    Dead,
+    Network,
+}
+
+/// Sends one part, with a few quick tries. Returns its ETag.
+async fn put_part(client: &reqwest::Client, url: &str, buf: &[u8]) -> Result<String, PartError> {
+    for attempt in 0..4u64 {
+        // Plain client call: signed R2 URLs never get our bearer token.
+        if let Ok(r) = client.put(url).header("Content-Type", "video/mp4").timeout(std::time::Duration::from_secs(600)).body(buf.to_vec()).send().await {
+            let s = r.status();
+            if s.is_success() {
+                return r.headers().get("etag").and_then(|v| v.to_str().ok()).map(str::to_string).ok_or(PartError::Dead);
+            }
+            if s.is_client_error() && ![408, 429].contains(&s.as_u16()) {
+                return Err(PartError::Dead);
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1 << attempt)).await;
+    }
+    Err(PartError::Network)
+}
+
+async fn upload_once(app: &AppHandle, st: &ApiState, video_id: &str, kind: &str, path: &str, clip: &Option<ClipMeta>) -> Result<(), String> {
+    if !is_uuid(video_id) || !["clip", "final"].contains(&kind) || (kind == "clip") != clip.is_some() {
         return Err("bad upload arguments".into());
     }
     if clip.as_ref().is_some_and(|c| !is_uuid(&c.id)) {
         return Err("bad clip id".into());
     }
-    let work = work_dir_path(&app)?;
-    let file = std::fs::canonicalize(&path).map_err(e2s)?;
+    let work = work_dir_path(app)?;
+    let file = std::fs::canonicalize(path).map_err(e2s)?;
     if !file.starts_with(std::fs::canonicalize(&work).map_err(e2s)?) {
         return Err("file must be inside the work folder".into());
     }
@@ -78,7 +117,7 @@ pub async fn upload_video(app: AppHandle, st: State<'_, ApiState>, video_id: Str
     let resumed = !saved.upload_id.is_empty();
 
     if !resumed {
-        let r = api::request(&st, "/api/uploads/start", Some(json!({ "videoId": video_id, "kind": kind, "bytes": bytes })), true).await?;
+        let r = api::request(st, "/api/uploads/start", Some(json!({ "videoId": video_id, "kind": kind, "bytes": bytes })), true).await?;
         saved = Saved {
             sha256, bytes,
             key: r["key"].as_str().ok_or("start: no key")?.to_string(),
@@ -100,22 +139,13 @@ pub async fn upload_video(app: AppHandle, st: State<'_, ApiState>, video_id: Str
         let mut buf = vec![0u8; saved.part_size.min(bytes - off) as usize];
         f.seek(std::io::SeekFrom::Start(off)).await.map_err(e2s)?;
         f.read_exact(&mut buf).await.map_err(e2s)?;
-        let mut etag = None;
-        for attempt in 0..4u64 {
-            // Plain client call: signed R2 URLs never get our bearer token.
-            if let Ok(r) = st.client.put(&url).header("Content-Type", "video/mp4").body(buf.clone()).send().await {
-                if r.status().is_success() {
-                    etag = r.headers().get("etag").and_then(|v| v.to_str().ok()).map(str::to_string);
-                    break;
-                }
+        let etag = match put_part(&st.client, &url, &buf).await {
+            Ok(t) => t,
+            Err(PartError::Network) => return Err("network: part upload failed".into()),
+            Err(PartError::Dead) => {
+                drop_upload(st, &saved, &state_path).await;
+                return Err(EXPIRED.into());
             }
-            tokio::time::sleep(std::time::Duration::from_secs(1 << attempt)).await;
-        }
-        let Some(etag) = etag else {
-            // Dead URLs (expired) or a dead network: drop this upload so the next try starts clean.
-            let _ = api::request(&st, "/api/uploads/abort", Some(json!({ "key": saved.key, "uploadId": saved.upload_id })), true).await;
-            let _ = std::fs::remove_file(&state_path);
-            return Err(if resumed { "upload expired, retry to restart it".into() } else { "part upload failed after retries".into() });
         };
         saved.done.insert(n, etag);
         save(&saved)?;
@@ -124,11 +154,50 @@ pub async fn upload_video(app: AppHandle, st: State<'_, ApiState>, video_id: Str
 
     let parts: Vec<Value> = saved.done.iter().map(|(n, e)| json!({ "partNumber": n, "etag": e })).collect();
     let mut body = json!({ "key": saved.key, "uploadId": saved.upload_id, "parts": parts });
-    if let Some(c) = &clip {
+    if let Some(c) = clip {
         body["bytes"] = json!(bytes);
         body["clip"] = serde_json::to_value(c).map_err(e2s)?;
     }
-    api::request(&st, "/api/uploads/complete", Some(body), true).await?;
+    if let Err(e) = api::request(st, "/api/uploads/complete", Some(body), true).await {
+        // A 500 on a resumed upload: storage may have closed it already and only the answer got lost.
+        let stale = resumed && e.starts_with("http 500");
+        if stale || e.starts_with("http 4") {
+            drop_upload(st, &saved, &state_path).await;
+        }
+        return Err(if stale { EXPIRED.into() } else { e });
+    }
     let _ = std::fs::remove_file(&state_path);
     Ok(())
+}
+
+async fn drop_upload(st: &ApiState, s: &Saved, state_path: &std::path::Path) {
+    let _ = api::request(st, "/api/uploads/abort", Some(json!({ "key": s.key, "uploadId": s.upload_id })), true).await;
+    let _ = std::fs::remove_file(state_path);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncWriteExt;
+
+    /// Answers each connection with the next status line, then closes the port (= no internet).
+    async fn server(answers: &'static [&'static str]) -> String {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/part", l.local_addr().unwrap());
+        tokio::spawn(async move {
+            for a in answers {
+                let (mut s, _) = l.accept().await.unwrap();
+                let _ = s.read(&mut [0u8; 4096]).await;
+                let _ = s.write_all(format!("HTTP/1.1 {a}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await;
+            }
+        });
+        url
+    }
+    #[tokio::test]
+    async fn only_a_refusal_kills_the_upload() {
+        let c = reqwest::Client::builder().no_proxy().build().unwrap();
+        assert!(matches!(put_part(&c, &server(&["503 Busy", "200 OK\r\nETag: \"a\""]).await, b"x").await, Ok(t) if t == "\"a\""));
+        assert!(matches!(put_part(&c, &server(&["403 Forbidden"]).await, b"x").await, Err(PartError::Dead)));
+        assert!(matches!(put_part(&c, &server(&[]).await, b"x").await, Err(PartError::Network)));
+    }
 }

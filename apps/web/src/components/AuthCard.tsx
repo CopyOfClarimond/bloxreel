@@ -2,19 +2,29 @@
 
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Gift, Info } from "lucide-react";
 import Turnstile from "@/components/Turnstile";
 import { EVENTS, track } from "@/lib/analytics";
+import { clearDashCache } from "@/lib/data/cache";
 import { DELETED_MSG } from "@/lib/deletedMsg";
 import { isDemo, publicEnv } from "@/lib/env";
-import { safeNext } from "@/lib/safeNext";
+import { NEXT_COOKIE, safeNext } from "@/lib/safeNext";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const PLANS: Record<string, string> = { starter: "Starter", pro: "Pro" };
+const PLANS: Record<string, string> = { starter: "Starter", pro: "Pro", studio: "Studio" };
 const MSG_LIMIT = "Too many tries. Wait a minute and try again.";
+const MSG_OFFLINE = "Couldn't reach the server. Check your connection and try again.";
 const MSG_GENERIC = "Something went wrong. Try again.";
+const URL_ERRORS: Record<string, string> = {
+  deleted: DELETED_MSG,
+  callback: "That sign-in link didn't work or has expired. Enter your email to get a new one.",
+};
+// Phones reload the tab while the user is in their mail app, so the code step survives a refresh.
+const PENDING = "bx-auth-pending";
+const PENDING_MS = 10 * 60_000;
+const RESEND_S = 30;
 const CARD = "w-full max-w-[420px] rounded-[20px] border border-line bg-surface p-8";
 
 export function AuthSkeleton() {
@@ -36,15 +46,16 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
   const signup = mode === "signup";
   const params = useSearchParams();
   const plan = PLANS[params.get("plan") ?? ""];
-  const next = safeNext(params.get("next"));
-  const router = useRouter();
+  // A plan picked on the pricing page goes on to the upgrade page, with its billing period.
+  const picked = new URLSearchParams([...params].filter(([k]) => k === "plan" || k === "billing")).toString();
+  const next = safeNext(params.get("next"), params.has("plan") ? `/app/upgrade?${picked}` : "/app");
   const supabase = useMemo(() => createBrowserSupabase(), []);
   const captcha = useRef("");
   const [captchaKey, setCaptchaKey] = useState(0);
   const [sendErr, setSendErr] = useState<{ text: string; retry?: () => void } | null>(
-    params.get("error") === "deleted" ? { text: DELETED_MSG } : null,
+    Object.hasOwn(URL_ERRORS, params.get("error") ?? "") ? { text: URL_ERRORS[params.get("error")!] } : null,
   );
-  const [codeErr, setCodeErr] = useState(false);
+  const [codeErr, setCodeErr] = useState("");
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
   const [shake, setShake] = useState(false);
@@ -55,10 +66,32 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
   const [digits, setDigits] = useState<string[]>(Array(6).fill(""));
   const [checking, setChecking] = useState(false);
   const [codeShake, setCodeShake] = useState(false);
-  const [seconds, setSeconds] = useState(30);
+  const [seconds, setSeconds] = useState(RESEND_S);
   const boxes = useRef<(HTMLInputElement | null)[]>([]);
   // live copy: fast typing fires several events before React re-renders
   const live = useRef<string[]>(digits);
+
+  // Links between sign-up and log-in keep where the user was going (for example approving a PC) and the plan they picked.
+  const query = new URLSearchParams([...params].filter(([k]) => ["next", "plan", "billing"].includes(k))).toString();
+  const other = (path: string) => (query ? `${path}?${query}` : path);
+
+  useEffect(() => {
+    try {
+      const p = JSON.parse(sessionStorage.getItem(PENDING) ?? "null") as { email: string; at: number } | null;
+      if (!p || Date.now() - p.at > PENDING_MS) return;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage only exists after hydration
+      setEmail(p.email);
+      setSeconds(Math.max(0, RESEND_S - Math.floor((Date.now() - p.at) / 1000)));
+      setStep("code");
+    } catch {
+      // storage blocked or broken: start at the email step
+    }
+  }, []);
+
+  // Already signed in: go straight on instead of asking for a code again.
+  useEffect(() => {
+    void supabase?.auth.getUser().then(({ data }) => data.user && location.replace(next));
+  }, [supabase, next]);
 
   // focus the first empty box on entering the code step and after a check (boxes are disabled while checking)
   useEffect(() => {
@@ -75,7 +108,7 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
 
   const wrongCode = () => {
     setChecking(false);
-    setCodeErr(true);
+    setCodeErr("That code is wrong or has expired. Check it or send a new one.");
     setCodeShake(true);
     live.current = Array(6).fill("");
     setDigits(live.current);
@@ -84,7 +117,7 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
   const verify = async (code: string) => {
     setChecking(true);
     setNotice(false);
-    setCodeErr(false);
+    setCodeErr("");
     if (!supabase) {
       await new Promise((r) => setTimeout(r, 600));
       if (code === "000000") return wrongCode();
@@ -92,9 +125,19 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
       return setNotice(true);
     }
     const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code, type: "email" });
-    if (error) return wrongCode();
+    if (error) {
+      const limited = error.status === 429;
+      if (!limited && error.status && error.status < 500) return wrongCode();
+      // not the code's fault: keep the digits so one tap retries
+      setChecking(false);
+      setCodeErr(limited ? MSG_LIMIT : MSG_OFFLINE);
+      return;
+    }
+    sessionStorage.removeItem(PENDING);
+    clearDashCache(); // never show the previous account's cached dashboard
     if (signup) track(EVENTS.signup_completed, { method: "otp" });
-    router.replace(next); // stays "checking" so the boxes remain locked during the redirect
+    // Full load: fresh cookies, and a bounce back to /login (deleted account) starts this card clean. Boxes stay locked meanwhile.
+    location.replace(next);
   };
 
   const update = (next: string[]) => {
@@ -139,8 +182,9 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
     setDigits(live.current);
     setChecking(false);
     setNotice(false);
-    setCodeErr(false);
+    setCodeErr("");
     setSendErr(null);
+    sessionStorage.removeItem(PENDING);
   };
 
   const validate = () => {
@@ -149,12 +193,18 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
     return !msg;
   };
 
+  const rememberNext = () => {
+    document.cookie = `${NEXT_COOKIE}=${encodeURIComponent(next)}; path=/auth; max-age=3600; samesite=lax`;
+  };
+
   // Same outcome for known and unknown emails on login (no account enumeration).
-  const sendCode = async (): Promise<"ok" | "limited" | "error"> => {
+  const sendCode = async (): Promise<"ok" | "limited" | "offline" | "captcha" | "error" | number> => {
     if (!supabase) {
       await new Promise((r) => setTimeout(r, 600));
       return "ok";
     }
+    if (publicEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !captcha.current) return "captcha";
+    rememberNext();
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim(),
       options: {
@@ -164,6 +214,10 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
       },
     });
     if (!error) return "ok";
+    if (!error.status || error.status >= 500) return "offline";
+    // Supabase's own wait between two emails ("...after 41 seconds"): show it as the resend countdown
+    const wait = Number(/after (\d+) seconds?/i.exec(error.message)?.[1]);
+    if (wait) return wait;
     if (error.status === 429 || error.code?.startsWith("over_")) return "limited";
     if (!signup && (error.code === "otp_disabled" || /signups not allowed/i.test(error.message))) return "ok";
     return "error";
@@ -173,13 +227,19 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
     setBusy(true);
     setNotice(false);
     setSendErr(null);
+    setCodeErr("");
     const r = await sendCode();
     captcha.current = ""; // tokens are single-use
     setCaptchaKey((k) => k + 1);
     setBusy(false);
     if (r === "limited") return setSendErr({ text: MSG_LIMIT });
+    if (r === "captcha") return setSendErr({ text: "Still checking that you're human. Try again in a few seconds.", retry: send });
+    if (r === "offline") return setSendErr({ text: MSG_OFFLINE, retry: send });
     if (r === "error") return setSendErr({ text: MSG_GENERIC, retry: send });
-    setSeconds(30);
+    const wait = typeof r === "number" ? r : RESEND_S;
+    setSeconds(wait);
+    if (typeof r !== "number") sessionStorage.setItem(PENDING, JSON.stringify({ email: email.trim(), at: Date.now() }));
+    else setSendErr({ text: "We just sent you an email. Use that one, or wait to get another." });
     if (step === "code") return;
     setLeaving(true);
     setTimeout(() => {
@@ -197,7 +257,8 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
   const google = async () => {
     if (!supabase) return setNotice(true);
     // Google's client isn't set up in Supabase yet; the button stays but says so. Set NEXT_PUBLIC_GOOGLE_CLIENT_ID to turn it on.
-    if (!process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID) return setSendErr({ text: "Google sign-in is coming soon. Use your email for now." });
+    if (!process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID) return setSendErr({ text: "Google sign-in isn't switched on yet. Use your email instead." });
+    rememberNext();
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: { redirectTo: `${publicEnv.NEXT_PUBLIC_SITE_URL}/auth/callback` },
@@ -223,7 +284,7 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
       {signup && plan && (
         <p className="mt-4 inline-flex items-center gap-2 rounded-full border border-line px-3 py-1.5 text-[13px] text-white">
           <Gift size={14} aria-hidden />
-          You picked {plan}. Your first video is still free.
+          You picked {plan}. Your first 3 videos are still free.
         </p>
       )}
 
@@ -253,11 +314,13 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
           placeholder="you@studio.com"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          onBlur={validate}
+          onBlur={() => email.trim() && validate()}
+          inputMode="email"
+          required
           aria-invalid={!!error}
           aria-describedby={`${mode}-email-err`}
           onAnimationEnd={() => setShake(false)}
-          className={`mt-2 h-12 w-full rounded-xl border border-line bg-black/40 px-4 text-[15px] text-white outline-none placeholder:text-[#8A8A93] focus:ring-2 focus:ring-white/40 ${shake ? "auth-shake" : ""}`}
+          className={`mt-2 h-12 w-full rounded-xl border border-white/35 bg-black/40 px-4 text-[15px] text-white outline-none placeholder:text-[#8A8A93] focus:ring-2 focus:ring-white ${shake ? "auth-shake" : ""}`}
         />
         <p id={`${mode}-email-err`} aria-live="polite" className="mt-1.5 min-h-[20px] text-[13px] text-[#FCA5A5]">
           {error}
@@ -277,7 +340,7 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
           <p className="mt-2 text-[15px] text-muted">
             We sent an email to <span className="break-all font-semibold text-white">{email.trim()}</span>. Click the link in it, or type the code if it has one.
           </p>
-          <div className={`mt-6 flex gap-2 ${codeShake ? "auth-shake" : ""}`} onPaste={onPaste} onAnimationEnd={() => setCodeShake(false)}>
+          <div role="group" aria-label="6-digit code" className={`mt-6 flex gap-2 ${codeShake ? "auth-shake" : ""}`} onPaste={onPaste} onAnimationEnd={() => setCodeShake(false)}>
             {digits.map((d, i) => (
               <input
                 key={i}
@@ -288,24 +351,31 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
                 pattern="[0-9]*"
                 maxLength={6}
                 autoComplete={i === 0 ? "one-time-code" : "off"}
-                aria-label={`Digit ${i + 1}`}
+                aria-label={`Digit ${i + 1} of 6`}
+                aria-describedby="code-msg"
                 onChange={(e) => onDigit(i, e.target.value)}
                 onKeyDown={(e) => onKey(i, e)}
-                className="h-14 w-12 rounded-xl border border-line bg-black/40 text-center font-display text-[24px] font-black text-white tabular-nums outline-none focus:ring-2 focus:ring-white/40"
+                aria-invalid={!!codeErr}
+                className="h-14 w-12 min-w-0 rounded-xl border border-white/35 bg-black/40 text-center font-display text-[24px] font-black text-white tabular-nums outline-none focus:ring-2 focus:ring-white"
               />
             ))}
           </div>
-          <p aria-live="polite" className="mt-3 min-h-[20px] text-[13px] text-muted">
-            {checking ? "Checking..." : codeErr ? "That code didn't work. Check it or resend." : ""}
+          <p id="code-msg" aria-live="polite" className={`mt-3 min-h-[20px] text-[13px] ${codeErr ? "text-[#FCA5A5]" : "text-muted"}`}>
+            {checking ? "Checking..." : codeErr}
+            {!checking && digits.every(Boolean) && codeErr && (
+              <button type="button" onClick={() => void verify(digits.join(""))} className="ml-2 font-semibold text-white underline">
+                Try again
+              </button>
+            )}
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px]">
             <button
               type="button"
-              disabled={seconds > 0}
+              disabled={seconds > 0 || busy}
               onClick={() => void send()}
               className="font-semibold tabular-nums text-white disabled:text-muted"
             >
-              {seconds > 0 ? `Resend in ${seconds}s` : "Resend code"}
+              {busy ? "Sending..." : seconds > 0 ? `Resend in ${seconds}s` : "Resend code"}
             </button>
             <button type="button" onClick={backToEmail} className="text-muted underline">
               Use a different email
@@ -315,7 +385,7 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
       )}
 
       {notice && (
-        <p className="mt-4 flex items-start gap-2.5 rounded-xl border border-line p-3 text-[14px] text-white">
+        <p role="status" className="mt-4 flex items-start gap-2.5 rounded-xl border border-line p-3 text-[14px] text-white">
           <Info size={16} aria-hidden className="mt-0.5 shrink-0" />
           <span>
             Sign-in isn&apos;t connected yet. It goes live with the app.{" "}
@@ -346,14 +416,14 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
         {signup ? (
           <>
             Already have an account?{" "}
-            <Link href="/login" className="text-white underline">
+            <Link href={other("/login")} className="text-white underline">
               Log in
             </Link>
           </>
         ) : (
           <>
             New here?{" "}
-            <Link href="/signup" className="text-white underline">
+            <Link href={other("/signup")} className="text-white underline">
               Get your free video
             </Link>
           </>
@@ -361,7 +431,7 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
       </p>
       {signup && (
         <p className="mt-2 text-[12px] text-muted">
-          By continuing you agree to our{" "}
+          You must be 13 or older. By continuing you agree to our{" "}
           <Link href="/terms" className="underline">
             Terms
           </Link>{" "}

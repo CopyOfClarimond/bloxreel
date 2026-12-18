@@ -2,23 +2,32 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { call, errText, isSignedOut } from "./api";
-import { runBatch, type VideoState } from "./pipeline";
+import { runBatch } from "./pipeline";
+import { track, type Tracked } from "./progress";
+import { CopyReport, Progress, TestMode, type StudioStatus as Studio, ScanSwitch } from "./TestMode";
+import { WrongPlaceError } from "./studio";
 
-type Session = "loading" | "out" | "in";
-type Studio = { running: boolean; connected: boolean; mcpFound: boolean; directorOk: boolean };
-type Game = { id: string; name: string; perDay: number; times: string[] };
-type Me = { email: string; plan: "cheap" | "pro" | null; credits: number; games: Game[] };
+// Anything the page did not catch goes to the terminal and work/bloxreel.log too.
+const report = (kind: string, e: unknown) => void invoke("log_error", { msg: `${kind}: ${e instanceof Error ? e.stack ?? e.message : String(e)}` }).catch(() => {});
+window.addEventListener("error", (e) => report("page error", e.error ?? e.message));
+window.addEventListener("unhandledrejection", (e) => report("page promise", e.reason));
+
+type Session = "loading" | "out" | "in" | "test";
+type Game = { id: string; name: string; placeId: number | null; universeId: number; perDay: number; times: string[] };
+type Me = { email: string; plan: "cheap" | "pro" | "studio" | null; credits: number; /** of the credits: free ones */ freeVideos?: number; games: Game[] };
 
 export function App() {
   const [session, setSession] = useState<Session>("loading");
   useEffect(() => {
     // Optimistic: show the signed-in screen at once if a token exists, verify in the background.
-    invoke<{ hasToken: boolean }>("config").then(async (c) => {
+    invoke<{ hasToken: boolean; testMode: boolean }>("config").then(async (c) => {
+      if (c.testMode) return setSession("test");
       setSession(c.hasToken ? "in" : "out");
       if (c.hasToken) await call("/api/me").catch((e) => isSignedOut(e) && setSession("out"));
     });
   }, []);
   if (session === "loading") return null;
+  if (session === "test") return <TestMode />;
   return session === "out" ? <SignIn onDone={() => setSession("in")} /> : <Home onSignedOut={() => setSession("out")} />;
 }
 
@@ -61,22 +70,24 @@ function SignIn({ onDone }: { onDone: () => void }) {
   );
 }
 
-const LABEL: Record<VideoState["stage"], string> = { waiting: "Waiting", recording: "Recording", editing: "Editing", uploading: "Uploading", done: "Ready", failed: "Failed" };
-
 function Home({ onSignedOut }: { onSignedOut: () => void }) {
   const [studio, setStudio] = useState<Studio>();
   const [games, setGames] = useState<Game[]>(() => JSON.parse(localStorage.getItem("games") ?? "[]"));
   const [gameId, setGameId] = useState("");
   const [count, setCount] = useState(7);
   const [me, setMe] = useState<Me>();
-  const [videos, setVideos] = useState<Record<string, VideoState>>({});
+  const [videos, setVideos] = useState<Record<string, Tracked>>({});
   const [running, setRunning] = useState(false);
+  const [notice, setNotice] = useState<string>();
   const [err, setErr] = useState<string>();
   const abort = useRef<AbortController | undefined>(undefined);
   const stopRef = useRef(false);
   const [week, setWeek] = useState(0);
   const [weekDone, setWeekDone] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [wrong, setWrong] = useState<{ msg: string; canForce: boolean }>();
+  const last = useRef<{ n: number; soft?: () => boolean }>({ n: 0 });
+  const [hideNote] = useState(() => !localStorage.getItem("hideNote"));
 
   const guard = useCallback((e: unknown) => (isSignedOut(e) ? onSignedOut() : setErr(errText(e))), [onSignedOut]);
 
@@ -95,20 +106,24 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
   useEffect(loadGames, [loadGames]);
   useEffect(() => { if (!gameId && games[0]) setGameId(games[0].id); }, [games, gameId]);
 
-  const run = async (n: number, soft?: () => boolean) => {
-    setErr(undefined); setRunning(true); setVideos({}); setWeekDone(false);
+  const run = async (n: number, soft?: () => boolean, force = false) => {
+    const g = games.find((x) => x.id === gameId);
+    if (!g) return;
+    last.current = { n, soft };
+    setErr(undefined); setNotice(undefined); setWrong(undefined); setRunning(true); setVideos({}); setWeekDone(false);
+    localStorage.setItem("hideNote", "1");
     abort.current = new AbortController();
     try {
-      await runBatch(gameId, n, abort.current.signal, (v) => setVideos((m) => ({ ...m, [v.id]: v })), soft);
+      setNotice(await runBatch(g, n, abort.current.signal, (v) => setVideos((m) => ({ ...m, [v.id]: track(m[v.id], v, Date.now()) })), soft, force));
     } catch (e) {
-      guard(e);
+      if (e instanceof WrongPlaceError) setWrong({ msg: e.message, canForce: e.canForce }); else guard(e);
     } finally {
       setRunning(false);
     }
   };
   const make = () => { setWeek(0); return run(count); };
 
-  const trial = me?.plan === null && me.credits === 0; // display only; the real flag is isTrial from reserve
+  const left = me && (me.freeVideos && me.freeVideos === me.credits ? `${me.credits} free ${me.credits === 1 ? "video" : "videos"} left` : `${me.credits} left`); // display only; the real flag is isTrial from reserve
   const ready = !!me && !!studio?.running && studio.mcpFound && studio.directorOk && !!gameId;
   const game = games.find((g) => g.id === gameId);
   const weekTotal = me && game ? Math.min((game.perDay ?? 0) * 7, me.credits) : 0;
@@ -170,7 +185,7 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
         {studio && !studio.directorOk && <span className="err">Director files failed their hash check. Reinstall the app.</span>}
       </section>
       <section className="card">
-        <div className="row"><h2>Make videos</h2>{me && <span className="muted num">{trial ? "Free video" : `${me.credits} left`}</span>}</div>
+        <div className="row"><h2>Make videos</h2>{me && <span className="muted num">{left}</span>}</div>
         <label className="muted">Game
           <select className="field" value={gameId} onChange={(e) => setGameId(e.target.value)} disabled={running}>
             {games.length === 0 && <option value="">No games yet</option>}
@@ -181,7 +196,14 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
           <input className="field num" type="number" min={1} max={14} value={count} disabled={running}
             onChange={(e) => setCount(Math.min(14, Math.max(1, Number(e.target.value) || 1)))} />
         </label>
+        <ScanSwitch disabled={running} />
+        {notice && <p className="muted" role="status">{notice}</p>}
         {err && <p className="err" role="alert">{err} <button className="btn" onClick={loadGames}>Retry</button></p>}
+        {wrong && <p className="err" role="alert">{wrong.msg} {wrong.canForce && !running && (
+          <button className="btn" onClick={() => void run(last.current.n, last.current.soft, true)}>Film it anyway</button>)}</p>}
+        {Object.values(videos).some((v) => v.stage === "scanning") && <p className="muted">Claude is reading your game to find its craziest moments. This happens once per game and changes nothing in it.</p>}
+        {Object.values(videos).some((v) => v.stage === "recording") && <p className="muted">Studio is playing by itself. Your mouse is free, just keep Studio open.</p>}
+        {running && hideNote && <p className="muted">Closing this window only hides it. BloxReel keeps working from the tray.</p>}
         {running
           ? <button className="btn" onClick={() => abort.current?.abort()}>Cancel batch</button>
           : <button className="btn" disabled={!ready} onClick={make}>Make videos</button>}
@@ -192,14 +214,17 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
           {list.map((v, i) => (
             <div key={v.id} style={{ display: "grid", gap: 6 }}>
               <div className="row"><span>Video {i + 1}</span>
-                <span className={`num ${v.stage === "failed" ? "err" : v.stage === "done" ? "ok" : "muted"}`}>{LABEL[v.stage]}</span></div>
-              <div className="bar"><i style={{ transform: `scaleX(${v.stage === "done" ? 1 : v.p})` }} /></div>
+                {v.stage === "failed" ? <span className="err">Failed</span> : v.stage === "done" && <span className="ok">Ready</span>}</div>
+              {v.stage !== "failed" && v.stage !== "done" && <Progress v={v} />}
               {v.error && <span className="err">{v.error}</span>}
+              {v.note && <span className="muted">{v.note}</span>}
+              {v.previewUrl && <button className="btn" onClick={() => void invoke("open_preview", { query: encodeURIComponent(v.previewUrl!).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase()) })}>Watch your video</button>}
             </div>
           ))}
         </section>
       )}
       <button className="btn" onClick={() => invoke("sign_out").then(onSignedOut)}>Sign out</button>
+      <footer><CopyReport /></footer>
     </main>
   );
 }

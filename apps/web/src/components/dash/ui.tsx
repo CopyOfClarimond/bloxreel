@@ -7,9 +7,11 @@ import type { Platform } from "@bloxreel/shared";
 
 const ICONS = { youtube: siYoutube, tiktok: siTiktok, instagram: siInstagram };
 
+const siName = (p: Platform) => ICONS[p].title;
+
 export function PlatformIcon({ platform, size = 14, className = "" }: { platform: Platform; size?: number; className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" role="img" aria-label={platform} className={className}>
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" role="img" aria-label={siName(platform)} className={className}>
       <path d={ICONS[platform].path} />
     </svg>
   );
@@ -24,7 +26,7 @@ export function ErrorState({ onRetry, what = "this page" }: { onRetry: () => voi
     <div role="alert" className="flex flex-col items-center gap-3 rounded-[20px] border border-line bg-surface p-10 text-center shadow-card">
       <p className="font-display text-lg font-extrabold">Couldn&apos;t load {what}</p>
       <p className="text-sm text-muted">Check your connection and try again.</p>
-      <button type="button" onClick={onRetry} className="btn btn-quiet">
+      <button type="button" onClick={() => onRetry()} className="btn btn-quiet">
         <RotateCw size={16} aria-hidden /> Retry
       </button>
     </div>
@@ -56,7 +58,7 @@ export function Toggle({ checked, onChange, label, disabled, describedBy }: { ch
       <button
         type="button" role="switch" aria-checked={checked} aria-label={label} aria-describedby={describedBy} disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative h-6 w-10 shrink-0 rounded-full border border-white/15 transition-colors duration-150 disabled:opacity-40 ${checked ? "bg-white/40" : "bg-white/10"}`}
+        className={`relative h-6 w-10 shrink-0 rounded-full border border-white/40 transition-colors duration-150 disabled:opacity-40 ${checked ? "bg-white/40" : "bg-white/10"}`}
       >
         <span className={`absolute left-0.5 top-0.5 size-[18px] rounded-full bg-white transition-transform duration-150 ease-out ${checked ? "translate-x-4" : ""}`} />
       </button>

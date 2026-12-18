@@ -1,28 +1,35 @@
 "use client";
 
 import { Check, TriangleAlert, X } from "lucide-react";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import ObStyles, { btn, card } from "@/components/onboarding/Styles";
 import { decideDevice } from "./actions";
 
 type View = "ask" | "approved" | "denied" | "bad";
-const MSG = { invalid: "invalid", limit: "Too many tries. Wait a minute and retry.", auth: "Sign in first.", unavailable: "Linking is not switched on yet." };
+const MSG = { limit: "Too many tries. Wait a minute and retry.", unavailable: "Linking is not switched on yet." };
 
 export default function LinkClient({ code, deviceName }: { code: string | null; deviceName: string }) {
   const [view, setView] = useState<View>(code ? "ask" : "bad");
   const [err, setErr] = useState("");
+  const [choice, setChoice] = useState<boolean | null>(null);
   const [pending, start] = useTransition();
 
-  const decide = (approve: boolean) =>
+  const decide = (approve: boolean) => {
+    setChoice(approve);
+    setErr("");
     start(async () => {
-      const r = await decideDevice(code!, approve);
+      const r = await decideDevice(code!, approve).catch(() => null);
+      if (!r) return setErr("Couldn't reach the server. Check your connection and try again.");
       if (r.ok) return setView(approve ? "approved" : "denied");
       if (r.error === "invalid") return setView("bad");
+      if (r.error === "auth") return location.assign(`/login?next=${encodeURIComponent(`/link?code=${code}`)}`);
       setErr(MSG[r.error]);
     });
+  };
 
   return (
-    <div className={`${card} w-full max-w-[440px] p-8 text-center`}>
+    <div aria-live="polite" className={`${card} w-full max-w-[440px] p-8 text-center`}>
       <ObStyles />
       {view === "ask" && (
         <>
@@ -30,6 +37,7 @@ export default function LinkClient({ code, deviceName }: { code: string | null; 
           <p className="mt-2 text-[15px] text-muted">{deviceName}</p>
           <p className="mt-6 text-[13px] text-muted">Check this code matches the app:</p>
           <p className="mt-2 font-mono text-[40px] font-bold tabular-nums tracking-[0.12em]">{code}</p>
+          <p className="mt-4 text-[13px] text-muted">Only approve if you just opened the BloxReel app on your own PC. Got this link from someone else? Press Not me.</p>
           {err && (
             <p role="alert" className="mt-4 text-[14px] text-red-300">
               {err}
@@ -37,10 +45,10 @@ export default function LinkClient({ code, deviceName }: { code: string | null; 
           )}
           <div className="mt-7 flex flex-col gap-3">
             <button type="button" className="ob-cta" disabled={pending} onClick={() => decide(true)}>
-              {pending ? "Linking…" : "Approve"}
+              {pending && choice ? "Linking…" : "Approve"}
             </button>
             <button type="button" className={btn} disabled={pending} onClick={() => decide(false)}>
-              Not me
+              {pending && choice === false ? "Blocking…" : "Not me"}
             </button>
           </div>
         </>
@@ -68,7 +76,10 @@ export default function LinkClient({ code, deviceName }: { code: string | null; 
             <TriangleAlert size={28} aria-hidden />
           </span>
           <h1 className="mt-5 font-display text-[24px] font-black">This code does not work</h1>
-          <p className="mt-2 text-[15px] text-muted">It is invalid or has expired. Open the app again to get a new code.</p>
+          <p className="mt-2 text-[15px] text-muted">It was already used, has expired or is mistyped. Open the app again to get a new code.</p>
+          <Link href="/app" className={`${btn} mt-6`}>
+            Go to the dashboard
+          </Link>
         </>
       )}
     </div>

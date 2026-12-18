@@ -1,13 +1,14 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useParams } from "next/navigation";
 import { ArrowDown, ArrowUp, Copy, FlaskConical, Minus } from "lucide-react";
 import { toast } from "sonner";
-import { FORMATS } from "@bloxreel/shared";
+import { FORMATS, PLATFORM_RULES } from "@bloxreel/shared";
 import { useDashboard, useGameData } from "@/lib/data/store";
 import Odometer from "./Odometer";
-import { Card, Chip, ErrorState, Skeleton } from "./ui";
+import RetentionChart from "./RetentionChart";
+import { Card, Chip, ErrorState, PlatformIcon, Skeleton } from "./ui";
 
 const WEEK = 7 * 86_400_000;
 const compact = (n: number) => new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
@@ -62,6 +63,40 @@ function Ring({ n }: { n: number }) {
   );
 }
 
+type Posted = ReturnType<typeof useGameData>["posted"];
+
+function WhereTheyLeave({ posted }: { posted: Posted }) {
+  const [n, setN] = useState(3);
+  if (!posted.length) return null;
+  return (
+    <section aria-labelledby="w-leave">
+      <h2 id="w-leave" className="mb-1 font-display text-lg font-extrabold">Where people leave</h2>
+      <p className="mb-3 text-sm text-muted">How many viewers are still watching at each second, newest videos first.</p>
+      <ul className="flex flex-col gap-4">
+        {posted.slice(0, n).map(({ video, posts, stats }) => (
+          <li key={video.id}>
+            <Card className="p-4">
+              <h3 className="break-words font-semibold leading-snug">{video.hookText || "Untitled video"}</h3>
+              <div className="mt-3 grid gap-x-8 gap-y-5 md:grid-cols-2">
+                {posts.filter((p) => p.status === "published").map((p) => {
+                  const name = PLATFORM_RULES[p.platform].label;
+                  return (
+                    <div key={p.id} className="min-w-0">
+                      <p className="mb-2 flex items-center gap-2 text-sm font-semibold"><span aria-hidden><PlatformIcon platform={p.platform} /></span> {name}</p>
+                      <RetentionChart stats={stats.perPlatform[p.platform]} label={`${video.hookText}, ${name}`} />
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          </li>
+        ))}
+      </ul>
+      {posted.length > n && <button type="button" onClick={() => setN(n + 5)} className="btn btn-quiet mt-4">Show more videos</button>}
+    </section>
+  );
+}
+
 export default function WorkingView() {
   const { gameId } = useParams<{ gameId: string }>();
   const d = useDashboard();
@@ -72,7 +107,7 @@ export default function WorkingView() {
     () => posted.map((p) => ({
       id: p.video.id, hook: p.video.hookText, format: p.video.format, views: p.views, postedAt: p.postedAt,
       shares: Object.values(p.stats.perPlatform).reduce((n, s) => n + (s?.shares ?? 0), 0),
-      durs: Object.values(p.stats.perPlatform).map((s) => s?.avgViewDurationS ?? 0),
+      durs: Object.values(p.stats.perPlatform).map((s) => s?.avgViewDurationS ?? 0).filter((s) => s > 0), // 0 = the platform did not say
     })),
     [posted],
   );
@@ -83,11 +118,14 @@ export default function WorkingView() {
 
   if (rows.length < MIN_POSTS)
     return (
+      <div className="flex flex-col gap-8">
       <Card className="anim-in flex flex-col items-center gap-4 px-6 py-12 text-center">
         <Ring n={rows.length} />
         <h2 className="font-display text-xl font-black">We learn after your first {MIN_POSTS} posts</h2>
         <p className="max-w-sm text-sm text-muted">{rows.length} of {MIN_POSTS} posted. Once there are enough views to compare, lessons and best formats show up here.</p>
       </Card>
+      <WhereTheyLeave posted={posted} />
+      </div>
     );
 
   const thisW = rows.filter((r) => r.postedAt >= d.now - WEEK);
@@ -110,6 +148,8 @@ export default function WorkingView() {
           <Stat label="Shares" value={sum(thisW, "shares")} delta={<Delta cur={sum(thisW, "shares")} prev={sum(lastW, "shares")} />} />
         </div>
       </section>
+
+      <WhereTheyLeave posted={posted} />
 
       <section aria-labelledby="w-learn">
         <h2 id="w-learn" className="mb-3 font-display text-lg font-extrabold">What we learned</h2>
@@ -138,6 +178,7 @@ export default function WorkingView() {
             </li>
           ))}
         </ul>
+        {!lessons.length && <p className="text-sm text-muted">No lessons yet. We write them once your posts have a few days of views.</p>}
       </section>
 
       <div className="grid gap-8 lg:grid-cols-2">
@@ -156,11 +197,11 @@ export default function WorkingView() {
                 </li>
               ))}
             </ul>
-            <table className="sr-only">
+            <div className="sr-only"><table>
               <caption>Average views per video by format</caption>
               <thead><tr><th>Format</th><th>Average views</th><th>Videos</th></tr></thead>
               <tbody>{byFormat.map((f) => <tr key={f.id}><td>{f.name}</td><td>{f.avg}</td><td>{f.n}</td></tr>)}</tbody>
-            </table>
+            </table></div>
           </Card>
         </section>
 
@@ -186,7 +227,7 @@ export default function WorkingView() {
       <section aria-labelledby="w-next">
         <h2 id="w-next" className="mb-3 font-display text-lg font-extrabold">Next batch will try</h2>
         <Card className="flex flex-wrap gap-2 p-4">
-          {tries.length ? tries.map((l) => <Chip key={l.id} className="!text-sm !text-text"><FlaskConical size={14} aria-hidden /> {l.experiment}</Chip>) : <p className="text-sm text-muted">Nothing yet. Pick &quot;Use more&quot; on a lesson.</p>}
+          {tries.length ? tries.map((l) => <Chip key={l.id} className="!whitespace-normal !text-sm !text-text"><FlaskConical size={14} aria-hidden /> {l.experiment || l.title}</Chip>) : <p className="text-sm text-muted">{lessons.length ? <>Nothing yet. Pick &quot;Use more&quot; on a lesson.</> : "New hooks and formats, until we have lessons from your posts."}</p>}
         </Card>
       </section>
     </div>

@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { buildFfmpegArgs } from "./args";
 import type { EditPlan, Profile } from "./types";
 
@@ -8,7 +9,7 @@ export function render(plan: EditPlan, outPath: string, profile: Profile, opts: 
   const { signal, onProgress } = opts;
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error("render aborted"));
-    const child = spawn("ffmpeg", buildFfmpegArgs(plan, outPath, profile), { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("ffmpeg", buildFfmpegArgs({ ...plan, sfx: plan.sfx.filter((s) => existsSync(s.path)) }, outPath, profile), { stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";
     let buf = "";
     let aborted = false;

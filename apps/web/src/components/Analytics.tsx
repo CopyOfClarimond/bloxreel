@@ -5,7 +5,7 @@ import { publicEnv } from "@/lib/env";
 
 export default function Analytics() {
   useEffect(() => {
-    if (!publicEnv.NEXT_PUBLIC_POSTHOG_KEY) return;
+    if (!publicEnv.NEXT_PUBLIC_POSTHOG_KEY || location.pathname === "/unsubscribe") return; // that address holds a personal token
     import("posthog-js").then(({ default: posthog }) =>
       posthog.init(publicEnv.NEXT_PUBLIC_POSTHOG_KEY!, {
         api_host: publicEnv.NEXT_PUBLIC_POSTHOG_HOST,

@@ -4,6 +4,7 @@ import { useRef } from "react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { Play } from "lucide-react";
+import { motionPaused } from "@/lib/motionPause";
 
 /** A tiny clip that hops from the island into the hero phone. Place directly inside the hero section. */
 export default function FlyingClip() {
@@ -19,7 +20,7 @@ export default function FlyingClip() {
 
       const launch = () => {
         const phone = box.parentElement?.querySelector("[data-hero-phone]");
-        if (!phone || document.hidden || window.scrollY >= 40) return;
+        if (!phone || motionPaused() || document.hidden || window.scrollY >= 40) return;
         const b = box.getBoundingClientRect();
         const p = phone.getBoundingClientRect();
         const sx = b.width * 0.56;

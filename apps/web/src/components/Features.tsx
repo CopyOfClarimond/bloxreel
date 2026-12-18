@@ -6,6 +6,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { Link2, Video, Scissors, Share2, Power, TrendingUp, type LucideIcon } from "lucide-react";
 import { siInstagram, siTiktok, siYoutubeshorts } from "simple-icons";
+import { motionPaused } from "@/lib/motionPause";
 import ScrollWords from "./ScrollWords";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -30,7 +31,7 @@ function VisRec() {
       <div className="relative h-[72px] w-[41px] rounded-lg border border-white/25 bg-white/5">
         <span className="feat-rec absolute left-1.5 top-1.5 h-2 w-2 rounded-full bg-[#EF4444]" />
       </div>
-      <span className="feat-time text-[13px] font-bold tabular-nums text-white/70">00:12</span>
+      <span aria-hidden className="feat-time text-[13px] font-bold tabular-nums text-white/70">00:12</span>
     </div>
   );
 }
@@ -49,7 +50,7 @@ function VisPlatforms() {
   return (
     <div className="flex gap-4">
       {[siTiktok, siYoutubeshorts, siInstagram].map((s) => (
-        <svg key={s.slug} className="feat-plat" viewBox="0 0 24 24" width={22} height={22} fill="#fff" fillOpacity={0.7} aria-label={s.title}>
+        <svg key={s.slug} className="feat-plat" viewBox="0 0 24 24" width={22} height={22} fill="#fff" fillOpacity={0.7} role="img" aria-label={s.title}>
           <path d={s.path} />
         </svg>
       ))}
@@ -72,18 +73,18 @@ function VisBars() {
       {h.map((v, i) => (
         <span key={i} className={`feat-bar w-3 rounded-sm ${i === 5 ? "bg-white" : "bg-white/25"}`} style={{ height: v }} />
       ))}
-      <span className="feat-x absolute -top-5 left-[84px] text-[12px] font-extrabold text-white">3.1×</span>
+      <span className="feat-x absolute bottom-0 left-[124px] whitespace-nowrap text-[12px] font-semibold text-muted">Example chart</span>
     </div>
   );
 }
 
 const CARDS: { Icon: LucideIcon; title: string; text: string; Vis: () => React.ReactElement }[] = [
   { Icon: Link2, title: "Connect once", text: "Open Studio, click connect. That's the setup.", Vis: VisConnect },
-  { Icon: Video, title: "Films real gameplay", text: "Your actual game. No stock footage, no fake clips.", Vis: VisRec },
-  { Icon: Scissors, title: "Edits like a pro", text: "Cuts, zooms, captions, music. Hooks in the first two seconds.", Vis: VisTimeline },
+  { Icon: Video, title: "Films real gameplay", text: "Your actual game, played and filmed. No stock footage.", Vis: VisRec },
+  { Icon: Scissors, title: "Edits like a pro", text: "Cuts, zooms, captions and music, with a clear first line.", Vis: VisTimeline },
   { Icon: Share2, title: "Posts everywhere", text: "TikTok, YouTube Shorts and Reels. Captions written for each.", Vis: VisPlatforms },
   { Icon: Power, title: "Autopilot or approve", text: "Check every video, or let it post on its own.", Vis: VisToggle },
-  { Icon: TrendingUp, title: "Learns what goes viral", text: "It studies every video's views and makes the next batch better.", Vis: VisBars },
+  { Icon: TrendingUp, title: "Learns what works", text: "It studies how every video did and plans the next batch around it.", Vis: VisBars },
 ];
 
 function Card({ Icon, title, text, Vis }: (typeof CARDS)[number]) {
@@ -200,7 +201,7 @@ export default function Features() {
             const t = { v: 0 };
             gsap
               .timeline({ scrollTrigger: st })
-              .call(() => void blink.play())
+              .call(() => void (motionPaused() || blink.play()))
               .to(t, { v: 12, duration: 2.4, ease: "none", snap: { v: 1 }, onUpdate: () => void (time.textContent = `00:${pad(t.v)}`) });
           } else if (i === 2) {
             gsap.from(all(".feat-clip", cell), { x: 80, opacity: 0, stagger: 0.12, duration: 0.4, ease: "power3.out", scrollTrigger: st });
@@ -228,11 +229,11 @@ export default function Features() {
     <section ref={root} id="features" className="mx-auto max-w-[1200px] px-6 py-20 md:py-[120px]">
       <ScrollWords
         as="h2"
-        text="Everything runs itself."
+        text="We do the busywork."
         className="text-center font-display text-[clamp(32px,4vw,52px)] font-black leading-tight tracking-[-0.03em] text-white"
       />
       <p data-fade className="mx-auto mt-4 max-w-[560px] text-center text-[17px] text-muted">
-        You connect your game once. The rest happens without you.
+        Open Studio once a week and press Film. We do the rest.
       </p>
       <div data-feat-grid className="mt-14 grid auto-rows-fr grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3" style={{ perspective: 1200 }}>
         {CARDS.map((c) => (

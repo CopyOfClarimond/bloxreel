@@ -7,18 +7,6 @@ beforeAll(async () => {
   db = await makeDb();
 });
 
-describe("batches", () => {
-  it("second running batch violates unique index; done + running ok", async () => {
-    const u = await newUser(db, "a@x.com");
-    const g = await newGame(db, u);
-    const ins = (status: string) =>
-      asService(db, "insert into batches(user_id, game_id, requested, status) values ($1,$2,3,$3)", [u, g, status]);
-    await ins("done");
-    await ins("running");
-    await expect(ins("running")).rejects.toThrow(/batches_one_running|unique/);
-  });
-});
-
 describe("cascade", () => {
   it("deleting the auth user removes everything", async () => {
     const u = await newUser(db, "c@x.com");

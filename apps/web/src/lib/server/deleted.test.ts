@@ -9,7 +9,7 @@ vi.mock("@/lib/env", () => ({
   features: { supabase: true },
 }));
 vi.mock("@/lib/server/hooks", () => ({ enqueue: vi.fn() }));
-vi.mock("@/lib/safeNext", () => ({ safeNext: () => "/app" }));
+vi.mock("@/lib/safeNext", () => ({ NEXT_COOKIE: "bx_next", safeNext: () => "/app" }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminSupabase: () => ({
     from: (t: string) => {

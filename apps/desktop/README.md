@@ -11,7 +11,7 @@ Needs Rust + on Windows the MSVC Build Tools (see HANDOFF.md). API base: env `BL
 `cargo check` without ffmpeg binaries: `node scripts/sync-resources.mjs --stub` first.
 
 ## Where the rules are enforced (Rust, not UI)
-- `src-tauri/src/mcp.rs`: tool allowlist; `execute_luau` only passes exact Director output (same check as `isAllowedLuau` in packages/director). The `.luau` templates ship as Tauri resources (`scripts/sync-resources.mjs` copies them from packages/director) and `build.rs` bakes their SHA-256 into the binary; at start the shipped files are re-hashed and Director is disabled on mismatch.
+- `src-tauri/src/mcp.rs`: tool allowlist; `execute_luau` only passes exact output of the shipped templates. The `.luau` templates ship as Tauri resources (`scripts/sync-resources.mjs` copies them from packages/director) and `build.rs` bakes their SHA-256 into the binary; at start the shipped files are re-hashed and Director is disabled on mismatch.
 - `src-tauri/src/api.rs`: only the routes in docs/desktop-api.md, bearer token from the OS keychain (`keyring`), never exposed to the webview. No paid API keys exist in the app.
 - Preview window: `content_protected(true)` (Windows `WDA_EXCLUDEFROMCAPTURE`, macOS sharing none).
 

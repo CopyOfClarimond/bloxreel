@@ -10,6 +10,7 @@ export async function renewalReminders(d: Deps): Promise<number> {
       plan: s.plan,
       interval: s.interval,
       renewsAt: new Date(s.periodEnd).toISOString(),
+      resumes: !!s.resumes,
     });
     if (ok) sent++;
   }

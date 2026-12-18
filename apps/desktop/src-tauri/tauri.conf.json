@@ -11,10 +11,10 @@
   },
   "app": {
     "windows": [
-      { "label": "main", "title": "BloxReel", "width": 380, "height": 580, "resizable": false, "maximizable": false }
+      { "label": "main", "title": "BloxReel", "width": 400, "height": 660, "resizable": false, "maximizable": false, "backgroundColor": "#09090b", "backgroundThrottling": "disabled" }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data:; media-src 'self' asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:",
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data:; media-src 'self' asset: http://asset.localhost https://*.supabase.co https://*.r2.cloudflarestorage.com https://*.storage.supabase.co; style-src 'self' 'unsafe-inline'; font-src 'self' data:",
       "assetProtocol": { "enable": true, "scope": ["$APPDATA/**"] }
     }
   },
@@ -25,7 +25,7 @@
     "active": true,
     "targets": "all",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "resources": { "resources/director/*": "director/", "resources/assets/fonts/*": "assets/fonts/", "resources/assets/music/*": "assets/music/", "resources/assets/sfx/*": "assets/sfx/" },
+    "resources": { "resources/director/*": "director/", "resources/assets/fonts/*": "assets/fonts/", "resources/assets/music/*": "assets/music/", "resources/assets/sfx/*": "assets/sfx/", "resources/assets/FFMPEG-LICENSE.txt": "FFMPEG-LICENSE.txt", "resources/assets/THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt" },
     "externalBin": ["binaries/ffmpeg", "binaries/ffprobe"]
   }
 }

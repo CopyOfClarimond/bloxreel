@@ -1,10 +1,11 @@
 "use client";
 /* eslint-disable react-hooks/immutability -- three.js objects are mutated per frame in useFrame by design (R3F pattern) */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { ContactShadows, Sparkles } from "@react-three/drei";
+import { ContactShadows, Sparkles, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
+import { useMotionPaused } from "@/lib/motionPause";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 type Progress = React.RefObject<number>;
@@ -53,7 +54,7 @@ const geoCache = new Map<string, RoundedBoxGeometry>();
 const rb = (w: number, h: number, d: number) => {
   const k = `${w}|${h}|${d}`;
   let g = geoCache.get(k);
-  if (!g) geoCache.set(k, (g = new RoundedBoxGeometry(w, h, d, 3, 0.12 * Math.min(w, h, d))));
+  if (!g) geoCache.set(k, (g = new RoundedBoxGeometry(w, h, d, 1, 0.025 * Math.min(w, h, d))));
   return g;
 };
 
@@ -75,7 +76,7 @@ function Island() {
 function Trees() {
   return (
     <>
-      {([[-3.2, -3], [3.4, -2.6], [-3.4, 3]] as const).map(([x, z]) => (
+      {([[-3.9, -3.9], [3.6, -2.8], [-3.8, 3.7]] as const).map(([x, z]) => (
         <group key={x} position={[x, 0, z]}>
           <Cube p={[0, 0.7, 0]} s={[0.5, 1.4, 0.5]} c="#9A6A43" />
           <Cube p={[0, 2.2, 0]} s={[1.8, 1.6, 1.8]} c="#3FBF73" />
@@ -86,6 +87,7 @@ function Trees() {
   );
 }
 
+const BOSS: Vec3 = [-0.6, 0, -0.2];
 const PAD_GEO = new THREE.CylinderGeometry(1.4, 1.4, 0.25, 32);
 
 function Boss({ still }: { still: boolean }) {
@@ -94,7 +96,7 @@ function Boss({ still }: { still: boolean }) {
     if (g.current) g.current.position.y = 1.05 + (still ? 0 : Math.sin(clock.elapsedTime * 2) * 0.08);
   });
   return (
-    <group position={[-1.6, 0, -0.6]}>
+    <group position={BOSS}>
       <mesh geometry={PAD_GEO} material={mat("#D9DEE6")} position={[0, 0.125, 0]} />
       <group ref={g} position={[0, 1.05, 0]}>
         <Cube s={[1.6, 1.6, 1.6]} c="#FF5A5F" />
@@ -111,11 +113,12 @@ function Boss({ still }: { still: boolean }) {
 
 const COIN_GEO = new THREE.CylinderGeometry(0.3, 0.3, 0.1, 24).rotateX(Math.PI / 2);
 const COIN_MAT = holo(new THREE.MeshStandardMaterial({ color: "#FFC53D", emissive: "#8a5a00", emissiveIntensity: 0.25, metalness: 0.6, roughness: 0.25 }));
-const AVATAR_CENTER: Vec3 = [2.4, 0, 1.4]; // clear of boss pad (-1.6,-0.6), trees, island edge
-const WALK_R = 2.2;
+// laps around the boss: clear of its pad, the trees, lamps and island edge, and not hidden behind the hero phones
+const AVATAR_CENTER = BOSS;
+const WALK_R = 2.9;
 const WALK_SPEED = 0.5; // rad/s
-const COINS = Array.from({ length: 6 }, (_, i) => {
-  const a = (i / 6) * Math.PI * 2 + 0.5;
+const COINS = Array.from({ length: 7 }, (_, i) => {
+  const a = (i / 7) * Math.PI * 2 + 0.5;
   return { a, x: AVATAR_CENTER[0] + Math.sin(a) * WALK_R, z: AVATAR_CENTER[2] + Math.cos(a) * WALK_R };
 });
 const SPARK_GEO = new THREE.SphereGeometry(0.07, 8, 6);
@@ -203,82 +206,83 @@ function Obby({ still }: { still: boolean }) {
   );
 }
 
-const HEAD_GEO = new RoundedBoxGeometry(0.62, 0.6, 0.62, 4, 0.22);
-const FACE_GEO = new THREE.PlaneGeometry(0.42, 0.32);
+// The real R15 bacon avatar (Roblox body parts, Pal Hair), one node per joint; built by the studio's r15_bacon.py.
+const BACON_URL = "/models/bacon.glb";
+const BACON_SCALE = 0.4;
+useGLTF.preload(BACON_URL, false, false);
+// Walk in the model's own units (studs), joint heights from the rig. Each foot is placed by two-bone IK:
+// on the ground it moves back exactly as fast as the body moves forward, so it never slides or sinks.
+const HIP_Y = 2.031, ANKLE_Y = 0.235, THIGH = 0.854, SHIN = 0.942;
+const HALF_STEP = 0.8;
+const STANCE = 0.55; // share of the cycle a foot is down
+const CYCLE = (2 * HALF_STEP) / STANCE; // studs walked per full cycle
 
-function faceTexture() {
-  const cv = document.createElement("canvas");
-  cv.width = 256;
-  cv.height = 192;
-  const x = cv.getContext("2d")!;
-  x.fillStyle = "#000";
-  for (const ex of [88, 168]) {
-    x.beginPath();
-    x.ellipse(ex, 70, 9, 17, 0, 0, Math.PI * 2);
-    x.fill();
-  }
-  x.strokeStyle = "#000";
-  x.lineWidth = 9;
-  x.lineCap = "round";
-  x.beginPath();
-  x.arc(128, 108, 46, 0.15 * Math.PI, 0.85 * Math.PI);
-  x.stroke();
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+function poseLeg(phase: number, drop: number, upper: THREE.Euler, lower: THREE.Euler, foot: THREE.Euler) {
+  const u = phase - Math.floor(phase);
+  const down = u < STANCE;
+  const k = down ? u / STANCE : (u - STANCE) / (1 - STANCE);
+  const fwd = down ? HALF_STEP * (1 - 2 * k) : -HALF_STEP * Math.cos(k * Math.PI);
+  const lift = down ? 0 : Math.sin(k * Math.PI) * 0.34;
+  const dy = HIP_Y - drop - ANKLE_Y - lift;
+  const r = Math.min(Math.hypot(fwd, dy), THIGH + SHIN - 1e-3);
+  upper.x = -Math.atan2(fwd, dy) - Math.acos((THIGH ** 2 + r ** 2 - SHIN ** 2) / (2 * THIGH * r));
+  lower.x = Math.PI - Math.acos((THIGH ** 2 + SHIN ** 2 - r ** 2) / (2 * THIGH * SHIN));
+  foot.x = -(upper.x + lower.x) + (down ? 0 : Math.sin(k * 2 * Math.PI) * 0.3); // toe trails, then heel leads
 }
 
 function Avatar({ still }: { still: boolean }) {
   const g = useRef<THREE.Group>(null);
-  const bob = useRef<THREE.Group>(null);
-  const la = useRef<THREE.Group>(null);
-  const ra = useRef<THREE.Group>(null);
-  const ll = useRef<THREE.Group>(null);
-  const rl = useRef<THREE.Group>(null);
-  const faceMat = useMemo(() => new THREE.MeshBasicMaterial({ map: faceTexture(), transparent: true, toneMapped: false }), []);
+  const { scene } = useGLTF(BACON_URL, false, false);
+  const { body, j } = useMemo(() => {
+    const body = scene.clone(true);
+    body.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.material = holo((o.material as THREE.MeshStandardMaterial).clone());
+    });
+    return { body, j: (n: string) => body.getObjectByName(n)!.rotation };
+  }, [scene]);
   useFrame(({ clock }) => {
     const t = still ? 0 : clock.elapsedTime;
     const a = t * WALK_SPEED;
-    const sw = still ? 0 : Math.sin(t * 8) * 0.5;
     if (g.current) {
       g.current.position.set(AVATAR_CENTER[0] + Math.sin(a) * WALK_R, 0, AVATAR_CENTER[2] + Math.cos(a) * WALK_R);
       g.current.rotation.y = a + Math.PI / 2;
     }
-    if (bob.current) bob.current.position.y = still ? 0 : Math.sin(t * 16) * 0.04;
-    if (la.current && ra.current && ll.current && rl.current) {
-      la.current.rotation.x = sw;
-      ra.current.rotation.x = -sw;
-      ll.current.rotation.x = -sw;
-      rl.current.rotation.x = sw;
+    if (still) {
+      if (g.current) g.current.rotation.y = 0.65; // stands facing the camera
+      j("LeftLowerArm").x = j("RightLowerArm").x = -0.15;
+      return;
     }
+    const phase = (a * WALK_R) / BACON_SCALE / CYCLE;
+    const c = phase * Math.PI * 2;
+    const s = -Math.cos(c - 0.2); // left leg forward = -1
+    const drop = 0.17 + 0.05 * Math.cos(c * 2); // hips lowest when both feet are down
+    poseLeg(phase, drop, j("LeftUpperLeg"), j("LeftLowerLeg"), j("LeftFoot"));
+    poseLeg(phase + 0.5, drop, j("RightUpperLeg"), j("RightLowerLeg"), j("RightFoot"));
+    j("LeftUpperArm").x = -s * 0.55;
+    j("RightUpperArm").x = s * 0.55;
+    j("LeftLowerArm").x = -0.25 - Math.max(0, s) * 0.35;
+    j("RightLowerArm").x = -0.25 - Math.max(0, -s) * 0.35;
+    j("UpperTorso").y = s * 0.08;
+    j("Head").y = -s * 0.08 + Math.sin(t * 0.7) * 0.25;
+    body.position.y = -drop;
   });
-  const skin = "#F5CD30";
-  const limb: Vec3 = [0.5, 1, 0.5];
   return (
-    <group ref={g} scale={0.8}>
-      <group ref={ll} position={[-0.25, 1, 0]}><Cube p={[0, -0.5, 0]} s={limb} c="#3BA55C" /></group>
-      <group ref={rl} position={[0.25, 1, 0]}><Cube p={[0, -0.5, 0]} s={limb} c="#3BA55C" /></group>
-      <group ref={bob}>
-        <Cube p={[0, 1.5, 0]} s={[1, 1, 0.5]} c="#2B6CB0" />
-        <group ref={la} position={[-0.75, 2, 0]}><Cube p={[0, -0.5, 0]} s={limb} c={skin} /></group>
-        <group ref={ra} position={[0.75, 2, 0]}><Cube p={[0, -0.5, 0]} s={limb} c={skin} /></group>
-        <group position={[0, 2.32, 0]}>
-          <mesh geometry={HEAD_GEO} material={mat(skin)} />
-          <mesh geometry={FACE_GEO} material={faceMat} position={[0, 0, 0.314]} />
-          {[-0.26, -0.13, 0, 0.13, 0.26].map((x, i) => (
-            <group key={x} position={[x, 0.3 + 0.03 + Math.sin(i) * 0.03, 0]} rotation={[0, 0, i % 2 ? 0.25 : -0.25]}>
-              <Cube s={[0.14, 0.1, 0.66]} c={i % 2 ? "#9A5A33" : "#7A4326"} />
-            </group>
-          ))}
-          {[-0.2, 0, 0.2].map((x) => (
-            <group key={x} position={[x, 0.26, 0.31]} rotation={[0.6, 0, 0]}>
-              <Cube s={[0.12, 0.08, 0.2]} c="#7A4326" />
-            </group>
-          ))}
-        </group>
-      </group>
+    <group ref={g} scale={BACON_SCALE}>
+      <primitive object={body} />
     </group>
   );
+}
+
+// A blocked or missing model must not take the whole landing page down.
+class Optional extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 /* ---------- scanner: sweeping ring + pulse markers ---------- */
@@ -303,8 +307,8 @@ function discTexture() {
 
 const SPOTS = [
   { pos: [9.2, 3.2, 1.2] as Vec3, ground: 2.77, color: "#B497FF", title: "Obby run", sub: "Hook · 12s", lab: 0.2, rec: 0.34 },
-  { pos: [-1.6, 2.2, -0.6] as Vec3, ground: 0.27, color: "#FF5A5F", title: "Boss fight", sub: "Best moment · 14s", lab: 0.24, rec: 0.37 },
-  { pos: [2.2, 1.3, 1.6] as Vec3, ground: 0.03, color: "#FFC53D", title: "Coin drop", sub: "Reward moment · 9s", lab: 0.28, rec: 0.4 },
+  { pos: [-0.6, 2.2, -0.2] as Vec3, ground: 0.27, color: "#FF5A5F", title: "Boss fight", sub: "Best moment · 14s", lab: 0.24, rec: 0.37 },
+  { pos: [1.5, 1.3, 1.8] as Vec3, ground: 0.03, color: "#FFC53D", title: "Coin drop", sub: "Reward moment · 9s", lab: 0.28, rec: 0.4 },
 ];
 
 function Scanner({ progress, still }: { progress: Progress; still: boolean }) {
@@ -428,9 +432,9 @@ function Lamps({ progress, still }: { progress: Progress; still: boolean }) {
   );
 }
 
-const PUFF_GEO = new THREE.SphereGeometry(1, 20, 14);
 const CLOUD_MAT = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1, transparent: true, opacity: 0.8 });
-const PUFFS: [number, number, number, number][] = [[0, 0, 0, 1], [1, -0.15, 0.1, 0.72], [-1, -0.2, -0.1, 0.66], [0.35, 0.45, -0.2, 0.62]];
+// x, y, z, width, height, depth: blocky, like the rest of the island
+const PUFFS = [[0, 0, 0, 3.4, 0.8, 1.6], [0.35, 0.65, 0, 1.7, 0.7, 1.2], [-1.2, -0.1, 0.5, 1.4, 0.6, 1.1]] as const;
 // off = angle from "straight behind the island", so they never drift in front of the boss or avatar
 const CLOUDS = [
   { off: -0.85, y: 4.5, r: 11, s: 1 },
@@ -438,7 +442,7 @@ const CLOUDS = [
   { off: 0.9, y: 2.5, r: 11.5, s: 0.8 },
 ];
 
-function Clouds({ progress, still }: { progress: Progress; still: boolean }) {
+function Clouds({ progress, still, layout }: { progress: Progress; still: boolean; layout: "desktop" | "mobile" }) {
   const refs = useRef<(THREE.Group | null)[]>([]);
   useFrame(({ clock, camera }) => {
     const t = still ? 0 : clock.elapsedTime;
@@ -446,6 +450,7 @@ function Clouds({ progress, still }: { progress: Progress; still: boolean }) {
     refs.current.forEach((g, i) => {
       if (!g) return;
       const c = CLOUDS[i];
+      g.visible = layout === "desktop" || c.y < 0; // stacked layout: the high ones would sit behind the text
       const a = behind + c.off + Math.sin(t * 0.07 + i * 2.1) * 0.4;
       g.position.set(Math.cos(a) * c.r, c.y + Math.sin(t * 0.3 + i) * 0.2, Math.sin(a) * c.r);
     });
@@ -455,8 +460,8 @@ function Clouds({ progress, still }: { progress: Progress; still: boolean }) {
     <>
       {CLOUDS.map((c, i) => (
         <group key={i} ref={(g) => { refs.current[i] = g; }} scale={c.s}>
-          {PUFFS.map(([x, y, z, r], k) => (
-            <mesh key={k} geometry={PUFF_GEO} material={CLOUD_MAT} position={[x, y, z]} scale={r} />
+          {PUFFS.map(([x, y, z, w, h, d], k) => (
+            <mesh key={k} geometry={rb(w, h, d)} material={CLOUD_MAT} position={[x, y, z]} />
           ))}
         </group>
       ))}
@@ -580,7 +585,9 @@ function camAt(p: number, pos: THREE.Vector3, look: THREE.Vector3) {
   look.set(...a.look).lerp(LERP_TMP.set(...b.look), t);
 }
 
-function World({ progress, layout, still, els }: { progress: Progress; layout: "desktop" | "mobile"; still: boolean; els: Els }) {
+function World({ progress, layout, still, els, onReady }: { progress: Progress; layout: "desktop" | "mobile"; still: boolean; els: Els; onReady: () => void }) {
+  // runs after the model has loaded (the Canvas holds the tree back until then), so nothing pops in late
+  useEffect(onReady, [onReady]);
   const island = useRef<THREE.Group>(null);
   const cur = useRef({ x: 0, shift: layout === "desktop" ? 0.075 : 0, s: layout === "desktop" ? 0.82 : 0.75, ry: 0, rx: 0, idle: 0, init: false });
   const ptr = useRef({ x: 0, y: 0 });
@@ -669,7 +676,7 @@ function World({ progress, layout, still, els }: { progress: Progress; layout: "
     <>
       <Lights progress={progress} still={still} />
       <ContactShadows position={[0, -4.2, 0]} opacity={0.45} scale={18} blur={2.8} far={6} />
-      <Clouds progress={progress} still={still} />
+      <Clouds progress={progress} still={still} layout={layout} />
       <Drone progress={progress} still={still} layout={layout} />
       <group ref={island}>
         <Island />
@@ -677,7 +684,9 @@ function World({ progress, layout, still, els }: { progress: Progress; layout: "
         <Boss still={still} />
         <Coins still={still} />
         <Obby still={still} />
-        <Avatar still={still} />
+        <Optional>
+          <Avatar still={still} />
+        </Optional>
         <Scanner progress={progress} still={still} />
         <Lamps progress={progress} still={still} />
         <Sparkles count={40} scale={[16, 8, 16]} size={2} speed={still ? 0 : 0.25} opacity={0.5} color="#ffffff" position={[0, 2, 0]} />
@@ -690,11 +699,14 @@ export default function IslandScene({ progress, layout }: { progress: Progress; 
   const wrap = useRef<HTMLDivElement>(null);
   const [els] = useState<Els>(() => ({ label: [], rec: [], timer: [] }));
   const [visible, setVisible] = useState(true);
-  const [still, setStill] = useState(false);
+  const [reduce, setReduce] = useState(false);
+  const still = useMotionPaused() || reduce;
+  const [ready, setReady] = useState(false);
+  const onReady = useCallback(() => setReady(true), []);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = () => setStill(mq.matches);
+    const sync = () => setReduce(mq.matches);
     sync();
     mq.addEventListener("change", sync);
     const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting));
@@ -706,7 +718,7 @@ export default function IslandScene({ progress, layout }: { progress: Progress; 
   }, []);
 
   return (
-    <div ref={wrap} style={{ position: "absolute", inset: 0 }}>
+    <div ref={wrap} style={{ position: "absolute", inset: 0, opacity: ready ? 1 : 0, transition: "opacity 300ms ease-out" }}>
       <style>{`@keyframes rec-blink{0%,50%{opacity:1}50.01%,100%{opacity:.1}}`}</style>
       <Canvas
         dpr={layout === "mobile" ? [1, 1.25] : [1, 1.5]} // phones: fewer pixels, less heat
@@ -714,7 +726,7 @@ export default function IslandScene({ progress, layout }: { progress: Progress; 
         gl={{ antialias: true, alpha: true, powerPreference: "high-performance", toneMapping: THREE.NeutralToneMapping }}
         camera={{ fov: 35, position: [12, 9, 14] }}
       >
-        <World progress={progress} layout={layout} still={still} els={els} />
+        <World progress={progress} layout={layout} still={still} els={els} onReady={onReady} />
       </Canvas>
       <div style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "hidden" }}>
         {SPOTS.map((s, i) => (

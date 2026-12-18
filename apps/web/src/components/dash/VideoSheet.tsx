@@ -1,12 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { Pause, Play, X } from "lucide-react";
+import { X } from "lucide-react";
 import { FORMATS, PLATFORMS, PLATFORM_RULES, type Platform } from "@bloxreel/shared";
+import { arrowKeys } from "@/lib/arrowKeys";
 import { useDashboard } from "@/lib/data/store";
+import { isDemo } from "@/lib/env";
 import type { Game, TiktokOpts, Video } from "@/lib/data/types";
-import TikTokSection, { DEFAULT_TIKTOK, commercialInvalid } from "./TikTokSection";
-import VideoThumb from "./VideoThumb";
+import DownloadButton from "./DownloadButton";
+import TikTokSection, { commercialInvalid, savedTiktok } from "./TikTokSection";
+import VideoPlayer from "./VideoPlayer";
 import { Chip, PlatformIcon, useBusy } from "./ui";
 import { useSlide } from "./useSlide";
 
@@ -36,9 +39,8 @@ export default function VideoSheet({
   const d = useDashboard();
   const [busy, run] = useBusy();
   const [tab, setTab] = useState(0);
-  const [playing, setPlaying] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const [tt, setTt] = useState<TiktokOpts>(() => structuredClone(game.settings.tiktok ?? DEFAULT_TIKTOK));
+  const [tt, setTt] = useState<TiktokOpts>(() => savedTiktok(game.settings.tiktok));
   const [draft, setDraft] = useState<Record<string, string>>(() => ({
     "youtube.title": video.captions.youtube.title,
     "youtube.description": video.captions.youtube.description,
@@ -52,7 +54,8 @@ export default function VideoSheet({
     f.platform === "youtube" ? video.captions.youtube[f.field!] : video.captions[f.platform].caption;
 
   const over = PLATFORMS.some((p) => game.platforms.includes(p) && fieldsFor(p).some((f) => draft[f.key].length > f.max));
-  const reason = hasTt && !tt.privacy ? "Choose who can see the TikTok first." : hasTt && commercialInvalid(tt) ? "Pick Your brand or Branded content." : over ? "A caption is over its limit." : "";
+  const noTitle = game.platforms.includes("youtube") && !draft["youtube.title"].trim();
+  const reason = !game.platforms.length ? "Connect a social account for this game first." : noTitle ? "Add a YouTube title." : hasTt && !tt.privacy ? "Choose who can see the TikTok first." : hasTt && commercialInvalid(tt) ? "Pick Your brand or Branded content." : over ? "A caption is over its limit." : "";
   const format = FORMATS.find((f) => f.id === video.format)?.name ?? video.format;
   const dis = busy || busyExternal;
 
@@ -64,25 +67,18 @@ export default function VideoSheet({
       </div>
 
       <div className="mx-auto mt-4 w-[220px] overflow-hidden rounded-[20px] border border-line shadow-card">
-        <VideoThumb id={video.id} hookText={video.hookText}>
-          <button
-            type="button" onClick={() => setPlaying((p) => !p)} aria-label={playing ? "Pause preview" : "Play preview"} aria-pressed={playing}
-            className="absolute right-2 top-2 grid size-9 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-transform duration-150 active:scale-[0.97]"
-          >
-            {playing ? <Pause size={16} fill="currentColor" aria-hidden /> : <Play size={16} fill="currentColor" aria-hidden className="translate-x-[1px]" />}
-          </button>
-          {playing && <span aria-hidden className="absolute inset-x-0 bottom-0 h-1 origin-left bg-white/80" style={{ animation: `bar ${video.durationS}s linear forwards` }} />}
-        </VideoThumb>
+        <VideoPlayer video={video} />
       </div>
 
       <h3 className="mt-4 font-display text-xl font-black leading-tight">{video.hookText}</h3>
       <div className="mt-2 flex flex-wrap gap-2">
         <Chip>{format}</Chip>
         <Chip>{video.durationS}s</Chip>
-        {video.hasAi && <Chip>AI clips</Chip>}
+        {video.hasAi && <Chip>AI intro</Chip>}
       </div>
+      {(isDemo || video.hasPreview) && <div className="mt-3"><DownloadButton video={video} /></div>}
 
-      <div role="tablist" aria-label="Captions" className="mt-5 flex gap-1 rounded-[12px] bg-white/[0.05] p-1">
+      <div role="tablist" onKeyDown={arrowKeys} aria-label="Captions" className="mt-5 flex gap-1 rounded-[12px] bg-white/[0.05] p-1">
         {PLATFORMS.map((p, i) => (
           <button
             key={p} type="button" role="tab" id={`cap-tab-${p}`} aria-selected={tab === i} aria-controls="cap-panel" onClick={() => setTab(i)}
@@ -101,15 +97,15 @@ export default function VideoSheet({
               <Counter n={draft[f.key].length} max={f.max} />
             </div>
             <textarea
-              id={`f-${f.key}`} rows={f.rows} value={draft[f.key]} className="field !h-auto w-full resize-none py-2 leading-snug"
+              aria-invalid={draft[f.key].length > f.max} id={`f-${f.key}`} rows={f.rows} value={draft[f.key]} className="field !h-auto w-full resize-none !py-2 leading-snug"
               onChange={(e) => setDraft((s) => ({ ...s, [f.key]: e.target.value }))}
-              onBlur={() => draft[f.key] !== saved(f) && void d.editCaption(video.id, f.platform, draft[f.key], f.field)}
+              onBlur={() => draft[f.key] !== saved(f) && draft[f.key].length <= f.max && void d.editCaption(video.id, f.platform, draft[f.key], f.field)}
             />
           </div>
         ))}
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-1.5" aria-label="Hashtags">
+      <div className="mt-4 flex flex-wrap items-center gap-1.5" role="group" aria-label="Hashtags">
         {video.hashtags.map((h) => <Chip key={h}>{h}</Chip>)}
         <span className="ml-1 text-xs tabular-nums text-muted">{video.hashtags.length} / {PLATFORM_RULES[platform].maxHashtags}</span>
       </div>

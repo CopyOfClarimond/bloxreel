@@ -1,8 +1,10 @@
 import "server-only";
-import { createBrain, DEFAULT_MODEL, type BrainClient } from "@bloxreel/brain";
+import * as Sentry from "@sentry/nextjs";
+import { anthropicClient, createBrain, type DirectorAction, type DirectorInput, type StoryInput, type Usage } from "@bloxreel/brain";
+import { AI_CAPS_USD, LIMITS, type Recipe } from "@bloxreel/shared";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 
-// Single integration point for jobs and the AI brain. Routes call only these two functions.
+// Single integration point for jobs and the AI brain. Routes call only these functions.
 
 export type EnqueueOpts = { delaySeconds?: number; idempotencyKey?: string };
 
@@ -28,57 +30,54 @@ export async function enqueue(jobName: string, payload: Record<string, unknown>,
   if (!res.ok) throw new Error(`enqueue ${jobName} failed: ${res.status}`);
 }
 
-export type BrainStep = "plan" | "score" | "captions" | "director";
+type Db = NonNullable<ReturnType<typeof createAdminSupabase>>;
+// Booked before each call, so calls sent at the same time cannot all spend the same dollars.
+const HOLD_USD = { plan: 0.15, director: 0.02 };
 
-// Minimal fetch client with the shape @bloxreel/brain expects from the Anthropic SDK.
-function anthropicClient(apiKey: string): BrainClient {
-  return {
-    messages: {
-      async create(params: unknown) {
-        const res = await fetch("https://api.anthropic.com/v1/messages", {
-          method: "POST",
-          headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-          body: JSON.stringify(params),
-        });
-        if (!res.ok) throw Object.assign(new Error(`anthropic ${res.status}`), { status: res.status });
-        return res.json();
-      },
-    },
-  };
+async function holdBudget(db: Db, step: keyof typeof HOLD_USD, userId: string, videoId: string): Promise<{ hold_id: number; left_usd: number } | null> {
+  const { data, error } = await db.rpc("ai_hold", {
+    p_user: userId, p_video: videoId, p_hold: HOLD_USD[step], p_video_cap: LIMITS.agentMaxUsdPerVideo, p_caps: AI_CAPS_USD,
+    p_day_cap: 2 * (Number(process.env.AI_DAILY_ALERT_USD) || LIMITS.aiDailyAlertUsd),
+  });
+  if (error) throw new Error(`ai_hold: ${error.message}`); // no AI without a budget check; callers have a no-AI answer
+  return data?.[0] ?? null;
 }
 
-const DEMO: Record<BrainStep, unknown> = {
-  plan: { hook: "Wait for the end", moments: [], captions: true },
-  score: { scores: [] },
-  captions: { title: "Demo title", caption: "Demo caption", hashtags: ["roblox", "gaming"] },
-  director: { commands: [] },
+type Steps = {
+  plan: { input: StoryInput; output: Recipe };
+  director: { input: DirectorInput; output: { action: DirectorAction; plan: string } };
 };
 
-/** The caller checks and decrements the user's quota first; this only records the spend. */
-export async function runBrain(step: BrainStep, input: unknown, userId: string, opts: { videoId?: string } = {}): Promise<unknown> {
+/**
+ * Null when there is no API key, no story, or no AI budget left; throws when the AI fails. Callers have a no-AI answer for both.
+ * The caller checks and decrements the user's video quota first; this enforces the dollar caps and records the spend.
+ */
+export async function runBrain<K extends keyof Steps>(step: K, input: Steps[K]["input"], userId: string, videoId: string): Promise<Steps[K]["output"] | null> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return DEMO[step];
   const db = createAdminSupabase();
-  const brain = createBrain({
-    client: anthropicClient(apiKey),
-    onUsage: (u) => {
-      void db?.from("ai_usage").insert({
-        user_id: userId,
-        video_id: opts.videoId ?? null, // per-video $ cap reads this
-        provider: "anthropic",
-        model: DEFAULT_MODEL,
-        tokens_in: u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens,
-        tokens_out: u.outputTokens,
-        cost_usd: u.costUsd,
-      });
-    },
-  });
-  // The shape of `input` is the caller's contract with the matching brain method.
-  const i = input as never;
-  switch (step) {
-    case "plan": return brain.planBatch(i);
-    case "score": return brain.scoreMoments(i);
-    case "captions": return brain.writeCaptions(i);
-    case "director": return brain.nextDirectorAction(i);
+  if (!apiKey || !db) return null;
+  const hold = await holdBudget(db, step, userId, videoId);
+  if (!hold) return null;
+
+  const writes: PromiseLike<void>[] = [];
+  const onUsage = (u: Usage) => {
+    // .then sends the query: a Supabase builder that nobody awaits never leaves the server.
+    writes.push(db.from("ai_usage").insert({
+      user_id: userId,
+      video_id: videoId,
+      provider: "anthropic",
+      model: u.model,
+      tokens_in: u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens,
+      tokens_out: u.outputTokens,
+      cost_usd: u.costUsd,
+    }).then(({ error }) => { if (error) Sentry.captureMessage(`ai_usage insert failed: ${error.message}`); }));
+  };
+  const brain = createBrain({ client: anthropicClient(apiKey), budget: { leftUsd: Number(hold.left_usd) }, onUsage });
+  try {
+    return step === "plan" ? await brain.planStory(input as StoryInput) as Steps[K]["output"] | null : await brain.nextDirectorAction(input as DirectorInput) as Steps[K]["output"];
+  } finally {
+    await Promise.all(writes);
+    const { error } = await db.from("ai_usage").delete().eq("id", hold.hold_id); // after the real cost is in: never a moment with neither
+    if (error) Sentry.captureMessage(`ai hold not released: ${error.message}`);
   }
 }

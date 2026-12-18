@@ -2,15 +2,15 @@ import { Check, Sparkles } from "lucide-react";
 
 const BARS = [35, 52, 28, 100, 44, 61, 38];
 const DAYS = ["M", "T", "W", "T", "F", "S", "S"];
-const REASONS = ["Shows the reward in the first second", "Posted at 6 PM, peak time", "Caption asked a question"];
+const REASONS = ["Opens on the goal", "One clear problem to solve", "Short enough to watch to the end"];
 
 export default function AnalyticsCard() {
   return (
     <div className="w-[300px] rounded-[20px] border border-line bg-surface/95 p-[18px] backdrop-blur lg:w-[316px]">
       <div className="flex items-center justify-between">
-        <span className="font-display text-[15px] font-extrabold text-white">Why it went viral</span>
+        <span className="font-display text-[15px] font-extrabold text-white">What worked</span>
         <span className="rounded-md border border-line px-1.5 py-0.5 text-[10px] font-extrabold tracking-[.12em] text-muted">
-          DEMO
+          EXAMPLE
         </span>
       </div>
       <ul className="mt-4 flex flex-col gap-2">
@@ -37,11 +37,11 @@ export default function AnalyticsCard() {
           </span>
         ))}
       </div>
-      <p className="mt-1.5 text-[11px] font-extrabold text-white">▲ This video · 3.1×</p>
+      <p className="mt-1.5 text-[11px] font-extrabold text-white">Example chart, not real results</p>
       <div className="mt-3 border-t border-line pt-3">
         <p className="flex items-start gap-2 text-[12px] font-semibold text-white">
           <Sparkles size={14} className="mt-0.5 shrink-0" aria-hidden />
-          Next batch copies what worked
+          Next batch builds on what worked
         </p>
       </div>
     </div>

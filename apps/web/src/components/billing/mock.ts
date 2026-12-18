@@ -1,9 +1,18 @@
 import type { PlanId } from "@bloxreel/shared";
 
 export type BillingData = {
-  plan: PlanId;
+  /** null = no running plan (never subscribed, or it ended). Pack videos can still be left. */
+  plan: PlanId | null;
+  yearly: boolean;
+  state: "active" | "past_due" | "pausing" | "paused" | "ending";
+  /** Day the plan renews. "ending": it ends. "pausing": the pause starts. "paused": it starts, and charges, again. */
   renews: string;
+  /** "pausing": the day it starts, and charges, again. */
+  resumes: string | null;
+  /** The same day if it is paused now for 1, 2 or 3 months. */
+  resumeIn: [string, string, string];
   planUsed: number;
+  /** what arrived this month; after a switch in the middle of it, not the plan's full number */
   planTotal: number;
   packVideos: number;
   postsPerDay: number;
@@ -20,8 +29,12 @@ export type CheckoutCfg = {
 
 // Demo data, used when Supabase is not configured.
 export const MOCK_BILLING: BillingData = {
-  plan: "pro",
+  plan: "cheap",
+  yearly: false,
+  state: "active",
   renews: "9 Jan",
+  resumes: null,
+  resumeIn: ["9 Feb", "9 Mar", "9 Apr"],
   planUsed: 12,
   planTotal: 30,
   packVideos: 8,

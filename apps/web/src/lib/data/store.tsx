@@ -4,12 +4,14 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { toast } from "sonner";
 import type { Platform } from "@bloxreel/shared";
 import { isDemo } from "@/lib/env";
+import { createBrowserSupabase } from "@/lib/supabase/client";
+import { cacheKey, clearDashCache } from "./cache";
 import { buildMock, wallClock } from "./mock";
 import {
   addGameAction, approveVideosAction, editCaptionAction, fetchDashboard, rejectVideoAction, removeGameAction,
-  saveSettingsAction, setSlotsAction, unscheduleAction,
+  saveSettingsAction, setLessonWeightAction, setSlotsAction, unscheduleAction,
 } from "./server";
-import { assignSlots, formatSlot } from "./slots";
+import { assignSlots, formatSlot } from "@bloxreel/shared";
 import type { DashboardData, Game, Post, PostingSettings, Stats, TiktokOpts, Video } from "./types";
 
 export type Status = "loading" | "ready" | "error";
@@ -37,23 +39,10 @@ export type Dashboard = DashboardData & Actions & { status: Status; now: number 
 const Ctx = createContext<Dashboard | null>(null);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Out = { ok: true } | { ok: false; error: string };
-const CACHE = "bx-dash-v1";
-const WEIGHTS = "bx-lesson-weights"; // shortcut: lessons table has no weight column yet, so the steer lives in this browser
-const readJson = <T,>(k: string, fallback: T): T => {
-  try {
-    return JSON.parse(localStorage.getItem(k) ?? "") as T;
-  } catch {
-    return fallback;
-  }
-};
 const empty = (): DashboardData => ({
   games: [], videos: [], posts: [], stats: {}, lessons: [], devices: [],
-  account: { email: "", plan: "cheap", videosLeft: 0, packVideos: 0, periodEnd: 0, runwayDays: 0, devicesLinked: 0, socials: [] },
+  account: { id: "", email: "", plan: null, videosLeft: 0, freeVideos: 0, packVideos: 0, runwayDays: 0, devicesLinked: 0, socials: [] },
 });
-const withWeights = (d: DashboardData): DashboardData => {
-  const w = readJson<Record<string, -1 | 0 | 1>>(WEIGHTS, {});
-  return { ...d, lessons: d.lessons.map((l) => ({ ...l, weight: w[l.id] ?? 0 })) };
-};
 const saved = () => (isDemo ? "Saved (demo)" : "Saved");
 
 /** `now` comes from the server layout so server and client build identical mock data. */
@@ -67,25 +56,39 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
     ref.current = data;
   });
 
-  const load = useRef(async (quiet: boolean) => {
+  const have = useRef<"nothing" | "cached" | "fresh">("nothing");
+  const load = useRef(async (quiet: boolean): Promise<void> => {
     if (isDemo) return;
     if (!quiet) setStatus("loading");
-    try {
-      const d = await fetchDashboard();
-      if (!d) throw new Error("no session");
-      setData(withWeights(d));
+    const d = await fetchDashboard().catch(() => undefined);
+    if (d) {
+      have.current = "fresh";
+      setData(d);
       setStatus("ready");
-      localStorage.setItem(CACHE, JSON.stringify(d));
-    } catch {
-      if (!quiet) setStatus("error");
+      try {
+        clearDashCache();
+        localStorage.setItem(cacheKey(d.account.id), JSON.stringify(d));
+      } catch {
+        // storage full or blocked: the next visit just starts without the cached copy
+      }
+      return;
     }
+    if (quiet) return;
+    // null = the session ended, which the saved copy can't fix. A lost connection can live with it.
+    if (d === null || have.current === "nothing") return setStatus("error");
+    setStatus("ready");
+    toast.error("Couldn't refresh. This is your last saved data.", { action: { label: "Retry", onClick: () => void load.current(false) } });
   });
   useEffect(() => {
     if (isDemo) return;
-    const cached = readJson<DashboardData | null>(CACHE, null);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- cached copy paints first, then the fetch replaces it
-    if (cached) setData(withWeights(cached));
-    void load.current(!!cached);
+    // The signed-in user's cached copy paints first, then the fetch replaces it.
+    void createBrowserSupabase()?.auth.getSession().then(({ data: { session } }) => {
+      const raw = session && have.current !== "fresh" && localStorage.getItem(cacheKey(session.user.id));
+      if (!raw) return;
+      setData(JSON.parse(raw) as DashboardData);
+      have.current = "cached";
+    }).catch(() => {}); // broken copy or blocked storage: wait for the fetch
+    void load.current(false);
   }, []);
 
   const actions = useMemo<Actions>(() => {
@@ -100,7 +103,12 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
         if (isDemo || !send) await sleep(120);
         else {
           const r = await send();
-          if (!r.ok) throw new Error(r.error);
+          if (!r.ok) {
+            setData(snap);
+            toast.error(r.error, { action: { label: "Retry", onClick: () => void retry() } });
+            void load.current(true); // refused = this tab is out of date
+            return false;
+          }
           void load.current(true); // swap optimistic ids for the real rows
         }
         if (ok) toast.success(ok);
@@ -137,7 +145,7 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
           }),
           msg,
           () => a.approve(ids, tiktok),
-          () => approveVideosAction({ items: vids.map((v, i) => ({ videoId: v.id, slotAt: slots[i] })), tiktok }),
+          () => approveVideosAction({ videoIds: vids.map((v) => v.id), tiktok }),
         );
         return slots;
       },
@@ -221,10 +229,8 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
           () => a.saveSettings(gameId, settings, extra),
           () => saveSettingsAction({ gameId, settings, platforms: extra?.platforms, autopilot: extra?.autopilot }),
         ),
-      setLessonWeight: (id, weight) => {
-        if (!isDemo) localStorage.setItem(WEIGHTS, JSON.stringify({ ...readJson(WEIGHTS, {}), [id]: weight }));
-        return commit((s) => ({ ...s, lessons: s.lessons.map((l) => (l.id === id ? { ...l, weight } : l)) }), null, () => a.setLessonWeight(id, weight));
-      },
+      setLessonWeight: (id, weight) =>
+        commit((s) => ({ ...s, lessons: s.lessons.map((l) => (l.id === id ? { ...l, weight } : l)) }), null, () => a.setLessonWeight(id, weight), () => setLessonWeightAction({ lessonId: id, weight })),
       async addGame(name, placeId) {
         let id = `place-${placeId}`;
         const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -238,8 +244,8 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
         }
         const game: Game = {
           id, name, placeId, autopilot: false,
-          platforms: ref.current.account.socials.filter((x) => x.connected).map((x) => x.platform),
-          settings: { times: ["18:00"], perDay: 1, timezone, tiktok: null },
+          platforms: ref.current.account.socials.filter((x) => x.connected && x.set === 1).map((x) => x.platform),
+          settings: { times: ["18:00"], perDay: 1, timezone, tiktok: null, socialSet: 1 },
         };
         await commit((s) => ({ ...s, games: [...s.games, game] }), "Game added. Open it in Studio from the desktop app to make videos.", () => a.addGame(name, placeId));
         return id;

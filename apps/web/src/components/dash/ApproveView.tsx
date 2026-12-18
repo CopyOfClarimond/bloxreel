@@ -1,18 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Check } from "lucide-react";
-import { FORMATS } from "@bloxreel/shared";
+import { FORMATS, LIMITS, socialSets } from "@bloxreel/shared";
+import { gameSocials, upgradeHref } from "@/lib/data/plan";
 import { useDashboard, useGameData } from "@/lib/data/store";
 import type { TikTokPrivacy, TiktokOpts } from "@/lib/data/types";
 import { reducedMotion } from "@/lib/motion";
 import { flyTo } from "./flight";
+import FreeVideoCard from "./FreeVideoCard";
+import { freeVideoState, hasPlan, isMaking } from "./freeVideo";
 import Overlay from "./Overlay";
-import { DEFAULT_TIKTOK, PrivacySelect } from "./TikTokSection";
+import { PrivacySelect, savedTiktok } from "./TikTokSection";
 import VideoSheet from "./VideoSheet";
 import VideoThumb from "./VideoThumb";
-import { ErrorState, Skeleton, useBusy } from "./ui";
+import { usePoll } from "./usePoll";
+import { Empty, ErrorState, Skeleton, useBusy } from "./ui";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -36,10 +41,15 @@ export default function ApproveView() {
   const { gameId } = useParams<{ gameId: string }>();
   const d = useDashboard();
   const { game, awaiting } = useGameData(gameId);
-  const handle = d.account.socials.find((s) => s.platform === "tiktok")?.handle ?? "@you";
+  const all = d.videos.filter((v) => v.gameId === gameId);
+  const making = all.filter(isMaking);
+  usePoll(making.length > 0, 15_000); // finished videos show up without a refresh
+  const socials = game ? gameSocials(d.account, game) : [];
+  const handle = socials.find((s) => s.platform === "tiktok")?.handle ?? "@you";
   const [busy, run] = useBusy();
   const [select, setSelect] = useState(false);
-  const [picked, setPicked] = useState<string[]>([]);
+  const [chosen, setPicked] = useState<string[]>([]);
+  const picked = chosen.filter((id) => awaiting.some((v) => v.id === id)); // a rejected video drops out
   const [openId, setOpenId] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<string[]>([]);
   const [privacy, setPrivacy] = useState<TikTokPrivacy | null>(null);
@@ -54,7 +64,15 @@ export default function ApproveView() {
       </div>
     );
 
-  const hasTt = game.platforms.includes("tiktok");
+  // Only connected accounts can post, whatever the game's saved platforms say.
+  const setLocked = game.settings.socialSet > socialSets(d.account.plan);
+  const anyOn = socials.some((s) => s.connected);
+  const live = setLocked ? [] : game.platforms.filter((p) => socials.some((s) => s.platform === p && s.connected));
+  const hasTt = live.includes("tiktok");
+  const tooMany = picked.length > LIMITS.maxBatchSize;
+  const nonTrial = making.filter((v) => !v.isTrial).length;
+  // Newest first from the server: a failure is news only until a newer video exists.
+  const failed = all.length > 0 && all[0].status === "failed" && !all[0].isTrial;
   const open = awaiting.find((v) => v.id === openId);
 
   async function approveWithFlight(ids: string[], opts: TiktokOpts | null) {
@@ -71,10 +89,20 @@ export default function ApproveView() {
   }
 
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-  const bulkOpts: TiktokOpts | null = hasTt ? { ...(game.settings.tiktok ?? DEFAULT_TIKTOK), privacy } : null;
+  const bulkOpts: TiktokOpts | null = hasTt ? { ...savedTiktok(game.settings.tiktok), privacy } : null;
 
   return (
     <div>
+      <FreeVideoCard gameId={game.id} hasPlan={hasPlan(d.account)} />
+      {nonTrial > 0 && <p role="status" className="mb-4 text-sm font-semibold text-muted tabular-nums">{nonTrial} {nonTrial === 1 ? "video is" : "videos are"} being made. This page updates by itself.</p>}
+      {failed && <p role="status" className="mb-4 rounded-[16px] border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm text-amber-200">Your last video didn&apos;t work out. Film it again from the app.</p>}
+      {live.length === 0 && awaiting.length > 0 && (
+        <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-[16px] border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm text-amber-200">
+          <span className="mr-auto font-semibold">{setLocked ? "This game posts to account set 2, which needs Studio. Pick set 1 in its settings, or upgrade." : anyOn ? "Turn on a connected platform for this game to approve videos." : "Connect TikTok, YouTube or Instagram to approve videos."}</span>
+          {setLocked && <Link href={upgradeHref(d.account.plan)} className="btn btn-quiet">See plans</Link>}
+          <Link href={anyOn || setLocked ? `/app/games/${game.id}/settings` : "/app/socials"} className="btn btn-quiet">{anyOn || setLocked ? "Open settings" : "Connect"}</Link>
+        </div>
+      )}
       {prompt && (
         <div role="status" className="anim-in mb-4 flex flex-wrap items-center gap-3 rounded-[16px] border border-line bg-surface px-4 py-3 text-sm">
           <span className="mr-auto font-semibold">Save these as this game&apos;s posting settings?</span>
@@ -84,7 +112,12 @@ export default function ApproveView() {
       )}
 
       {awaiting.length === 0 ? (
-        <CaughtUp />
+        making.length || freeVideoState(all) ? null : all.length ? <CaughtUp /> : (
+          <>
+            <Empty title="No videos yet" text={d.account.devicesLinked ? "Open this game in Roblox Studio, then press Film in the BloxReel app." : "Videos are filmed on your PC. Get the app and link it first."} />
+            {!d.account.devicesLinked && <Link href="/app/start" className="btn btn-block mx-auto mt-4 flex w-fit">Set up my PC</Link>}
+          </>
+        )
       ) : (
         <>
           <div className="mb-4 flex items-center justify-between">
@@ -103,12 +136,12 @@ export default function ApproveView() {
                   className={`anim-item group relative rounded-[20px] border bg-surface p-2 shadow-card transition-colors duration-150 ${on ? "border-white/50" : "border-line"}`}
                 >
                   <button
-                    type="button" disabled={leaving.includes(v.id)} aria-label={`${select ? "Select" : "Open"} ${v.hookText}`}
+                    type="button" disabled={leaving.includes(v.id)}
                     onClick={() => (select ? toggle(v.id) : setOpenId(v.id))}
                     className="block w-full text-left transition-transform duration-150 active:scale-[0.97]"
                   >
                     <span className="block overflow-hidden rounded-[12px]"><VideoThumb id={v.id} hookText={v.hookText} /></span>
-                    <span className="mt-2 line-clamp-2 block px-1 text-sm font-semibold leading-snug">{v.hookText}</span>
+                    <span className="mt-2 line-clamp-2 block px-1 text-sm font-semibold leading-snug"><span className="sr-only">{select ? "Select" : "Open"} </span>{v.hookText}</span>
                     <span className="block px-1 pb-1 text-xs tabular-nums text-muted">{FORMATS.find((f) => f.id === v.format)?.name} · {v.durationS}s</span>
                   </button>
                   <button
@@ -127,6 +160,7 @@ export default function ApproveView() {
       {picked.length > 0 && (
         <div role="region" aria-label="Bulk actions" className="anim-in sticky bottom-4 z-20 mx-auto mt-6 flex max-w-2xl flex-wrap items-center gap-3 rounded-[20px] border border-line bg-surface px-4 py-3 shadow-card">
           <span className="text-sm font-semibold tabular-nums">{picked.length} selected</span>
+          {tooMany && <span role="status" className="text-sm text-amber-300">Approve up to {LIMITS.maxBatchSize} at a time.</span>}
           {hasTt && (
             <label className="flex items-center gap-2 text-sm text-muted">
               Choose TikTok privacy
@@ -134,10 +168,10 @@ export default function ApproveView() {
             </label>
           )}
           <button
-            type="button" className="btn btn-block ml-auto" disabled={busy || (hasTt && !privacy)}
+            type="button" className="btn btn-block ml-auto" disabled={busy || tooMany || !live.length || (hasTt && !privacy)}
             onClick={() => run(() => approveWithFlight(picked, bulkOpts))}
           >
-            Approve selected
+            {busy ? "Approving…" : "Approve selected"}
           </button>
         </div>
       )}
@@ -146,7 +180,7 @@ export default function ApproveView() {
         <Overlay side="sheet" label="Review video" onClose={() => setOpenId(null)}>
           {(close) => (
             <VideoSheet
-              key={open.id} video={open} game={game} handle={handle} close={close} busyExternal={busy}
+              key={open.id} video={open} game={{ ...game, platforms: live }} handle={handle} close={close} busyExternal={busy}
               onApprove={(o) => (close(), void run(() => approveWithFlight([open.id], o)))}
               onReject={() => void d.reject(open.id)}
             />

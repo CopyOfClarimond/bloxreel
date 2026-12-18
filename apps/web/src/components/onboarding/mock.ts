@@ -4,19 +4,19 @@ export const DEMO_DEVICE_NAME = "Alex's PC";
 export const DOWNLOAD_URL = "/download/BloxReel-Setup.exe";
 
 export type Device = { id: string; name: string; os: string; lastSeen: string };
-export const MOCK_DEVICES: Device[] = [{ id: "d1", name: "Alex's PC", os: "Windows 11", lastSeen: "2 min ago" }];
 
 export type Platform = "youtube" | "tiktok" | "instagram";
 export type SocialStatus = "connected" | "reconnect" | "none";
-export type Social = { platform: Platform; label: string; handle: string | null; status: SocialStatus; note?: string; uses: string[] };
+export type Social = { platform: Platform; set: 1 | 2; id?: string; label: string; handle: string | null; status: SocialStatus; note?: string; uses: string[] };
 
 const USES = ["Post videos you approve", "Read post stats (views, likes)", "Never your DMs or your followers list"];
 
 export const MOCK_SOCIALS: Social[] = [
-  { platform: "youtube", label: "YouTube", handle: "@alexsgames", status: "connected", uses: USES },
-  { platform: "tiktok", label: "TikTok", handle: "@alex.plays", status: "reconnect", uses: USES },
+  { platform: "youtube", set: 1, label: "YouTube", handle: "@alexsgames", status: "connected", uses: USES },
+  { platform: "tiktok", set: 1, label: "TikTok", handle: "@alex.plays", status: "reconnect", uses: USES },
   {
     platform: "instagram",
+    set: 1,
     label: "Instagram",
     handle: null,
     status: "none",

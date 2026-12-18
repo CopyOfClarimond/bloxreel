@@ -1,15 +1,21 @@
 import type { Deps } from "../deps";
+import { prepareForApproval } from "./approve";
+import { failVideo } from "./common";
 import { accountCode } from "./validate";
 
 export type RenderOutcome = { ok: boolean; reason?: string };
 
 export async function renderTrial(d: Deps, videoId: string): Promise<RenderOutcome> {
   const v = await d.db.getVideo(videoId);
-  if (!v || !v.isTrial || ["ready", "failed", "refunded", "posted"].includes(v.status)) return { ok: false, reason: "not renderable" };
+  if (!v || !v.isTrial || !["uploading", "validating"].includes(v.status)) return { ok: false, reason: "not renderable" };
   const clips = await d.db.listClipKeys(v.id);
-  if (!clips.length) return { ok: false, reason: "no clips" };
+  if (!clips.length || !v.recipe) {
+    const reason = clips.length ? "no recipe" : "no clips";
+    await failVideo(d, v.id, reason); // a retry cannot fix this: fail now instead of hanging in "validating"
+    return { ok: false, reason };
+  }
 
-  await d.db.markVideo(v.id, { status: "validating" });
+  if (!(await d.db.markVideo(v.id, { status: "validating" }, ["uploading", "validating"]))) return { ok: false, reason: "not renderable" };
   const base = `u/${v.userId}/v/${v.id}`;
   const masterKey = `${base}/master.mp4`;
   const previewKey = `${base}/preview.mp4`;
@@ -35,6 +41,8 @@ export async function renderTrial(d: Deps, videoId: string): Promise<RenderOutco
     return { durationS: r.durationS, masterBytes: head?.size ?? 0 };
   });
 
-  await d.db.markVideo(v.id, { status: "ready", masterKey, previewKey, bytes: masterBytes, durationS });
+  if (!(await d.db.markVideo(v.id, { status: "ready", masterKey, previewKey, bytes: masterBytes, durationS }, ["validating"]))) return { ok: false, reason: "closed while rendering" };
+  // Paid while it was rendering: unlock now. Best effort, the hourly sweep does it too.
+  await prepareForApproval(d, v.id).catch((e: unknown) => d.logger.warn("unlock failed", { videoId: v.id, error: e instanceof Error ? e.message : String(e) }));
   return { ok: true };
 }

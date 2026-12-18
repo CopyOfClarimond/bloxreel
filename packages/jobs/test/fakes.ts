@@ -1,6 +1,6 @@
 import type { Metrics, Platform, PlatformAdapter, PublishInput, StatusResult } from "@bloxreel/platforms";
 import type {
-  Db, Deps, KillSwitch, NudgeTarget, UnpaidTrialVideo, PostRow, RenewingSub, RunwayGame, SocialRow, StatsTarget, VideoRow, WeeklyTotals,
+  ApproveResult, CloseResult, Db, Deps, DraftPost, GamePosting, KillSwitch, NudgeTarget, UnpaidTrialVideo, PostRow, RenewingSub, RunwayGame, SocialRow, StatsTarget, VideoRow, WeeklyTotals,
 } from "../src/deps";
 
 export const T0 = Date.parse("2026-12-14T09:00:00Z");
@@ -46,13 +46,32 @@ export class FakeDb implements Db {
 
   async getPost(id: string) { return this.posts.get(id) ?? null; }
   async getDuePosts(now: number, limit: number) {
-    return [...this.posts.values()].filter((p) => p.status === "scheduled" && p.slotAt !== null && p.slotAt <= now && p.socialAccountId).slice(0, limit);
+    return [...this.posts.values()].filter((p) => p.status === "scheduled" && p.slotAt !== null && p.slotAt <= now).slice(0, limit);
   }
   async markPost(id: string, patch: Partial<PostRow>) { this.posts.set(id, { ...this.posts.get(id)!, ...patch }); }
+  runs = new Map<string, string>();
+  async claimPost(id: string, runId: string) {
+    const p = this.posts.get(id);
+    const due = p?.status === "scheduled" && p.slotAt !== null && p.slotAt <= this.now();
+    if (!p || !(due || (p.status === "publishing" && this.runs.get(id) === runId))) return false;
+    this.runs.set(id, runId);
+    this.posts.set(id, { ...p, status: "publishing", attempts: p.attempts + 1, lastError: null });
+    return true;
+  }
+  async listStuckPosts() { return [...this.posts.values()].filter((p) => p.status === "publishing"); }
   async listPostsForStats() { return this.statsTargets; }
   async insertMetric(postId: string, _u: string, checkpoint: string, metrics: Metrics) { this.metrics.push({ postId, checkpoint, metrics }); }
   async getSocial(id: string) { return this.socials.get(id) ?? null; }
   async markSocial(id: string, status: SocialRow["status"]) { this.socials.set(id, { ...this.socials.get(id)!, status }); }
+  staleSocials: { id: string; userId: string; zernioAccountId: string | null }[] = [];
+  async listStaleSocials() { return this.staleSocials; }
+  disconnected: string[] = [];
+  async disconnectSocials(_u: string, ids: string[]) { this.disconnected.push(...ids); }
+  async listSocialProfiles() { return ["prof1"]; }
+  async knownZernioIds(ids: string[]) { return new Set(ids.filter((id) => [...this.socials.values()].some((s) => s.zernioAccountId === id))); }
+  async forgetOrphanStats() {}
+  mailOff = new Set<string>();
+  async optionalMailToken(id: string) { return this.mailOff.has(id) ? null : `tok-${id}`; }
   async getUser(id: string) { return this.users.get(id) ?? null; }
   async claimEmail(u: string, k: string, r: string) {
     const key = `${u}|${k}|${r}`;
@@ -67,17 +86,59 @@ export class FakeDb implements Db {
   async claimOnce(key: string) { if (this.onces.has(key)) return false; this.onces.add(key); return true; }
   async audit(_u: string | null, action: string) { this.audits.push(action); }
   async getVideo(id: string) { return this.videos.get(id) ?? null; }
-  async markVideo(id: string, patch: Partial<VideoRow> & { error?: string | null }) {
+  async markVideo(id: string, patch: Partial<VideoRow> & { error?: string | null }, onlyIf?: string[]) {
     const { error: _e, ...rest } = patch;
-    this.videos.set(id, { ...this.videos.get(id)!, ...rest });
+    const v = this.videos.get(id)!;
+    if (onlyIf && !onlyIf.includes(v.status)) return false;
+    this.videos.set(id, { ...v, ...rest });
+    return true;
   }
-  async refundVideo(id: string) { this.refunds.push(id); return true; }
+  closes: { id: string; cap: number | null }[] = [];
+  async closeVideo(id: string, from: string[], _r: string, cap: number | null): Promise<CloseResult> {
+    const v = this.videos.get(id);
+    if (!v) return "not_found";
+    if (!from.includes(v.status)) return "bad_status";
+    this.closes.push({ id, cap });
+    this.refunds.push(id);
+    this.videos.set(id, { ...v, status: "failed" });
+    return "ok";
+  }
+  paid = false;
+  async hasPaid() { return this.paid; }
+  async listReadyVideos() { return [...this.videos.values()].filter((v) => v.status === "ready").map((v) => v.id); }
+  posting: GamePosting = { gameName: "Pet Hatch!", autopilot: false, platforms: ["youtube", "tiktok"], times: ["18:00"], perDay: 1, timezone: "UTC", introTemplate: false };
+  async getGamePosting() { return this.posting; }
+  slots: number[] = [];
+  async listGameSlots() { return this.slots; }
+  drafts: DraftPost[] = [];
+  async createDraftPosts(_v: VideoRow, drafts: DraftPost[]) {
+    for (const p of drafts) if (!this.drafts.some((x) => x.platform === p.platform)) this.drafts.push(p);
+  }
+  approveResults: ApproveResult[] = [];
+  approved: number[] = [];
+  async approveVideo(_u: string, id: string, slotAt: number): Promise<ApproveResult> {
+    const r = this.approveResults.shift() ?? "ok";
+    if (r === "ok") {
+      this.approved.push(slotAt);
+      this.videos.set(id, { ...this.videos.get(id)!, status: "approved" });
+    }
+    return r;
+  }
+  deadMasters: { videoId: string; keys: string[] }[] = [];
+  async listDeadMasters() { return this.deadMasters; }
+  trash: { id: number; prefix: string }[] = [];
+  async listTrash() { return this.trash; }
+  async deleteTrash(id: number) { this.trash = this.trash.filter((t) => t.id !== id); }
+  async grantYearlyCredits() { return 0; }
   async addUploadStrike() { return ++this.strikes; }
   async listClipKeys() { return this.clips; }
   async listStuckVideos() { return this.stuck; }
   async listOldRawClips() { return this.oldClips; }
   async deleteMoments(ids: string[]) { this.deletedMoments.push(...ids); }
   async listOldTrialPreviews() { return this.oldPreviews; }
+  leftover: { userId: string; profileId: string }[] = [];
+  async listLeftoverProfiles() { return this.leftover; }
+  async clearProfile(id: string) { this.leftover = this.leftover.filter((p) => p.userId !== id); }
   async listSoftDeletedUsers() { return this.softDeleted; }
   async hardDeleteUser(id: string) { this.hardDeleted.push(id); }
   async listRenewingSubs() { return this.renewing; }
@@ -102,7 +163,8 @@ export class FakeAdapter implements PlatformAdapter {
   constructor(public platform: Platform = "tiktok") {}
   async publish(i: PublishInput) { this.calls.push(i); return this.publishImpl(i); }
   async checkStatus() { return this.statusImpl(); }
-  async stats(): Promise<Metrics> { return { views: 10, likes: 1, comments: 0, shares: 0 }; }
+  statsCtx: unknown[] = [];
+  async stats(_id: string, ctx?: unknown): Promise<Metrics> { this.statsCtx.push(ctx); return { views: 10, likes: 1, comments: 0, shares: 0 }; }
 }
 
 export const platformError = (kind: string) => Object.assign(new Error(`tiktok: ${kind}`), { name: "PlatformError", kind });
@@ -110,7 +172,7 @@ export const platformError = (kind: string) => Object.assign(new Error(`tiktok: 
 export function makeDeps(over: Partial<Deps> = {}) {
   const db = new FakeDb();
   const adapter = new FakeAdapter();
-  const sent: { template: string; to: string; data: object }[] = [];
+  const sent: { template: string; to: string; data: object; unsubToken?: string }[] = [];
   const deleted: string[] = [];
   const deletedPrefixes: string[] = [];
   const deps: Deps = {
@@ -130,7 +192,9 @@ export function makeDeps(over: Partial<Deps> = {}) {
       renderTrial: async () => ({ durationS: 20 }),
     },
     platforms: { tiktok: adapter, youtube: new FakeAdapter("youtube"), instagram: new FakeAdapter("instagram") },
-    sendEmail: async (template, to, data) => { sent.push({ template, to, data }); },
+    deleteSocialProfile: async () => {},
+    zernioAccounts: { list: async () => [], remove: async () => {} },
+    sendEmail: async (template, to, data, unsubToken) => { sent.push({ template, to, data, unsubToken }); },
     brain: { writePostCopy: async () => {} },
     logger: { info() {}, warn() {}, error() {} },
     config: { maxUploadBytes: 200 * 1024 * 1024, dailySpendAlertUsd: 50, opsEmails: ["ops@x.io"], postingEnabled: true },

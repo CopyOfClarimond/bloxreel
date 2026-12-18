@@ -1,6 +1,6 @@
-import { PLANS } from "@bloxreel/shared";
+import { PLANS, type PlanId } from "@bloxreel/shared";
 // Deterministic demo data: seeded PRNG, fixed "today", no Math.random.
-export type Plan = "cheap" | "pro" | "none";
+export type Plan = PlanId | "none";
 export type Status = "active" | "past_due" | "blocked";
 export type Platform = "TikTok" | "YouTube Shorts" | "Instagram Reels";
 export type KillState = "off" | "batches" | "signups" | "all";
@@ -35,15 +35,15 @@ const names = ["blox", "pixel", "noob", "obby", "tycoon", "sim", "dash", "pogo",
 const doms = ["gmail.com", "outlook.com", "proton.me", "icloud.com"];
 
 export const mockUsers: AdminUserRow[] = Array.from({ length: 40 }, (_, i) => {
-  const plan: Plan = pick(["cheap", "cheap", "pro", "none"] as const);
+  const plan: Plan = pick(["cheap", "cheap", "pro", "studio", "none"] as const);
   const status: Status = r() < 0.1 ? "blocked" : r() < 0.15 ? "past_due" : "active";
-  const videos = plan === "none" ? Math.floor(r() * 2) : Math.floor(r() * 30);
+  const videos = plan === "none" ? Math.floor(r() * 4) : Math.floor(r() * PLANS[plan].videosPerMonth);
   return {
     id: `u${i + 1}`,
     email: `${pick(names)}${Math.floor(r() * 900 + 100)}@${pick(doms)}`,
     plan,
     videos,
-    spend: Math.round(videos * (plan === "pro" ? 0.9 : 0.25) * (0.7 + r() * 0.6) * 100) / 100,
+    spend: Math.round(videos * 0.09 * (0.7 + r() * 0.6) * 100) / 100,
     status,
     joined: new Date(NOW - Math.floor(r() * 120) * DAY).toISOString().slice(0, 10),
     strikes: r() < 0.15 ? Math.ceil(r() * 3) : 0,
@@ -74,5 +74,6 @@ export const mockReviews = [
 ] as const;
 
 export const mockKill: KillState = "off";
-export const PLAN_PRICE: Record<Plan, number> = { cheap: PLANS.cheap.priceMonthlyUsd, pro: PLANS.pro.priceMonthlyUsd, none: 0 };
+export const PLAN_PRICE: Record<Plan, number> = { cheap: PLANS.cheap.priceMonthlyUsd, pro: PLANS.pro.priceMonthlyUsd, studio: PLANS.studio.priceMonthlyUsd, none: 0 };
+export const planLabel = (p: Plan) => (p === "none" ? "-" : PLANS[p].label);
 export const fmtTime = (iso: string) => iso.slice(0, 16).replace("T", " ") + " UTC";

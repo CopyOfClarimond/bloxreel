@@ -1,9 +1,11 @@
 "use server";
 
+import { isPlanId, PLAN_IDS, PLANS } from "@bloxreel/shared";
 import { z } from "zod";
 import { isDemo } from "@/lib/env";
 import { limit } from "@/lib/ratelimit";
-import { paddleClient, priceFor } from "@/lib/server/paddle";
+import { addMonth, paddleClient, priceFor } from "@/lib/server/paddle";
+import { planBlocked, PRO_REFUSED } from "@/lib/server/pro";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import { createServerSupabase } from "@/lib/supabase/server";
 
@@ -14,7 +16,7 @@ const cancelSchema = z.object({
   note: z.string().max(300).optional(),
 });
 const pauseSchema = z.object({ months: z.union([z.literal(1), z.literal(2), z.literal(3)]) });
-const planSchema = z.object({ plan: z.enum(["cheap", "pro"]) });
+const planSchema = z.object({ plan: z.enum(PLAN_IDS) });
 const packSchema = z.object({ packId: z.enum(["pack10", "pack30", "pack90"]) });
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -29,7 +31,7 @@ async function mine() {
   const paddle = paddleClient();
   if (!sb || !data.user || !db || !paddle) return null;
   const { data: sub } = await db
-    .from("subscriptions").select("paddle_subscription_id,plan,billing_interval")
+    .from("subscriptions").select("paddle_subscription_id,plan,billing_interval,status,current_period_end,resumes_at")
     .eq("user_id", data.user.id).in("status", ["active", "past_due", "paused"]).order("updated_at", { ascending: false }).limit(1).maybeSingle();
   return { id: data.user.id, db, paddle, sub };
 }
@@ -53,7 +55,10 @@ export async function cancelPlan(input: unknown): Promise<Result> {
   if (!p.success) return bad;
   if (isDemo) return { ok: true };
   return withSub(async (c, subId) => {
-    await c.paddle.subscriptions.cancel(subId, { effectiveFrom: "next_billing_period" });
+    const paused = c.sub!.status === "paused";
+    // Paddle keeps one planned change: a pause that has not started yet goes first. A paused plan can only be cancelled at once.
+    if (c.sub!.resumes_at && !paused) await c.paddle.subscriptions.update(subId, { scheduledChange: null });
+    await c.paddle.subscriptions.cancel(subId, { effectiveFrom: paused ? "immediately" : "next_billing_period" });
     await c.db.from("audit_log").insert({ user_id: c.id, action: "billing.cancel", meta: p.data });
   });
 }
@@ -63,9 +68,10 @@ export async function pausePlan(input: unknown): Promise<Result> {
   if (!p.success) return bad;
   if (isDemo) return { ok: true };
   return withSub(async (c, subId) => {
-    const resume = new Date();
-    resume.setUTCMonth(resume.getUTCMonth() + p.data.months);
-    await c.paddle.subscriptions.pause(subId, { effectiveFrom: "next_billing_period", resumeAt: resume.toISOString() });
+    const end = c.sub!.current_period_end;
+    if (!end || c.sub!.status === "paused") throw new Error("nothing to pause");
+    // From the renewal date, as the page shows (getBilling uses the same sum): the pause itself starts there.
+    await c.paddle.subscriptions.pause(subId, { effectiveFrom: "next_billing_period", resumeAt: addMonth(new Date(end).toISOString(), p.data.months) });
     await c.db.from("audit_log").insert({ user_id: c.id, action: "billing.pause", meta: p.data });
   });
 }
@@ -74,10 +80,14 @@ export async function changePlan(input: unknown): Promise<Result> {
   const p = planSchema.safeParse(input);
   if (!p.success) return bad;
   if (isDemo) return { ok: true };
-  return withSub(async (c, subId, _plan, interval) => {
+  if (planBlocked(p.data.plan)) return { ok: false, error: PRO_REFUSED };
+  return withSub(async (c, subId, plan, interval) => {
     const priceId = priceFor(p.data.plan, interval === "year" ? "yearly" : "monthly");
     if (!priceId) throw new Error("price not configured");
-    await c.paddle.subscriptions.update(subId, { items: [{ priceId, quantity: 1 }], prorationBillingMode: "prorated_immediately" });
+    // Bigger: pay the difference for the days left now, the webhook adds the extra videos. Smaller: nothing is charged or paid back, this
+    // month's videos stay. With money back, someone could use a big plan's videos and switch down the same day.
+    const up = !isPlanId(plan) || PLANS[p.data.plan].priceMonthlyUsd > PLANS[plan].priceMonthlyUsd;
+    await c.paddle.subscriptions.update(subId, { items: [{ priceId, quantity: 1 }], prorationBillingMode: up ? "prorated_immediately" : "do_not_bill" });
     await c.db.from("audit_log").insert({ user_id: c.id, action: "billing.change_plan", meta: p.data });
   });
 }
@@ -98,6 +108,7 @@ export async function sendFeedback(input: unknown): Promise<Result> {
   if (isDemo) return { ok: true };
   const c = await mine();
   if (!c) return down;
+  if (!(await limit("billing", c.id)).ok) return { ok: false, error: "Too many requests. Try again later." };
   await c.db.from("audit_log").insert({ user_id: c.id, action: "billing.feedback", meta: p.data });
   return { ok: true };
 }

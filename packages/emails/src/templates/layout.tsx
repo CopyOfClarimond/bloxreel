@@ -1,14 +1,15 @@
 import type { ReactNode } from "react";
-import { Body, Button, Container, Head, Html, Preview, Text } from "@react-email/components";
+import { Body, Button, Container, Head, Heading, Html, Preview, Text } from "@react-email/components";
 
 export const ACCENT = "#34d399";
 const font = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
-export type Base = { companyName?: string; companyAddress?: string };
+/** unsubscribeUrl: this user's own link; the jobs add it to every mail people can turn off. */
+export type Base = { companyName?: string; companyAddress?: string; unsubscribeUrl?: string };
 
 export function Layout(p: Base & { preview: string; why: string; children: ReactNode }) {
-  const name = p.companyName ?? process.env.COMPANY_NAME ?? "{{COMPANY_NAME}}";
-  const addr = p.companyAddress ?? process.env.COMPANY_ADDRESS ?? "{{COMPANY_ADDRESS}}";
+  // Unset = left out. A placeholder must never reach an inbox.
+  const sender = [p.companyName || process.env.COMPANY_NAME || "BloxReel", p.companyAddress || process.env.COMPANY_ADDRESS].filter(Boolean).join(", ");
   return (
     <Html lang="en">
       <Head />
@@ -16,10 +17,16 @@ export function Layout(p: Base & { preview: string; why: string; children: React
       <Body style={{ margin: 0, padding: "24px 12px", backgroundColor: "#f4f4f5", fontFamily: font, color: "#18181b" }}>
         <Container style={{ maxWidth: 560, margin: "0 auto", backgroundColor: "#ffffff", borderRadius: 8, padding: "32px 28px" }}>
           {p.children}
-          <Text style={{ fontSize: 12, lineHeight: "18px", color: "#71717a", marginTop: 32, marginBottom: 0 }}>
+          <Text style={{ fontSize: 12, lineHeight: "18px", color: "#52525b", marginTop: 32, marginBottom: 0 }}>
             {p.why}
             <br />
-            {name}, {addr}
+            {sender}
+            {p.unsubscribeUrl && (
+              <>
+                <br />
+                <a href={p.unsubscribeUrl} style={{ color: "#52525b" }}>Unsubscribe from emails like this</a>
+              </>
+            )}
           </Text>
         </Container>
       </Body>
@@ -28,7 +35,7 @@ export function Layout(p: Base & { preview: string; why: string; children: React
 }
 
 export const H = ({ children }: { children: ReactNode }) => (
-  <Text style={{ fontSize: 22, fontWeight: 700, lineHeight: "28px", margin: "0 0 12px" }}>{children}</Text>
+  <Heading as="h1" style={{ fontSize: 22, fontWeight: 700, lineHeight: "28px", margin: "0 0 12px" }}>{children}</Heading>
 );
 export const P = ({ children, muted }: { children: ReactNode; muted?: boolean }) => (
   <Text style={{ fontSize: 15, lineHeight: "24px", margin: "0 0 16px", color: muted ? "#52525b" : "#18181b" }}>{children}</Text>

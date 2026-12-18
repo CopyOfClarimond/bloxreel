@@ -1,20 +1,13 @@
 "use client";
 
 import { Check, Clapperboard, Download, Gamepad2, Monitor } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import ObStyles, { btn, card } from "@/components/onboarding/Styles";
+import { usePoll } from "@/components/dash/usePoll";
 import { DOWNLOAD_URL } from "@/components/onboarding/mock";
+import { useDevice } from "@/components/onboarding/useDevice";
+import { useDashboard } from "@/lib/data/store";
 import { isDemo } from "@/lib/env";
-
-const mq = () => window.matchMedia("(pointer: coarse)");
-const subscribe = (cb: () => void) => {
-  const m = mq();
-  m.addEventListener("change", cb);
-  return () => m.removeEventListener("change", cb);
-};
-// null on the server and during hydration: render a reserved-height shell so nothing shifts.
-const useDevice = () =>
-  useSyncExternalStore<"mobile" | "desktop" | null>(subscribe, () => (mq().matches ? "mobile" : "desktop"), () => null);
 
 export default function StartClient({ email }: { email: string }) {
   const device = useDevice();
@@ -31,11 +24,12 @@ export default function StartClient({ email }: { email: string }) {
 
 function Mobile({ email }: { email: string }) {
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
-  const [copied, setCopied] = useState(false);
+  const [err, setErr] = useState("");
+  const [copied, setCopied] = useState<"" | "ok" | "failed">("");
   const steps = [
     { Icon: Download, text: "Download the app" },
     { Icon: Gamepad2, text: "Open your game in Studio" },
-    { Icon: Clapperboard, text: "Get your free video" },
+    { Icon: Clapperboard, text: "Get your 3 free videos" },
   ];
 
   async function send() {
@@ -44,18 +38,27 @@ function Mobile({ email }: { email: string }) {
       const r = await fetch("/api/send-download-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: isDemo ? "you@studio.com" : email }),
+        body: "{}", // the server mails the signed-in address
       });
+      if (!r.ok) {
+        const e = ((await r.json().catch(() => null)) as { error?: string } | null)?.error;
+        setErr(r.status === 429 ? "You already got this email 3 times today. Check your spam folder or copy the link." : r.status === 401 ? "Your sign-in ended. Reload the page and sign in again." : r.status >= 502 && e ? e : "Could not send it. Try again or copy the link.");
+      }
       setState(r.ok ? "sent" : "error");
     } catch {
+      setErr("No connection. Check your internet and try again.");
       setState("error");
     }
   }
 
   async function copy() {
-    await navigator.clipboard?.writeText(location.origin + DOWNLOAD_URL).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    try {
+      await navigator.clipboard.writeText(location.origin + DOWNLOAD_URL);
+      setCopied("ok");
+      setTimeout(() => setCopied(""), 1800);
+    } catch {
+      setCopied("failed"); // clipboard blocked: show the link so it can be copied by hand
+    }
   }
 
   return (
@@ -85,25 +88,34 @@ function Mobile({ email }: { email: string }) {
               Sent ✓ Check your inbox
             </>
           )}
-          {state === "error" && "Retry"}
+          {state === "error" && "Try again"}
           {state === "idle" && "Email me the link"}
         </button>
         {state === "error" && (
           <p role="alert" className="text-center text-[14px] text-red-300">
-            Could not send it. Try again.
+            {err}
           </p>
         )}
         <button type="button" className={btn} onClick={copy}>
-          {copied ? "Copied" : "Copy link"}
+          {copied === "ok" ? "Copied" : "Copy link"}
         </button>
+        {copied === "failed" && (
+          <p role="status" className="select-all break-all text-center text-[13px] text-muted">
+            {location.origin + DOWNLOAD_URL}
+          </p>
+        )}
+        {state !== "error" && <p className="break-all text-center text-[13px] text-muted">We&apos;ll send it to {email}.</p>}
       </div>
-      <p className="mt-5 text-center text-[13px] text-muted">Windows 10/11. Mac coming soon.</p>
+      <p className="mt-5 text-center text-[13px] text-muted">For Windows 10 and 11.</p>
     </div>
   );
 }
 
 function Desktop() {
-  const [linked, setLinked] = useState(false);
+  const [simulated, setLinked] = useState(false);
+  const d = useDashboard();
+  const linked = isDemo ? simulated : d.account.devicesLinked > 0;
+  usePoll(!linked);
   return (
     <div>
       <h1 className="font-display text-[32px] font-black leading-tight text-text">Head to your PC</h1>
@@ -135,7 +147,7 @@ function Desktop() {
               <span className="ob-pop grid h-6 w-6 place-items-center rounded-full bg-emerald-400 text-black">
                 <Check size={14} strokeWidth={4} aria-hidden />
               </span>
-              PC linked ✓
+              PC linked. Open your game in Studio, then press Film in the app.
             </>
           ) : (
             <>

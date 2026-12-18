@@ -1,19 +1,51 @@
+import { LIMITS } from "@bloxreel/shared";
 import type { Deps } from "../deps";
-import { DAY } from "./common";
+import { DAY, HOUR } from "./common";
 
-export async function lifecycle(d: Deps): Promise<{ clips: number; previews: number; users: number }> {
+export async function lifecycle(d: Deps): Promise<{ clips: number; previews: number; masters: number; folders: number; users: number }> {
   const now = d.now();
-  const out = { clips: 0, previews: 0, users: 0 };
+  const out = { clips: 0, previews: 0, masters: 0, folders: 0, users: 0 };
+  // One file that cannot be deleted must not stop the cleanup of all the others.
+  const tryEach = async <T>(items: T[], what: string, fn: (x: T) => Promise<void>): Promise<T[]> => {
+    const done: T[] = [];
+    for (const x of items) {
+      try {
+        await fn(x);
+        done.push(x);
+      } catch (e) {
+        d.logger.error(`lifecycle: ${what} failed`, { error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    return done;
+  };
 
-  const clips = await d.db.listOldRawClips(now - 7 * DAY);
-  for (const c of clips) await d.storage.deleteObject(c.key);
+  const clips = await tryEach(await d.db.listOldRawClips(now - 7 * DAY), "raw clip", (c) => d.storage.deleteObject(c.key));
   if (clips.length) await d.db.deleteMoments(clips.map((c) => c.momentId));
   out.clips = clips.length;
 
-  for (const p of await d.db.listOldTrialPreviews(now - 7 * DAY)) {
+  out.previews = (await tryEach(await d.db.listOldTrialPreviews(now - 7 * DAY), "preview", async (p) => {
     await d.storage.deleteObject(p.key);
     await d.db.markVideo(p.videoId, { previewKey: null });
-    out.previews++;
+  })).length;
+
+  // BACKEND 8: posted masters go 30 days after posting. They count toward the storage quota, so keeping them would block uploads one day.
+  out.masters = (await tryEach(await d.db.listDeadMasters({ closedBefore: now - DAY, postedBefore: now - 30 * DAY }), "master", async (m) => {
+    for (const key of m.keys) await d.storage.deleteObject(key);
+    await d.db.markVideo(m.videoId, { masterKey: null, previewKey: null, bytes: null });
+  })).length;
+
+  // A day of grace: the platform may still be fetching the file of a removed video.
+  out.folders = (await tryEach(await d.db.listTrash(now - DAY), "folder", async (t) => {
+    await d.storage.deletePrefix(t.prefix);
+    await d.db.deleteTrash(t.id);
+  })).length;
+
+  // Account deletion often finds Zernio still removing the social accounts (409): finish it here.
+  if (d.config.postingEnabled) {
+    await tryEach(await d.db.listLeftoverProfiles(), "social profile", async (p) => {
+      await d.deleteSocialProfile(p.profileId);
+      await d.db.clearProfile(p.userId);
+    });
   }
 
   for (const id of await d.db.listSoftDeletedUsers(now - 30 * DAY)) {
@@ -32,10 +64,13 @@ export async function lifecycle(d: Deps): Promise<{ clips: number; previews: num
 export async function cleanupFailed(d: Deps): Promise<number> {
   const now = d.now();
   // BACKEND §7: reserved/recording get 3 h (a 14-video batch records for a while); processing states 2 h.
-  const stuck = await d.db.listStuckVideos({ processingBefore: now - 2 * 3_600_000, recordingBefore: now - 3 * 3_600_000 });
+  // With a recipe the PC is rendering (or asleep halfway): a day, or the finished video could no longer be uploaded.
+  const stuck = await d.db.listStuckVideos({ processingBefore: now - 2 * HOUR, recordingBefore: now - 3 * HOUR, editingBefore: now - DAY });
+  let closed = 0;
   for (const v of stuck) {
-    await d.db.markVideo(v.id, { status: "failed", error: "stuck: timed out" });
-    await d.db.refundVideo(v.id, "stuck");
+    // Capped only while it was the PC's turn: never finishing must not be a way around the refund limit. From = the status we saw.
+    const r = await d.db.closeVideo(v.id, [v.status], "stuck: timed out", v.status === "validating" ? null : LIMITS.refundsAfterRecipePerDay);
+    if (r === "ok" || r === "capped") closed++;
   }
-  return stuck.length;
+  return closed;
 }

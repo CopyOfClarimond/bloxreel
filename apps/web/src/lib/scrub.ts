@@ -3,7 +3,7 @@ const PATTERNS: [RegExp, string][] = [
   [/https?:\/\/[^\s"'\\]*(?:X-Amz-Signature|token=)[^\s"'\\]*/gi, "[signed-url]"],
   [/Bearer\s+[\w.~+/=-]+/g, "Bearer [token]"],
   [/(code\D{0,5})\d{6}/gi, "$1[code]"],
-  [/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[email]"],
+  [/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+/g, "[email]"],
 ];
 
 export function scrubString(s: string): string {

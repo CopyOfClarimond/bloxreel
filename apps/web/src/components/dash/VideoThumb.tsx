@@ -35,8 +35,8 @@ export default function VideoThumb({
         <i className="absolute rounded-full bg-black" style={{ width: "14%", height: "14%", top: "30%", left: "24%" }} />
         <i className="absolute rounded-full bg-black" style={{ width: "14%", height: "14%", top: "30%", right: "24%" }} />
       </span>
-      {/* platform-safe area: clear of the top bar and the right-hand buttons */}
-      <div className="absolute flex items-center justify-center text-center" style={{ inset: "14% 16% 26% 8%" }}>
+      {/* platform-safe area: clear of the top bar and the right-hand buttons. Hidden: the full text is always next to the picture. */}
+      <div aria-hidden className="absolute flex items-center justify-center text-center" style={{ inset: "14% 16% 26% 8%" }}>
         <span
           className="font-display font-black leading-[1.05] text-white"
           style={{ fontSize: "13cqw", WebkitTextStroke: "0.07em #000", paintOrder: "stroke fill", textShadow: "0 0.06em 0 rgba(0,0,0,.5)" }}

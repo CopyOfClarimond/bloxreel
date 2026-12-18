@@ -1,56 +1,102 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { BellRing, Check, ChevronDown, Gift, MousePointerClick, ShieldCheck } from "lucide-react";
-import { PLANS, PACKS as PACK_DATA, pricePerVideo } from "@bloxreel/shared";
+import { FREE, PLAN_IDS, PLANS, PACKS as PACK_DATA, pricePerVideo, type PlanId } from "@bloxreel/shared";
+import { arrowKeys } from "@/lib/arrowKeys";
 import { SIGNUP_HREF } from "@/lib/site";
 import CtaButton from "./CtaButton";
 import ScrollWords from "./ScrollWords";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
-const STARTER = [
-  "30 videos a month, posted for you",
-  "TikTok, YouTube Shorts and Reels",
-  "Unlimited games",
-  "Gets better every week from your stats",
+const { cheap, pro, studio } = PLANS;
+/** In the order of the columns. `pitch` is who it is for and what they get out of it. */
+const CARDS: Record<PlanId, { pitch: string; items: string[] }> = {
+  cheap: {
+    pitch: "Your game shows up every day while you build.",
+    items: [
+      `${cheap.videosPerMonth} videos a month: one a day`,
+      "Posted for you to TikTok, YouTube Shorts and Reels",
+      `Up to ${cheap.maxGames} games share the videos`,
+      "Each batch is planned from what worked before",
+      "Intro template with your game's name, if you want one",
+    ],
+  },
+  pro: {
+    pitch: "Two chances a day to be seen, for less per video.",
+    items: [
+      `${pro.videosPerMonth} videos a month: two a day`,
+      `${pro.aiVideosPerMonth} of them open with a 3-second AI intro made from a picture of your own game`,
+      `Up to ${pro.maxGames} games share the videos`,
+      "Everything in Starter",
+    ],
+  },
+  studio: {
+    pitch: "For studios with several games, each on its own channels.",
+    items: [
+      `${studio.videosPerMonth} videos a month: four a day`,
+      "Unlimited games share the videos",
+      `${studio.socialSets} sets of accounts (${studio.socialSets * 3} channels). Each game picks its set`,
+      `${studio.aiVideosPerMonth} AI intros a month`,
+      "Everything in Pro",
+    ],
+  },
+};
+const FREE_ITEMS = [
+  `${FREE.videos} videos of your own game, in total`,
+  "Watch and download them for 7 days",
+  "With a watermark, and not posted for you",
+  `${FREE.maxGames} game`,
 ];
-const PRO = ["Everything in Starter", "10 of your videos upgraded with an AI cinematic intro", "Made to stop the scroll in the first second", "Priority rendering"];
 const TRUST = [
+  [Gift, `${FREE.videos} videos free, no card`],
   [ShieldCheck, "Secure checkout by Paddle"],
-  [MousePointerClick, "Cancel in 2 clicks"],
-  [BellRing, "Reminder 3 days before every renewal"],
-  [Gift, "First video free"],
+  [BellRing, "Email 3 days before every renewal"],
+  [MousePointerClick, "Cancel online anytime"],
 ] as const;
-const OBJECTIONS = [
-  ["Is it worth it?", "You see your own finished video before you pay a cent."],
-  ["What if I forget to cancel?", "We email you 3 days before every renewal. No surprise charges."],
-  ["Am I locked in?", "No contracts. Cancel in two clicks and keep posting until your month ends."],
+// Every answer here must match what the code does (reminder job, credit refund, cancel at period end).
+const OBJECTIONS: [string, ReactNode][] = [
+  ["Is it worth it?", "Judge it on your own game. You watch 3 finished videos before you pay anything."],
+  [
+    "Can I get a refund?",
+    <>
+      The first 3 videos cost nothing, so you know what you are buying. If a video fails to generate, its credit comes back by itself. Payment
+      refunds follow our{" "}
+      <a href="/refunds" className="font-semibold text-white underline underline-offset-2">
+        Refund Policy
+      </a>
+      .
+    </>,
+  ],
+  ["What if I forget to cancel?", "We email you 3 days before every renewal, so a charge never comes as a surprise."],
 ];
 const Y = true;
 const N = false;
-const COMPARE: [string, string | boolean, string | boolean][] = [
-  ["Video quality", "Gameplay edits", "Gameplay edits + AI cinematic intros"],
-  ["Videos per month", "30", "30"],
-  ["AI cinematic hook videos", N, "10"],
-  ["Platforms", "TikTok, Shorts, Reels", "TikTok, Shorts, Reels"],
-  ["Games", "Unlimited", "Unlimited"],
-  ["Approve or autopilot", Y, Y],
-  ["Captions, music, sound effects", Y, Y],
-  ["Weekly learning from your stats", Y, Y],
-  ["Priority rendering", N, Y],
+const COMPARE: [string, ...(string | boolean)[]][] = [
+  ["Videos", `${FREE.videos} in total`, ...PLAN_IDS.map((id) => `${PLANS[id].videosPerMonth} a month`)],
+  ["Games that share them", String(FREE.maxGames), `Up to ${cheap.maxGames}`, `Up to ${pro.maxGames}`, "Unlimited"],
+  ["Posting", "Download only", "TikTok, Shorts, Reels", "TikTok, Shorts, Reels", "TikTok, Shorts, Reels"],
+  ["Connected accounts", N, "3", "3", "6 (2 sets)"],
+  ["AI intros made from your game", N, N, `${pro.aiVideosPerMonth} a month`, `${studio.aiVideosPerMonth} a month`],
+  ["Intro template (title with your game's name)", N, Y, Y, Y],
+  ["Without watermark", N, Y, Y, Y],
+  ["Captions, music, sound effects", Y, Y, Y, Y],
+  ["Approve or autopilot", N, Y, Y, Y],
+  ["Learns from your stats", N, Y, Y, Y],
+  ["Extra video packs", N, Y, Y, Y],
 ];
 const PACKS = PACK_DATA.map((p) => `+${p.videos} videos · $${p.priceUsd}`);
 
 function Features({ items }: { items: string[] }) {
   return (
-    <ul className="mt-6 flex flex-col gap-3">
+    <ul className="mt-5 flex flex-col gap-2.5">
       {items.map((f) => (
         <li key={f} className="flex items-start gap-2.5 text-[14px] text-white/90">
-          <Check size={16} className="mt-0.5 shrink-0 text-white/80" />
+          <Check size={16} aria-hidden className="mt-0.5 shrink-0 text-white/80" />
           {f}
         </li>
       ))}
@@ -58,17 +104,83 @@ function Features({ items }: { items: string[] }) {
   );
 }
 
-function Price({ m, y, billed, yearly }: { m: number; y: number; billed: number; yearly: boolean }) {
+const usd = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
+
+function Price({ plan, yearly }: { plan: PlanId; yearly: boolean }) {
+  const { priceMonthlyUsd: m, priceYearlyUsd: y } = PLANS[plan];
   return (
     <>
-      <p className="mt-4 flex items-baseline gap-1.5">
-        <span className="font-display text-[52px] font-black leading-none text-white">
-          $<span data-price data-m={m} data-y={y} className="inline-block min-w-[2ch] text-left tabular-nums" dangerouslySetInnerHTML={{ __html: String(m) }} />
+      <p className="mt-4 flex flex-wrap items-baseline gap-x-1.5">
+        <span className="font-display text-[52px] font-black xl:text-[46px] 2xl:text-[52px] leading-none text-white">
+          $<span data-price data-m={m} data-y={usd(y / 12)} className="inline-block min-w-[2ch] text-left tabular-nums" dangerouslySetInnerHTML={{ __html: String(m) }} />
         </span>
-        <span className="text-[15px] text-muted">/month</span>
+        <span className="text-[16px] text-muted">/month</span>
       </p>
-      <p className="mt-1 text-[13px] tabular-nums text-muted">{yearly ? `Billed $${billed} yearly` : "Billed monthly"}</p>
+      <p className="mt-2 text-[14px] tabular-nums text-muted">
+        {yearly ? (
+          <>
+            ${y} once a year. <strong className="font-bold text-accent">You save ${m * 12 - y}.</strong>
+          </>
+        ) : (
+          "Billed monthly"
+        )}
+      </p>
     </>
+  );
+}
+
+function Pay({ plan, yearly }: { plan: PlanId; yearly: boolean }) {
+  const { label, priceMonthlyUsd: m, priceYearlyUsd: y } = PLANS[plan];
+  return (
+    <div className="relative mt-auto pt-8">
+      <CtaButton
+        href={`${SIGNUP_HREF}?plan=${PLANS[plan].label.toLowerCase()}${yearly ? "&billing=yearly" : ""}`}
+        size="lg"
+        variant={plan === "pro" ? "primary" : "ghost"}
+        className="w-full justify-center !px-4 !py-5 !text-[17px]"
+      >
+        Start free with {label}
+      </CtaButton>
+      <p className="mt-3 text-center text-[13px] tabular-nums text-muted">
+        3 free videos first. Pay ${yearly ? `${y} a year` : `${m} a month`} only if you like them.
+      </p>
+    </div>
+  );
+}
+
+function PlanCard({ plan, yearly }: { plan: PlanId; yearly: boolean }) {
+  const best = plan === "pro";
+  const body = (
+    <>
+      <h3 className="relative text-[18px] font-extrabold text-white">{PLANS[plan].label}</h3>
+      <Price plan={plan} yearly={yearly} />
+      <p className="relative mt-1 text-[14px] font-bold tabular-nums text-white">≈ ${pricePerVideo(plan, yearly).toFixed(2)} per finished video</p>
+      <p className="relative mt-3 text-[14px] text-muted">{CARDS[plan].pitch}</p>
+      <Features items={CARDS[plan].items} />
+      <Pay plan={plan} yearly={yearly} />
+    </>
+  );
+  if (!best) return <div data-plan={plan === "cheap" ? "l" : "r"} className="relative flex flex-col rounded-[24px] border border-line bg-surface p-6 shadow-card">{body}</div>;
+  return (
+    <div data-plan="r" className="xl:-my-4">
+      <div className="relative h-full overflow-hidden rounded-[24px] p-[2px]" style={{ background: "linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,.12))" }}>
+        <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div
+            className="price-spin aspect-square w-[250%] shrink-0"
+            style={{ background: "conic-gradient(from 0deg, transparent 0 70%, rgba(255,255,255,.5) 90%, transparent 100%)" }}
+          />
+        </div>
+        <div className="relative flex h-full flex-col overflow-hidden rounded-[22px] bg-surface p-6 shadow-card xl:py-10">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 h-40"
+            style={{ background: "radial-gradient(70% 100% at 50% 0%, rgba(255,255,255,.13), transparent)" }}
+          />
+          <span className="absolute right-5 top-5 rounded-full bg-white px-2.5 py-1 text-[11px] font-extrabold text-[#0A0A0A] xl:top-9">Recommended</span>
+          {body}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -120,8 +232,8 @@ export default function Pricing() {
       root.current?.querySelectorAll<HTMLElement>("[data-price]").forEach((p) => {
         const to = Number(yearly ? p.dataset.y : p.dataset.m);
         gsap.killTweensOf(p);
-        if (reduce) return void (p.textContent = String(to));
-        gsap.to(p, { innerText: to, duration: 0.5, ease: "power3.out", snap: { innerText: 1 } });
+        if (reduce) return void (p.textContent = usd(to));
+        gsap.to(p, { innerText: to, duration: 0.5, ease: "power3.out", snap: { innerText: to % 1 ? 0.01 : 1 }, onComplete: () => void (p.textContent = usd(to)) });
         gsap.fromTo(p, { filter: "blur(4px)" }, { filter: "blur(0px)", duration: 0.3, clearProps: "filter" });
       });
     },
@@ -188,22 +300,22 @@ export default function Pricing() {
       `}</style>
       <ScrollWords
         as="h2"
-        text="Players on autopilot."
+        text="A new short every day."
         className="text-center font-display text-[clamp(32px,4vw,52px)] font-black leading-tight tracking-[-0.03em] text-white"
       />
       <p data-fade className="mx-auto mt-4 max-w-[560px] text-center text-[17px] text-muted">
-        One video a day on TikTok, Shorts and Reels, made from your real gameplay.
+        Your game gets a new video every day. You get your evenings back for building.
       </p>
       <p
         data-fade
         className="mx-auto mt-6 flex w-fit items-center gap-2 rounded-full border border-line bg-surface px-4 py-2 text-[13px] font-bold text-white"
       >
         <Gift size={16} className="shrink-0" />
-        Your first video is free. No card needed.
+        Your first 3 videos are free. No card needed.
       </p>
 
       <div data-fade className="mt-6 flex justify-center">
-        <div ref={group} role="radiogroup" aria-label="Billing period" className="relative inline-flex rounded-full border border-line bg-surface p-1">
+        <div ref={group} role="radiogroup" onKeyDown={arrowKeys} aria-label="Billing period" className="relative inline-flex rounded-full border border-line bg-surface p-1">
           <span ref={pill} aria-hidden className="absolute inset-y-1 left-0 rounded-full bg-white" />
           {(["Monthly", "Yearly"] as const).map((l, i) => (
             <button
@@ -224,58 +336,21 @@ export default function Pricing() {
         </div>
       </div>
 
-      <div data-plans className="mx-auto mt-14 grid max-w-[920px] grid-cols-1 gap-5 md:grid-cols-2" style={{ perspective: 1400 }}>
-        <div data-plan="l" className="flex flex-col rounded-[24px] border border-line bg-surface p-7 shadow-card">
-          <h3 className="text-[18px] font-extrabold text-white">Starter</h3>
-          <Price m={PLANS.cheap.priceMonthlyUsd} y={Math.floor(PLANS.cheap.priceYearlyUsd / 12)} billed={PLANS.cheap.priceYearlyUsd} yearly={yearly} />
-          <p className="mt-2 text-[14px] text-muted">Real gameplay clips, edited and posted for you.</p>
-          <p className="mt-2 text-[13px] tabular-nums text-white/80">
-            ≈ ${pricePerVideo("cheap", yearly).toFixed(2)} per video · editors often charge $25+ per short
-          </p>
-          <Features items={STARTER} />
-          <div className="mt-auto pt-8">
-            <CtaButton href={`${SIGNUP_HREF}?plan=starter${yearly ? "&billing=yearly" : ""}`} size="lg" variant="ghost" className="w-full justify-center">
-              Start free with Starter
+      <div data-plans className="mx-auto mt-14 grid max-w-[520px] grid-cols-1 gap-5 md:max-w-none md:grid-cols-2 xl:grid-cols-[0.86fr_1fr_1.12fr_1fr] xl:gap-4" style={{ perspective: 1400 }}>
+        <div data-plan="l" className="relative flex flex-col rounded-[24px] border border-line p-6">
+          <h3 className="text-[18px] font-extrabold text-white">Free</h3>
+          <p className="mt-4 flex items-baseline gap-1.5 font-display text-[52px] font-black leading-none text-white xl:text-[46px] 2xl:text-[52px]">$0</p>
+          <p className="mt-2 text-[14px] text-muted">No card needed</p>
+          <p className="mt-3 text-[14px] text-muted xl:mt-[33px]">See what your game looks like as a short.</p>
+          <Features items={FREE_ITEMS} />
+          <div className="relative mt-auto pt-8">
+            <CtaButton href={SIGNUP_HREF} size="lg" variant="ghost" className="w-full justify-center !px-4 !py-5 !text-[17px]">
+              Make {FREE.videos} free videos
             </CtaButton>
+            <p className="mt-3 text-center text-[13px] text-muted xl:min-h-[2lh]">Pick a plan later, or never.</p>
           </div>
         </div>
-
-        <div data-plan="r" className="md:-translate-y-2">
-          <div
-            className="relative h-full overflow-hidden rounded-[24px] p-px"
-            style={{ background: "linear-gradient(180deg, rgba(255,255,255,.35), rgba(255,255,255,.04))" }}
-          >
-            <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <div
-                className="price-spin aspect-square w-[250%] shrink-0"
-                style={{ background: "conic-gradient(from 0deg, transparent 0 70%, rgba(255,255,255,.5) 90%, transparent 100%)" }}
-              />
-            </div>
-            <div className="relative flex h-full flex-col overflow-hidden rounded-[23px] bg-surface p-7 shadow-card">
-              <div
-                aria-hidden
-                className="pointer-events-none absolute inset-x-0 top-0 h-32"
-                style={{ background: "radial-gradient(60% 100% at 50% 0%, rgba(255,255,255,.08), transparent)" }}
-              />
-              <span className="absolute right-5 top-5 rounded-full bg-white px-2.5 py-1 text-[11px] font-extrabold text-[#0A0A0A]">
-                Most popular
-              </span>
-              <h3 className="relative text-[18px] font-extrabold text-white">Pro</h3>
-              <Price m={PLANS.pro.priceMonthlyUsd} y={Math.floor(PLANS.pro.priceYearlyUsd / 12)} billed={PLANS.pro.priceYearlyUsd} yearly={yearly} />
-              <p className="relative mt-2 text-[14px] font-bold text-white">Better videos, not just more videos.</p>
-              <p className="relative mt-2 text-[13px] text-white/80">
-                Same 30 videos, 10 of them get a Hollywood-style AI intro.{" "}
-                <a href="#examples" className="font-bold text-white underline underline-offset-2">See one</a>
-              </p>
-              <Features items={PRO} />
-              <div className="relative mt-auto pt-8">
-                <CtaButton href={`${SIGNUP_HREF}?plan=pro${yearly ? "&billing=yearly" : ""}`} size="lg" className="w-full justify-center">
-                  Start free with Pro
-                </CtaButton>
-              </div>
-            </div>
-          </div>
-        </div>
+        {PLAN_IDS.map((id) => <PlanCard key={id} plan={id} yearly={yearly} />)}
       </div>
 
       <div data-fade className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-2 text-[13px] text-muted">
@@ -302,28 +377,26 @@ export default function Pricing() {
             Compare plans
             <ChevronDown size={18} aria-hidden className="cmp-chev shrink-0 transition-transform duration-200" />
           </summary>
-          <table className="mt-3 w-full text-left text-[14px] tabular-nums">
-            <thead>
-              <tr>
-                <th className="py-3 font-semibold text-muted">Feature</th>
-                <th className="py-3 font-semibold text-muted">Starter</th>
-                <th className="py-3 font-semibold text-muted">Pro</th>
-              </tr>
-            </thead>
-            <tbody>
-              {COMPARE.map(([f, a, b]) => (
-                <tr key={f} className="border-t border-line text-white">
-                  <td className="py-3 pr-3">{f}</td>
-                  <td className="py-3 pr-3">
-                    <Cell v={a} />
-                  </td>
-                  <td className="py-3">
-                    <Cell v={b} />
-                  </td>
+          {/* scrolls sideways on phones; focusable so the keyboard can scroll it too */}
+          <div tabIndex={0} role="region" aria-label="Compare plans" className="mt-3 overflow-x-auto focus-visible:outline-2 focus-visible:outline-white">
+            <table className="w-full min-w-[680px] text-left text-[14px] tabular-nums">
+              <thead>
+                <tr>
+                  {["Feature", "Free", ...PLAN_IDS.map((id) => PLANS[id].label)].map((h, i) => (
+                    <th key={h} scope="col" className={`py-3 pr-3 font-semibold text-muted ${i ? "" : "sticky left-0 w-[26%] bg-bg"}`}>{h}</th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {COMPARE.map(([f, ...cells]) => (
+                  <tr key={String(f)} className="border-t border-line text-white">
+                    <th scope="row" className="sticky left-0 bg-bg py-3 pr-3 font-normal">{f}</th>
+                    {cells.map((v, i) => <td key={i} className="py-3 pr-3"><Cell v={v} /></td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </details>
       </div>
 
@@ -334,7 +407,7 @@ export default function Pricing() {
         <div className="max-w-[420px]">
           <p className="text-[16px] font-extrabold text-white">Need more videos?</p>
           <p className="mt-1 text-[13px] text-muted">
-            Add video packs anytime. Plan videos are used first, packs don&apos;t expire while you&apos;re subscribed.
+            Add video packs to any plan. Plan videos are used first. Pack videos don&apos;t expire.
           </p>
         </div>
         <div data-packs className="flex flex-wrap gap-2.5">

@@ -1,14 +1,18 @@
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 import { features, serverEnv } from "@/lib/env";
+import { createAdminSupabase } from "@/lib/supabase/admin";
 
 type Rule = { max: number; windowS: number; failClosed?: boolean };
 
-// BACKEND.md §11.1. Code send and batch start fail closed (cost / abuse); the rest fail open.
+// BACKEND.md §11.1. Code send and batch start fail closed (cost / abuse).
 const RULES = {
   codeSend: { max: 5, windowS: 3600, failClosed: true }, // per email
-  batchStart: { max: 10, windowS: 86400, failClosed: true }, // per user
-  uploadUrl: { max: 60, windowS: 3600 },
+  batchStart: { max: 100, windowS: 86400, failClosed: true }, // per user; a video takes 2 calls (reserve + recipe), so 40 a day plus retries. Credits cap the cost.
+  gameScan: { max: 30, windowS: 86400, failClosed: true }, // per user; a scan is 2 calls plus a few repairs, once per game version
+  uploadUrl: { max: 600, windowS: 3600 }, // a video is ~11 files with 2 calls each; uploadMb is the real guard
+  uploadMb: { max: 10_000, windowS: 86400, failClosed: true }, // megabytes a user may start uploading; two weekly batches are ~5,000
+  deviceStart: { max: 30, windowS: 3600 }, // per IP; each one writes a row without any sign-in
   agentStep: { max: 600, windowS: 3600 },
   socialConnect: { max: 10, windowS: 3600 },
   downloadLink: { max: 3, windowS: 86400 },
@@ -19,19 +23,28 @@ const RULES = {
 export type LimitName = keyof typeof RULES;
 export type LimitResult = { ok: boolean; retryAfterS: number };
 
-// shortcut: in-memory, single instance only; Upstash replaces it in production
+// In-memory, one server instance only: enough for the per-minute rule, and for demo mode.
 const hits = new Map<string, number[]>();
 
-function memoryLimit(id: string, { max, windowS }: Rule): LimitResult {
+function memoryLimit(id: string, { max, windowS }: Rule, n: number): LimitResult {
+  if (hits.size > 10_000) hits.clear(); // bound memory
   const now = Date.now();
   const recent = (hits.get(id) ?? []).filter((t) => now - t < windowS * 1000);
-  if (recent.length >= max) {
+  if (recent.length + n > max) {
     hits.set(id, recent);
-    return { ok: false, retryAfterS: Math.max(1, Math.ceil((recent[0] + windowS * 1000 - now) / 1000)) };
+    return { ok: false, retryAfterS: Math.max(1, Math.ceil(((recent[0] ?? now) + windowS * 1000 - now) / 1000)) };
   }
-  recent.push(now);
+  for (let i = 0; i < n; i++) recent.push(now);
   hits.set(id, recent);
   return { ok: true, retryAfterS: 0 };
+}
+
+/** One home or server owns a whole IPv6 /64, so counting single addresses would count nobody. Other keys stay as they are. */
+export function limitKey(key: string): string {
+  if (!key.includes(":") || key.includes(".")) return key;
+  const [head = [], tail] = key.split("::").map((x) => x.split(":").filter(Boolean));
+  const zeros = tail ? Array<string>(Math.max(0, 8 - head.length - tail.length)).fill("0") : [];
+  return [...head, ...zeros, ...(tail ?? [])].slice(0, 4).join(":");
 }
 
 const upstash = new Map<LimitName, Ratelimit>();
@@ -50,13 +63,23 @@ function upstashFor(name: LimitName) {
   return rl;
 }
 
-export async function limit(name: LimitName, key: string): Promise<LimitResult> {
+/** Counts `n` against the key. Upstash first; when it is missing or down the database counts the hourly and daily rules instead. */
+export async function limit(name: LimitName, rawKey: string, n = 1): Promise<LimitResult> {
+  const key = limitKey(rawKey);
   const rule: Rule = RULES[name];
-  if (!features.upstash) return memoryLimit(`${name}:${key}`, rule);
-  try {
-    const r = await upstashFor(name).limit(key);
-    return { ok: r.success, retryAfterS: r.success ? 0 : Math.max(1, Math.ceil((r.reset - Date.now()) / 1000)) };
-  } catch {
-    return rule.failClosed ? { ok: false, retryAfterS: 60 } : { ok: true, retryAfterS: 0 };
+  if (features.upstash) {
+    try {
+      const r = await upstashFor(name).limit(key, { rate: n });
+      return { ok: r.success, retryAfterS: r.success ? 0 : Math.max(1, Math.ceil((r.reset - Date.now()) / 1000)) };
+    } catch {
+      // down: use the fallback below
+    }
   }
+  const db = rule.windowS >= 3600 ? createAdminSupabase() : null;
+  if (db) {
+    const { data, error } = await db.rpc("rate_hit", { p_key: `${name}:${key}`, p_n: n, p_max: rule.max, p_window_s: rule.windowS });
+    if (!error) return { ok: data === 0, retryAfterS: Number(data) };
+    if (rule.failClosed) return { ok: false, retryAfterS: 60 };
+  }
+  return memoryLimit(`${name}:${key}`, rule, n);
 }

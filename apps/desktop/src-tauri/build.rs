@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 fn main() {
     let dir = std::path::Path::new("resources/director");
     let mut out = String::new();
-    for (name, konst) in [("director.luau", "DIRECTOR_SHA256"), ("next.luau", "NEXT_SHA256")] {
+    for (name, konst) in [("director.luau", "DIRECTOR_SHA256"), ("next.luau", "NEXT_SHA256"), ("trigger.luau", "TRIGGER_SHA256")] {
         let p = dir.join(name);
         println!("cargo:rerun-if-changed={}", p.display());
         let s = std::fs::read_to_string(&p)

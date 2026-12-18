@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/admin/guard";
 import { getOverview } from "@/lib/admin/data";
+import { isDemo } from "@/lib/env";
 import { fmtTime, mockReviews, PLAN_PRICE } from "@/lib/admin/mock";
 import KillSwitch from "./KillSwitch";
 import { Card, Pill } from "./ui";
@@ -20,18 +21,18 @@ function SpendChart({ data }: { data: number[] }) {
           </g>
         ))}
       </svg>
-      <table className="sr-only">
+      <div className="sr-only"><table>
         <caption>AI spend by hour today</caption>
         <thead><tr><th>Hour</th><th>Spend $</th></tr></thead>
         <tbody>{data.map((v, i) => <tr key={i}><td>{i}:00</td><td>{v.toFixed(2)}</td></tr>)}</tbody>
-      </table>
+      </table></div>
     </figure>
   );
 }
 
 export default async function Overview() {
   await requireAdmin();
-  const { users, failed, spendByHour, videosToday, spendAlert: SPEND_ALERT, kill } = await getOverview();
+  const { users, failed, spendByHour, videosToday, spendAlert: SPEND_ALERT, kill, introFails } = await getOverview();
   const spend = spendByHour.reduce((a, b) => a + b, 0);
   const ratio = spend / SPEND_ALERT;
   const paying = users.filter((u) => u.plan !== "none" && u.status !== "blocked");
@@ -72,9 +73,16 @@ export default async function Overview() {
                 <p className="text-muted">{p.error} · <span className="tabular-nums">{fmtTime(p.time)}</span></p>
               </li>
             ))}
+            {!failed.length && <li className="py-2 text-muted">No failed posts.</li>}
           </ul>
         </Card>
-        <Card>
+        {introFails.length > 0 && <Card>
+          <h2 className="mb-3 text-balance text-lg font-semibold">Failed AI intros, last 7 days</h2>
+          <ul className="divide-y divide-line text-sm">
+            {introFails.map((j) => <li key={j.id} className="py-2 text-muted">{j.error} · <span className="tabular-nums">{fmtTime(j.time)}</span></li>)}
+          </ul>
+        </Card>}
+        {isDemo && <Card>
           <h2 className="mb-3 text-balance text-lg font-semibold">Platform reviews</h2>
           <ul className="divide-y divide-line text-sm">
             {mockReviews.map((r) => (
@@ -84,7 +92,7 @@ export default async function Overview() {
               </li>
             ))}
           </ul>
-        </Card>
+        </Card>}
         <KillSwitch initial={kill} />
       </div>
     </div>

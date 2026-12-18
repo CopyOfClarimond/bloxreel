@@ -2,90 +2,55 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { MOMENT_SIGNALS } from "../../shared/src/formats";
-import {
-  buildDirectorScript, buildNextScript, DIRECTOR_TEMPLATE_SHA256, isAllowedLuau, parseDirectorLine,
-} from "../src/index";
+import names from "../../shared/src/deny-names.json";
+import { DENY_PARTS, DENY_WORDS } from "../../shared/src/highlights";
 import { FORBIDDEN_TOKENS, scanForbidden } from "../src/forbidden";
 
 const tpl = readFileSync(new URL("../src/director.luau", import.meta.url), "utf8");
 const nextTpl = readFileSync(new URL("../src/next.luau", import.meta.url), "utf8");
+const triggerTpl = readFileSync(new URL("../src/trigger.luau", import.meta.url), "utf8");
 
 describe("forbidden scan", () => {
-  it("passes on both templates", () => {
+  it("passes on all templates", () => {
     expect(scanForbidden(tpl)).toEqual([]);
     expect(scanForbidden(nextTpl)).toEqual([]);
+    expect(scanForbidden(triggerTpl)).toEqual([]);
   });
   it.each(FORBIDDEN_TOKENS)("catches %s", (tok) => {
     expect(scanForbidden(`${tpl}\n-- ${tok}`)).toContain(tok);
   });
 });
 
-describe("config injection", () => {
-  it("cannot break out", () => {
-    const evil = "]] end os.exit() -- \n\"]=====] x";
-    expect(() => buildDirectorScript({ goal: evil })).toThrow();
-    const ok = buildDirectorScript({ goal: "a]]--b=c\"d\\e", rarityWords: ["x]=====]y"] });
-    const injected = ok.source.split("\n").find((l) => l.startsWith("CONFIG = "))!;
-    expect(injected).not.toMatch(/[\]\[(;]/);
-    expect(ok.source.split("\n").length).toBe(tpl.split("\n").length);
-    expect(isAllowedLuau(ok.source)).toBe(true);
-  });
-  it("rejects bad config", () => {
-    expect(() => buildDirectorScript({ maxSeconds: 999 })).toThrow();
-    expect(() => buildDirectorScript({ allowed: ["os" as never] })).toThrow();
-    expect(() => buildNextScript({ seq: 1, kind: "goTo", x: Number.NaN })).toThrow();
-  });
-  it("hash is stable", () => {
-    const a = buildDirectorScript({ seed: 5 });
-    expect(buildDirectorScript({ seed: 5 }).sha256).toBe(a.sha256);
-    expect(a.sha256).not.toBe(buildDirectorScript({ seed: 6 }).sha256);
-    expect(DIRECTOR_TEMPLATE_SHA256).toMatch(/^[0-9a-f]{64}$/);
-  });
+it("the Director only reports signals the server knows", () => {
+  const kinds = [...tpl.matchAll(/emitEvent\("(\w+)"/g)].map((m) => m[1]);
+  expect(kinds.length).toBeGreaterThan(3);
+  for (const k of kinds) expect(MOMENT_SIGNALS).toContain(k);
 });
 
-describe("isAllowedLuau", () => {
-  const d = buildDirectorScript({}).source;
-  const n = buildNextScript({ seq: 2, kind: "goTo", target: 3 }).source;
-  it("accepts built scripts", () => {
-    expect(isAllowedLuau(d)).toBe(true);
-    expect(isAllowedLuau(n)).toBe(true);
-    expect(isAllowedLuau(buildNextScript({ seq: 3, kind: "stop" }).source)).toBe(true);
+// No Luau runtime here: the lists and the string.gsub patterns are read from trigger.luau and run as JavaScript.
+describe("the deny list in trigger.luau", () => {
+  const list = (name: string) => [...new RegExp(`local ${name} = \\{([^}]*)\\}`).exec(triggerTpl)![1]!.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
+  const body = /local function denied\(s\)([\s\S]*?)\nend/.exec(triggerTpl)![1]!;
+  const gsubs = [...body.matchAll(/string\.gsub\(\w+, "([^"]+)", "([^"]+)"\)/g)].map((m) => ({
+    re: new RegExp(m[1]!.replace(/\[\^%a\]/g, "[^A-Za-z]").replace(/%l/g, "[a-z]").replace(/%u/g, "[A-Z]"), "g"), to: m[2]!.replace(/%(\d)/g, "$$$1"),
+  }));
+  const denied = (s: string) => {
+    const words = ` ${gsubs.reduce((x, g) => x.replace(g.re, g.to), s).toLowerCase()} `;
+    return list("DENY_PARTS").some((w) => s.toLowerCase().includes(w)) || list("DENY_WORDS").some((w) => words.includes(` ${w} `));
+  };
+  it("has the same words as TypeScript", () => {
+    expect(list("DENY_PARTS")).toEqual(DENY_PARTS);
+    expect(list("DENY_WORDS")).toEqual(DENY_WORDS);
+    expect(gsubs).toHaveLength(3);
+    for (const g of gsubs) expect(g.re.source).not.toContain("%");
   });
-  it("rejects tampering", () => {
-    expect(isAllowedLuau(`${d}\nprint(1)`)).toBe(false);
-    expect(isAllowedLuau(d.replace("CONFIG = {", "CONFIG = (os.exit()) or {"))).toBe(false);
-    expect(isAllowedLuau(n.replace("ACTION = {", "ACTION = {kind=\"x\"};print(1) --{"))).toBe(false);
-    expect(isAllowedLuau("print('hi')")).toBe(false);
-    expect(isAllowedLuau(tpl)).toBe(false);
-  });
+  it.each(names.allowed)("allows %s", (n) => expect(denied(n)).toBe(false));
+  it.each(names.refused)("refuses %s", (n) => expect(denied(n)).toBe(true));
 });
 
-describe("parseDirectorLine", () => {
-  const P = "[BLOXREEL]";
-  it.each(MOMENT_SIGNALS)("accepts kind %s", (kind) => {
-    const l = `${P}{"type":"event","t":12.30,"kind":"${kind}","strength":0.55,"detail":"coins: 1.2K -> 450K"}`;
-    expect(parseDirectorLine(l)).toMatchObject({ type: "event", kind });
-  });
-  it("accepts state and done in the encoder's exact format", () => {
-    const s = `${P}{"type":"state","t":2.01,"pos":[10,3,-40],"poi":[{"id":4,"kind":"egg","dist":12,"name":"EggStand"}],"actions":["goTo:Shop","look"]}`;
-    expect(parseDirectorLine(s)?.type).toBe("state");
-    expect(parseDirectorLine(`${P}{"type":"state","t":2.00,"pos":[0,0,0],"poi":[],"actions":[]}`)?.type).toBe("state");
-    expect(parseDirectorLine(`${P}{"type":"done","t":60.00,"reason":"time"}`)?.type).toBe("done");
-  });
-  it("keeps detail as plain text", () => {
-    const r = parseDirectorLine(`${P}{"type":"event","t":1.00,"kind":"rarity_popup","strength":1.00,"detail":"<script>\\"x\\"\\u0001"}`);
-    expect(r && r.type === "event" && typeof r.detail).toBe("string");
-  });
-  it("rejects bad lines", () => {
-    const ok = `{"type":"event","t":1.00,"kind":"number_jump","strength":0.5,"detail":"x"}`;
-    expect(parseDirectorLine(ok)).toBeNull();
-    expect(parseDirectorLine(`${P}{"type":"event","t":1,"kind":"hack","strength":0.5,"detail":"x"}`)).toBeNull();
-    expect(parseDirectorLine(`${P}{"type":"event","t":1,"kind":"number_jump","strength":2,"detail":"x"}`)).toBeNull();
-    expect(parseDirectorLine(`${P}{"type":"event","t":1,"kind":"number_jump","strength":0.5,"detail":"x","extra":1}`)).toBeNull();
-    expect(parseDirectorLine(`${P}{"type":"event","t":1,"kind":"number_jump","strength":0.5,"detail":"${"a".repeat(81)}"}`)).toBeNull();
-    expect(parseDirectorLine(`${P}{"type":"event","t":1,"kind":"number_jump","strength":0.5,"detail":"${"a".repeat(2100)}"}`)).toBeNull();
-    expect(parseDirectorLine(`${P}not json`)).toBeNull();
-  });
+it("stays under Luau's limit of 200 top-level locals", () => {
+  const names = [...tpl.matchAll(/^local (function \w+|[\w, ]+)/gm)].reduce((n, m) => n + (m[1]!.startsWith("function") ? 1 : m[1]!.split(",").length), 0);
+  expect(names).toBeLessThan(192);
 });
 
 describe("luau analyzer", () => {

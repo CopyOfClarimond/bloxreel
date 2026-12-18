@@ -3,6 +3,7 @@ import { failVideo } from "../logic/common";
 import { validateVideo } from "../logic/validate";
 import { deps } from "./deps";
 import { IDS } from "./ids";
+import { startIntro } from "./make-intro";
 
 export const validateUploadTask = task({
   id: IDS.validateUpload,
@@ -13,5 +14,5 @@ export const validateUploadTask = task({
   onFailure: async ({ payload, error }) => {
     await failVideo(deps(), payload.videoId, `validation crashed: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300));
   },
-  run: async (payload: { videoId: string }) => validateVideo(deps(), payload.videoId),
+  run: async (payload: { videoId: string }) => validateVideo(deps(), payload.videoId, startIntro),
 });

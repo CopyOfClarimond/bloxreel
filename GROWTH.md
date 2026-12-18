@@ -67,7 +67,7 @@ What we have (free video, watermarked preview, pay to post/export) is a **sample
 Make the paywall stronger:
 - **It's their video:** the paywall shows *their* video playing, not a generic plan table. Headline: "Post this and 29 more this month." (Ownership: people value what's already theirs.)
 - **Show the next 30 days:** a calendar of 30 scheduled posts for *their* game across 3 platforms. It makes the plan concrete.
-- **Two plans, Pro marked "Most popular"**, with the price per video under each ("≈ $0.97 per video"). One clashing CTA colour (craft rule).
+- **Free + three plans (2026-12-16), Pro marked "Recommended"**, with the price per video under each ("≈ $0.97 per video"). One clashing CTA colour (craft rule).
 - **Monthly by default**, annual one tap away, framed as "**2 months free**" rather than "save 17%" (weak: concrete framing beats percent; monthly default gives the most total sign-ups).
 - **Trust line under the button:** "Cancel anytime in 2 clicks · Posts only what you approve".
 - **Didn't pay?** Emails at **1 h** ("Your video is ready to post"), **24 h** (thumbnail + "30 more like this"), **day 5** ("Your free video is deleted in 2 days"). The deletion is real (it saves storage), so the urgency is honest. Stop once they pay.
@@ -107,7 +107,7 @@ Backend effect: a `renewal_reminder` lifecycle email 3 days before each renewal 
 - Cancel is reachable in Billing in 2 clicks. Required in spirit by ROSCA and state laws (California, Virginia from 2026, Louisiana from 2027). The federal "click to cancel" rule was struck down, but states still enforce.
 - One page: a single question "Why?" (5 options) → matching offer **on the same page as a clear "Cancel anyway" button**:
   - "Too busy / not using it" → **Pause 1–3 months** (pauses tend to keep more people than discounts; weak, vendor data).
-  - "Too expensive" → switch to the cheap plan.
+  - "Too expensive" → switch to the next smaller plan.
   - "Not getting views" → "Let us try a new style: next batch is 50% experiments".
 - After cancel: game profile + lessons kept 90 days. "Come back anytime, everything's saved." Win-back email at day 30.
 

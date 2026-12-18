@@ -6,7 +6,7 @@ import { createAdminSupabase } from "@/lib/supabase/admin";
 
 export const POST = desktopRoute({
   schema: z.object({ installId: z.string().min(8).max(64), deviceName: z.string().trim().min(1).max(60) }),
-  limit: "api",
+  limit: "deviceStart",
   handler: async ({ body }) => {
     const db = createAdminSupabase();
     if (!isDemo && !db) return unavailable();

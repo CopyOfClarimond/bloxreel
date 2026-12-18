@@ -1,113 +1,166 @@
-import type { Recipe } from "@bloxreel/shared";
+import type { Recipe, SfxId, Shot } from "@bloxreel/shared";
+import tracks from "../../../assets/music/manifest.json";
 import { EditError } from "./errors";
-import type { Assets, CaptionEvent, ClipInfo, EditPlan, PlanOpts, Punch, Segment } from "./types";
+import { fitText, printable, textWidth } from "./metrics";
+import type { Assets, ClipInfo, Counter, EditPlan, PlanOpts, Rect, Segment, TextBlock, Word } from "./types";
 
-export const MAX_GAP_S = 3;
-export const RAMP_SPEED = 1.5;
-export const PUNCH_S = 0.25;
-const MAX_CAPTION_S = 1.5;
-const MIN_CHUNK_S = 0.3;
-const END_CARD_S = 2;
-const GAP_FILL_S = 2.5;
-const EPS = 0.05;
+export const FPS = 30;
+/** Clear of the app buttons and captions on a 1080x1920 frame, centred on the picture. Nothing but the watermark may leave it. */
+export const SAFE = { left: 130, right: 950, top: 288, bottom: 1290 } as const;
+const CENTER_X = 540;
+const HOOK_Y = 330, PREMISE_Y = 300, COUNTER_Y = 640, LINES_MID_Y = 1130;
+const LINE_H = 1.08;
+/** Black outline as a part of the letter size. */
+export const STROKE = 0.1;
+const WORD_GAP_S = 0.07;
+const TAG_S = 1.6;
+const EPS = 0.25;
+const WHITE = "white", GOLD = "0xFFD60A", GREEN = "0x5CFF5C", RED = "0xFF4B4B";
+/** How hard an effect hits the picture. */
+const POWER: Partial<Record<SfxId, number>> = { boom: 0.2, hit: 0.15, thud: 0.13, bonk: 0.1, fail: 0.08, level: 0.07, ding: 0.06 };
 
-/** Payoff = first and last shot of the recipe; they stay real-time. */
-function buildSegments(recipe: Recipe, clips: Record<string, ClipInfo>): Segment[] {
-  const segs: Segment[] = [];
-  let t = 0;
-  recipe.shots.forEach((shot, i) => {
-    const clip = clips[shot.clipId];
-    if (!clip) throw new EditError("UNKNOWN_CLIP", `shot ${i}: unknown clipId "${shot.clipId}"`);
-    if (![clip.durationS, clip.width, clip.height, clip.fps].every((n) => Number.isFinite(n) && n > 0)) {
-      throw new EditError("BAD_CLIP_INFO", `clip "${shot.clipId}" has invalid duration/size/fps`);
-    }
-    if (shot.startS < 0 || shot.endS <= shot.startS || shot.endS > clip.durationS + EPS) {
-      throw new EditError("BAD_RANGE", `shot ${i}: ${shot.startS}-${shot.endS} outside clip "${shot.clipId}" (${clip.durationS}s)`);
-    }
-    const remaining = recipe.lengthS - t;
-    if (remaining <= EPS) return;
-    const payoff = i === 0 || i === recipe.shots.length - 1;
-    const speed = !payoff && shot.endS - shot.startS > MAX_GAP_S ? RAMP_SPEED : 1;
-    const durS = Math.min((shot.endS - shot.startS) / speed, remaining);
-    segs.push({
-      clipId: shot.clipId, path: clip.path, hasAudio: clip.hasAudio !== false,
-      inS: shot.startS, outS: shot.startS + durS * speed, speed, startS: t, durS,
-    });
-    t += durS;
-  });
-  if (segs.length === 0) throw new EditError("EMPTY", "no usable shots");
-  return segs;
+const frames = (s: number) => Math.round(s * FPS) / FPS;
+const clamp = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi);
+const even = (x: number) => Math.floor(x / 2) * 2;
+
+/** Largest crop of this aspect ratio, as close to the focus point as the picture allows. */
+function cropAround(c: ClipInfo, aspect: number, fx: number, fy: number): Rect {
+  const w = even(Math.min(c.width, c.height * aspect));
+  const h = even(Math.min(c.height, c.width / aspect));
+  return { w, h, x: even(clamp(fx * c.width - w / 2, 0, c.width - w)), y: even(clamp(fy * c.height - h / 2, 0, c.height - h)) };
 }
 
-/** 2–3 words per chunk; each caption lives until the next one (max 1.5 s) and is split evenly. */
-function buildCaptions(recipe: Recipe, totalS: number): CaptionEvent[] {
-  const sorted = [...recipe.captions].sort((a, b) => a.atS - b.atS);
-  const out: CaptionEvent[] = [];
-  sorted.forEach((c, i) => {
-    if (!Number.isFinite(c.atS) || c.atS < 0) throw new EditError("BAD_CAPTION", `caption "${c.text}" has invalid atS`);
-    if (c.atS >= totalS) return;
-    const words = c.text.trim().split(/\s+/).filter(Boolean);
-    if (words.length === 0) return;
-    const n = Math.ceil(words.length / 3);
-    const size = Math.ceil(words.length / n);
-    const end = Math.min(sorted[i + 1]?.atS ?? Infinity, c.atS + MAX_CAPTION_S, totalS);
-    const step = Math.max((end - c.atS) / n, MIN_CHUNK_S);
-    for (let k = 0; k < n; k++) {
-      const startS = c.atS + k * step;
-      if (startS >= totalS) break;
-      out.push({ text: words.slice(k * size, (k + 1) * size).join(" "), startS, endS: Math.min(startS + step, totalS) });
-    }
-  });
-  return out;
-}
-
-function toPunch(segments: Segment[], atS: number): Punch | undefined {
-  const segIdx = segments.findIndex((s) => atS >= s.startS && atS < s.startS + s.durS);
-  return segIdx < 0 ? undefined : { atS, segIdx, localS: atS - segments[segIdx]!.startS };
-}
-
-/** Times where the viewer sees something change. */
-export function changeTimes(plan: EditPlan): number[] {
-  return [
-    ...plan.segments.map((s) => s.startS),
-    ...plan.captions.map((c) => c.startS),
-    ...plan.punches.map((p) => p.atS),
-    plan.endCard.startS,
-  ].sort((a, b) => a - b);
-}
-
-export function planEdit(
-  recipe: Recipe,
-  clips: Record<string, ClipInfo>,
-  assets: Assets,
-  opts: PlanOpts,
-): EditPlan {
-  const segments = buildSegments(recipe, clips);
-  const last = segments[segments.length - 1]!;
-  const totalS = last.startS + last.durS;
-  const captions = buildCaptions(recipe, totalS);
-  const punches: Punch[] = [];
-  for (const c of captions) {
-    const p = toPunch(segments, c.startS);
-    if (p) punches.push(p);
+function check(shot: Shot, i: number, clip: ClipInfo | undefined): ClipInfo {
+  if (!clip) throw new EditError("UNKNOWN_CLIP", `shot ${i}: unknown clipId "${shot.clipId}"`);
+  if (![clip.durationS, clip.width, clip.height, clip.fps].every((n) => Number.isFinite(n) && n > 0)) {
+    throw new EditError("BAD_CLIP_INFO", `clip "${shot.clipId}" has invalid duration/size/fps`);
   }
-  const endStart = Math.max(0, totalS - END_CARD_S);
-  const plan: EditPlan = {
-    totalS, segments, captions, punches, assets,
-    endCard: { startS: endStart, endS: totalS, gameName: recipe.endCard.gameName, cta: recipe.endCard.cta },
+  if (shot.startS < 0 || shot.endS <= shot.startS || shot.endS > clip.durationS + EPS) {
+    throw new EditError("BAD_RANGE", `shot ${i}: ${shot.startS}-${shot.endS} outside clip "${shot.clipId}" (${clip.durationS}s)`);
+  }
+  return clip;
+}
+function segment(shot: Shot, clip: ClipInfo, startS: number, hits: Segment["hits"]): Segment {
+  const { x, y, zoom } = shot.focus ?? { x: 0.5, y: 0.5, zoom: 1 };
+  const crop = cropAround(clip, shot.frame === "wide" ? 4 / 5 : 9 / 16, x, y);
+  return {
+    clipId: shot.clipId, path: clip.path, hasAudio: clip.hasAudio !== false,
+    inS: shot.startS, outS: shot.endS, speed: shot.speed, startS,
+    durS: frames((shot.endS - shot.startS) / shot.speed + (shot.freezeEndS ?? 0)),
+    frame: shot.frame, crop,
+    backdrop: shot.frame === "wide" ? cropAround(clip, 9 / 16, 0.5, 0.5) : undefined,
+    zoom: { to: zoom, x: clamp((x * clip.width - crop.x) / crop.w, 0, 1), y: clamp((y * clip.height - crop.y) / crop.h, 0, 1) }, hits,
+  };
+}
+
+const shown = (s: Shot) => frames((s.endS - s.startS) / s.speed + (s.freezeEndS ?? 0));
+/**
+ * Moves every cut to the nearest beat by making the shot before it a little shorter or longer.
+ * Returns the new shots and a map from old to new seconds, so texts and effects stay on their picture.
+ */
+function snapToBeat(shots: Shot[], clips: Record<string, ClipInfo>, trackId: string): { shots: Shot[]; at: (t: number) => number; musicFromS: number } {
+  const track = tracks.find((t) => t.trackId === trackId);
+  const same = { shots, at: (t: number) => t, musicFromS: track?.beatS ?? 0 };
+  if (!track) return same;
+  const step = 60 / track.bpm > 0.5 ? 30 / track.bpm : 60 / track.bpm;
+  const marks: [number, number][] = [[0, 0]];
+  let before = 0, after = 0;
+  const out = shots.map((s, i) => {
+    const d = shown(s);
+    before += d;
+    let dur = d;
+    if (i < shots.length - 1) {
+      const room = Math.min(0.2, (clips[s.clipId]!.durationS - s.endS) / s.speed);
+      const beat = Math.round((after + d) / step) * step - after;
+      const want = beat - d > room ? beat - step : beat;
+      if (want >= 0.45) dur = want;
+    }
+    after += dur;
+    marks.push([before, after]);
+    return { ...s, endS: s.endS + (dur - d) * s.speed };
+  });
+  if (after < 12.2 && after < before) return same; // too short for a valid video: rather off the beat
+  const at = (t: number) => {
+    const k = Math.max(1, marks.findIndex((m) => m[0] >= t));
+    const [a0, b0] = marks[k - 1]!, [a1, b1] = marks[k] ?? marks[marks.length - 1]!;
+    return a1 > a0 ? b0 + ((Math.min(t, a1) - a0) / (a1 - a0)) * (b1 - b0) : b0;
+  };
+  return { shots: out, at, musicFromS: track.beatS };
+}
+
+const isNumber = (w: string) => /^[+x$-]?\d/i.test(w);
+const blockH = (n: number, size: number) => size * 0.7 + (n - 1) * size * LINE_H;
+type Style = { size: number; maxLines: number; color?: string; accent?: string; top: (h: number) => number; startS: number; endS: number; gapS?: number };
+/** Centred words that pop in one after the other. Numbers get the accent colour; without a number the last word does. */
+function block(text: string, s: Style): TextBlock | undefined {
+  const { lines, size } = fitText(text, (SAFE.right - SAFE.left) / (1 + STROKE / 4) - s.size * STROKE * 2, s.size, s.maxLines);
+  if (!lines.length) return undefined;
+  const top = s.top(blockH(lines.length, size));
+  const total = lines.join(" ").split(" ").length, anyNumber = lines.some((l) => l.split(" ").some(isNumber));
+  let k = 0;
+  const words = lines.flatMap((line, i): Word[] => {
+    let x = CENTER_X - textWidth(line, size) / 2;
+    return line.split(" ").map((w) => {
+      const tw = textWidth(w, size), cx = x + tw / 2, last = k === total - 1;
+      x += tw + textWidth(" ", size);
+      return {
+        text: w, cx: Math.round(cx), y: Math.round(top + size * 0.7 + i * size * LINE_H), size, w: tw + 2 * size * STROKE,
+        color: s.accent && (isNumber(w) || (!anyNumber && last && total > 1)) ? s.accent : (s.color ?? WHITE), atS: s.startS + k++ * (s.gapS ?? WORD_GAP_S),
+      };
+    });
+  });
+  return { words, startS: s.startS, endS: s.endS };
+}
+
+function storyLines(recipe: Recipe, at: (t: number) => number, totalS: number): TextBlock[] {
+  const sorted = [...recipe.lines].sort((a, b) => a.atS - b.atS);
+  return sorted.flatMap((l, i) => {
+    const startS = at(l.atS), endS = Math.min(at(l.atS + l.durS), sorted[i + 1] ? at(sorted[i + 1]!.atS) : Infinity, totalS);
+    if (!printable(l.text) || endS - startS < 0.3) return [];
+    const accent = l.role === "obstacle" ? RED : l.role === "result" ? GREEN : GOLD;
+    const b = block(l.text, { size: l.role === "result" ? 104 : 92, maxLines: 3, accent, startS, endS, top: (h) => LINES_MID_Y - h / 2 });
+    return b ? [b] : [];
+  });
+}
+
+export function planEdit(recipe: Recipe, clips: Record<string, ClipInfo>, assets: Assets, opts: PlanOpts = {}): EditPlan {
+  // Also reached with recipes saved by an older version of the app.
+  if (recipe.version !== 2) throw new EditError("BAD_RECIPE", "this recipe version is not supported");
+  if (!recipe.shots.length) throw new EditError("EMPTY", "no shots");
+  recipe.shots.forEach((s, i) => check(s, i, clips[s.clipId]));
+  const { shots, at, musicFromS } = assets.musicPath ? snapToBeat(recipe.shots, clips, recipe.music.trackId) : { shots: recipe.shots, at: (t: number) => t, musicFromS: 0 };
+  const effects = recipe.sfx.map((s) => ({ ...s, atS: at(s.atS) }));
+  const segments: Segment[] = [];
+  let totalS = 0;
+  for (const shot of shots) {
+    const from = totalS, dur = shown(shot);
+    const hits = effects.flatMap((e) => (POWER[e.id] && e.atS >= from - 0.01 && e.atS < from + dur - 0.01 ? [{ atS: Math.max(0, e.atS - from), power: POWER[e.id]! }] : []));
+    segments.push(segment(shot, clips[shot.clipId]!, from, hits));
+    totalS = frames(from + dur);
+  }
+
+  // Huge while the first shot grabs the viewer, then small so late viewers still get it.
+  const hookEnd = Math.min(clamp(0.5 + recipe.hookText.length / 16, 1.7, 2.6), (recipe.lines.length ? at(Math.min(...recipe.lines.map((l) => l.atS))) : totalS));
+  const name = printable(recipe.ending.nameTag);
+  // A fallback premise can be the game name itself; then a second copy says nothing new.
+  const showTag = name && name.toLowerCase() !== printable(recipe.hookText).toLowerCase();
+  const counters = (recipe.counters ?? []).flatMap((c): Counter[] => {
+    const startS = at(c.atS), endS = Math.min(at(c.atS + c.durS), totalS);
+    if (endS - startS < 0.5) return [];
+    const unit = printable(c.unit), full = `${Math.max(c.from, c.to)}${unit && ` ${unit}`}`;
+    const size = Math.floor(Math.min(190, ((SAFE.right - SAFE.left - 40) * 1000) / textWidth(full, 1000)));
+    const y = COUNTER_Y + Math.round(size * 0.35);
+    return [{ cx: CENTER_X, y, size, from: c.from, to: c.to, unit, startS, endS, label: block(c.label, { size: 58, maxLines: 1, startS, endS, top: () => y + 34 })?.words.length ? { text: printable(c.label), cx: CENTER_X, y: y + 75, size: 58, w: textWidth(printable(c.label), 58), color: WHITE, atS: startS } : undefined }];
+  });
+  const sep = assets.sfxDir?.includes("\\") ? "\\" : "/"; // Windows \\?\ paths take no forward slash
+  return {
+    totalS, segments, assets, counters, musicFromS,
+    hook: block(recipe.hookText, { size: 122, maxLines: 3, accent: GOLD, startS: 0, endS: hookEnd, gapS: 0.05, top: () => HOOK_Y }),
+    lines: storyLines(recipe, at, totalS),
+    nameTag: showTag ? block(name, { size: 44, maxLines: 1, color: GOLD, startS: Math.max(0, totalS - TAG_S), endS: totalS + 1, gapS: 0, top: () => PREMISE_Y }) : undefined,
+    flashes: effects.filter((e) => e.id === "boom" || e.id === "hit").map((e) => e.atS),
+    sfx: assets.sfxDir ? effects.filter((s) => s.atS < totalS).map((s) => ({ ...s, path: `${assets.sfxDir}${sep}${s.id}.wav` })) : [],
+    musicDipAtS: recipe.music.dipAtS === undefined ? undefined : at(recipe.music.dipAtS),
     watermark: opts.watermark,
   };
-
-  // Fill any stretch longer than MAX_GAP_S without a change with an extra zoom punch.
-  const times = [...changeTimes(plan), totalS];
-  for (let i = 0; i < times.length - 1; i++) {
-    let cur = times[i]!;
-    while (times[i + 1]! - cur > MAX_GAP_S) {
-      cur += GAP_FILL_S;
-      const p = toPunch(segments, cur);
-      if (p) punches.push(p);
-    }
-  }
-  punches.sort((a, b) => a.atS - b.atS);
-  return plan;
 }

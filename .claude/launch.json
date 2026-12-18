@@ -4,8 +4,30 @@
     {
       "name": "web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--workspace", "web", "run", "dev", "--", "--port", "3100"],
+      "runtimeArgs": [
+        "--workspace",
+        "web",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "3100"
+      ],
       "port": 3100
+    },
+    {
+      "name": "web-built",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--workspace",
+        "web",
+        "run",
+        "start",
+        "--",
+        "--port",
+        "3120"
+      ],
+      "port": 3120
     }
   ]
 }

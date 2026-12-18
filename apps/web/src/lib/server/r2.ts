@@ -4,6 +4,7 @@ import {
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
+  GetObjectCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
   S3Client,
@@ -13,6 +14,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { serverEnv } from "@/lib/env";
 
 const PART_URL_TTL_S = 15 * 60;
+const WATCH_URL_TTL_S = 15 * 60;
 
 // verify: Supabase Storage S3 docs list CreateMultipartUpload/UploadPart/Complete/Abort/Head/Delete/DeleteObjects/ListObjectsV2 and
 // SigV4 presigned URLs as supported, but say nothing about CORS on object requests or ETag exposure. With the Supabase endpoint,
@@ -40,7 +42,7 @@ function s3() {
 
 export const r2Configured = () => !!cfg();
 
-export async function startMultipart(key: string, partCount: number) {
+export async function startMultipart(key: string, { partSize, count: partCount }: { partSize: number; count: number }, bytes: number) {
   const r = s3();
   if (!r) {
     return {
@@ -53,7 +55,12 @@ export async function startMultipart(key: string, partCount: number) {
   const urls = await Promise.all(
     Array.from({ length: partCount }, async (_, i) => ({
       partNumber: i + 1,
-      url: await getSignedUrl(r.s3, new UploadPartCommand({ Bucket: r.bucket, Key: key, UploadId, PartNumber: i + 1 }), { expiresIn: PART_URL_TTL_S }),
+      // The signed length makes R2 refuse any other size; without it one URL takes up to 5 GB.
+      // Not with the override endpoint: Supabase has its own file size limit (dashboard), and its handling of a signed length is untested.
+      url: await getSignedUrl(r.s3, new UploadPartCommand({
+        Bucket: r.bucket, Key: key, UploadId, PartNumber: i + 1,
+        ...(serverEnv().STORAGE_S3_ENDPOINT ? {} : { ContentLength: Math.min(partSize, bytes - i * partSize) }),
+      }), { expiresIn: PART_URL_TTL_S }),
     })),
   );
   return { uploadId: UploadId, urls };
@@ -77,6 +84,12 @@ export async function headSize(key: string): Promise<number | null> {
   if (!r) return null;
   const h = await r.s3.send(new HeadObjectCommand({ Bucket: r.bucket, Key: key }));
   return h.ContentLength ?? null;
+}
+
+/** Short-lived watch link (with a file name: download link); null when storage is not configured. Pick the key with watchKey() so a free video never leaks its master. */
+export async function signedGetUrl(key: string, downloadAs?: string): Promise<string | null> {
+  const r = s3();
+  return r ? getSignedUrl(r.s3, new GetObjectCommand({ Bucket: r.bucket, Key: key, ...(downloadAs ? { ResponseContentDisposition: `attachment; filename="${downloadAs}"` } : {}) }), { expiresIn: WATCH_URL_TTL_S }) : null;
 }
 
 export async function abortMultipart(key: string, uploadId: string) {

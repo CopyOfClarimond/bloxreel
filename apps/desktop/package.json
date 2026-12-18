@@ -10,9 +10,12 @@
     "dev": "tauri dev",
     "build": "tauri build",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "test-zip": "node scripts/make-test-zip.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@bloxreel/director": "*",
     "@bloxreel/editor": "*",
     "@bloxreel/shared": "*",
     "@fontsource-variable/inter": "^5.2.5",
@@ -27,6 +30,7 @@
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^5",
     "typescript": "^5",
+    "vitest": "^3.0.0",
     "vite": "^7"
   }
 }

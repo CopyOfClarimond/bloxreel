@@ -23,4 +23,6 @@ All music is CC0 (public domain dedication) per the OpenGameArt.org page of each
 - fonts/font.ttf - Montserrat Black, https://github.com/JulietaUla/Montserrat (fonts/ttf/Montserrat-Black.ttf) - SIL OFL 1.1, text in fonts/OFL.txt. (google/fonts ships only the variable font, whose default weight is Thin, so the static Black is used.)
 
 ## SFX
-- sfx/pop.wav - generated with ffmpeg (aevalsrc sine sweep), no third-party material, no restrictions.
+- sfx/*.wav (tick, pop, whoosh, ding, level, bonk, thud, fail, hit, boom, riser) - synthesised by us in Python (numpy oscillators, filtered noise, echoes), 2026-12-16. No samples, no third-party material or rights.
+
+music/manifest.json also holds bpm and beatS (the second where the strongest part starts, on a beat), measured once from each file; the editor cuts on that grid.

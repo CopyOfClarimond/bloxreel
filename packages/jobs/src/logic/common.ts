@@ -11,15 +11,23 @@ export function platformErrorKind(e: unknown): ErrorKind | null {
   return x && x.name === "PlatformError" && x.kind ? x.kind : null;
 }
 
+/** AI text goes out on the user's channel, without a look when autopilot is on: text in a game can talk the AI into a link, so links go. */
+export const noLinks = (s: string) => s.replace(/(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]{1,63}\.(?:com|net|org|gg|co|xyz|link|shop|app|me|ly|tk|ru|site|online|info)\b\S*/gi, "").replace(/ {2,}/g, " ").trim();
+
 export const dayKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/** Claim first, send second; give the claim back if the send fails so a retry can send. */
+/** Mail people can turn off. The rest is about their money, their account or their posts and always goes out. */
+export const OPTIONAL_MAIL: ReadonlySet<string> = new Set(["activation_nudge", "runway_low", "weekly_report", "win_back"]);
+
+/** Every mail to a user goes through here. Claim first, send second; give the claim back if the send fails so a retry can send. */
 export async function sendOnce(
   d: Deps, userId: string, to: string, template: string, ref: string, data: object,
 ): Promise<boolean> {
+  const unsubToken = OPTIONAL_MAIL.has(template) ? await d.db.optionalMailToken(userId) : undefined;
+  if (unsubToken === null) return false;
   if (!(await d.db.claimEmail(userId, template, ref))) return false;
   try {
-    await d.sendEmail(template, to, data);
+    await d.sendEmail(template, to, data, unsubToken);
   } catch (e) {
     await d.db.unclaimEmail(userId, template, ref);
     throw e;
@@ -38,8 +46,7 @@ export async function markNeedsReconnect(d: Deps, social: SocialRow): Promise<vo
   });
 }
 
-/** Fail a video, give the credit back. Used by validate, cleanup and the trial render. */
+/** Fail a video that is still being made, give the credit back. A video that already got further is left alone. */
 export async function failVideo(d: Deps, videoId: string, reason: string): Promise<void> {
-  await d.db.markVideo(videoId, { status: "failed", error: reason });
-  await d.db.refundVideo(videoId, reason);
+  await d.db.closeVideo(videoId, ["uploading", "validating", "failed"], reason, null);
 }

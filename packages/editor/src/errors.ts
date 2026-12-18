@@ -1,4 +1,4 @@
-export type EditErrorCode = "UNKNOWN_CLIP" | "BAD_RANGE" | "BAD_CLIP_INFO" | "BAD_CAPTION" | "EMPTY";
+export type EditErrorCode = "UNKNOWN_CLIP" | "BAD_RANGE" | "BAD_CLIP_INFO" | "BAD_RECIPE" | "EMPTY";
 
 export class EditError extends Error {
   constructor(public readonly code: EditErrorCode, message: string) {

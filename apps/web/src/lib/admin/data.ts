@@ -61,6 +61,8 @@ export type Overview = {
   videosToday: number;
   spendAlert: number;
   kill: KillState;
+  /** Pro and Studio AI intros that were not made in the last 7 days; those videos went out without one. */
+  introFails: { id: string; error: string; time: string }[];
 };
 
 export async function getOverview(): Promise<Overview> {
@@ -68,18 +70,20 @@ export async function getOverview(): Promise<Overview> {
   const sb = db();
   const k = await killSwitch();
   const kill: KillState = k === "none" ? "off" : k;
-  if (!sb) return { users: mockUsers, failed: mockFailedPosts, spendByHour: mockSpendByHour, videosToday: mockVideosToday, spendAlert: SPEND_ALERT, kill: isDemo ? mockKill : kill };
+  if (!sb) return { users: mockUsers, failed: mockFailedPosts, spendByHour: mockSpendByHour, videosToday: mockVideosToday, spendAlert: SPEND_ALERT, kill: isDemo ? mockKill : kill, introFails: [] };
   const since = dayStart();
-  const [users, failed, usage, today] = await Promise.all([
+  const [users, failed, usage, today, intros] = await Promise.all([
     getUsers(),
     getFailedPosts(5),
     sb.from("ai_usage").select("cost_usd,created_at").gte("created_at", since.toISOString()).limit(CAP),
     sb.from("videos").select("id", { count: "exact", head: true }).gte("created_at", since.toISOString()),
+    sb.from("ai_jobs").select("id,error,created_at").in("status", ["failed", "nsfw"]).gte("created_at", new Date(Date.now() - 7 * 86_400_000).toISOString()).order("created_at", { ascending: false }).limit(5),
   ]);
   const spendByHour = Array<number>(24).fill(0);
   for (const u of usage.data ?? []) spendByHour[new Date(u.created_at).getUTCHours()] += Number(u.cost_usd);
   return {
     users, failed, spendByHour: spendByHour.map((v) => Math.round(v * 100) / 100), videosToday: today.count ?? 0,
     spendAlert: Number(process.env.AI_DAILY_ALERT_USD) || SPEND_ALERT, kill,
+    introFails: (intros.data ?? []).map((j) => ({ id: j.id, error: j.error ?? "Unknown error", time: new Date(j.created_at).toISOString() })),
   };
 }

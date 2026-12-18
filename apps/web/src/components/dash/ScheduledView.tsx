@@ -3,10 +3,11 @@
 import { useLayoutEffect, useRef } from "react";
 import { useParams } from "next/navigation";
 import { useDashboard, useGameData } from "@/lib/data/store";
-import { dayKey, formatDay, formatTime } from "@/lib/data/slots";
+import { dayKey, formatDay, formatTime } from "@bloxreel/shared";
 import { reducedMotion } from "@/lib/motion";
 import Menu from "./Menu";
 import Odometer from "./Odometer";
+import PostProblems from "./PostProblems";
 import VideoThumb from "./VideoThumb";
 import { Card, Empty, ErrorState, ListSkeleton, PlatformIcon, useBusy } from "./ui";
 
@@ -35,7 +36,8 @@ function useFlip(key: string) {
 export default function ScheduledView() {
   const { gameId } = useParams<{ gameId: string }>();
   const d = useDashboard();
-  const { game, scheduled } = useGameData(gameId);
+  const { game, scheduled: approved } = useGameData(gameId);
+  const scheduled = approved.filter((s) => s.posts.length); // posts still loading have no time yet
   const [busy, run] = useBusy();
   const list = useFlip(scheduled.map((s) => `${s.video.id}@${s.slotAt}`).join());
 
@@ -58,7 +60,7 @@ export default function ScheduledView() {
     <div>
       <Card className="mb-6 p-5">
         <p className="font-display text-lg font-extrabold">
-          <Odometer value={scheduled.length} /> posts scheduled <span className="font-sans text-sm font-medium text-muted">· runs out {formatDay(last, d.now, tz)}</span>
+          <Odometer value={scheduled.length} /> {scheduled.length === 1 ? "post" : "posts"} scheduled <span className="font-sans text-sm font-medium text-muted">· runs out {formatDay(last, d.now, tz)}</span>
         </p>
         <div role="progressbar" aria-label="Days of posts scheduled" aria-valuemin={0} aria-valuemax={14} aria-valuenow={Math.min(days, 14)} className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
           <div className="h-full origin-left rounded-full bg-white/70 transition-transform duration-300 ease-out" style={{ transform: `scaleX(${Math.min(1, days / 14)})` }} />
@@ -74,8 +76,9 @@ export default function ScheduledView() {
               {g.items.map((s) => {
                 const i = scheduled.indexOf(s);
                 const post = s.posts[0];
+                const failed = s.posts.some((p) => p.status === "failed");
                 return (
-                  <li key={s.video.id} data-flip={s.video.id} className="flex items-center gap-3 rounded-[20px] border border-line bg-surface p-2 shadow-card">
+                  <li key={s.video.id} data-flip={s.video.id} className="flex flex-wrap items-center gap-3 rounded-[20px] border border-line bg-surface p-2 shadow-card">
                     <span className="w-10 shrink-0 overflow-hidden rounded-[12px]"><VideoThumb id={s.video.id} hookText={s.video.hookText} /></span>
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold">{s.video.hookText}</span>
                     <span className="hidden items-center gap-1.5 text-muted sm:flex">
@@ -85,12 +88,13 @@ export default function ScheduledView() {
                     <Menu
                       label={`Actions for ${s.video.hookText}`}
                       items={[
-                        { label: "Post now", disabled: busy, onSelect: () => void run(() => d.postNow(post.id)) },
+                        { label: failed ? "Try again now" : "Post now", disabled: busy, onSelect: () => void run(() => d.postNow(post.id)) },
                         { label: "Move earlier", disabled: busy || i === 0, onSelect: () => void run(() => d.moveSlot(post.id, -1)) },
                         { label: "Move later", disabled: busy || i === scheduled.length - 1, onSelect: () => void run(() => d.moveSlot(post.id, 1)) },
                         { label: "Unschedule", danger: true, disabled: busy, onSelect: () => void run(() => d.unschedule(post.id)) },
                       ]}
                     />
+                    <PostProblems posts={s.posts} />
                   </li>
                 );
               })}

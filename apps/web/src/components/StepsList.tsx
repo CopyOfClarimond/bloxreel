@@ -12,7 +12,7 @@ const STEPS = [
   { icon: Link2, title: "Connect your game", desc: "Open Studio once. We scan your game and find the moments players love." },
   { icon: Video, title: "We film a week of shorts", desc: "Real gameplay, cut, captioned and set to music. Seven videos in one click." },
   { icon: CalendarCheck, title: "Then forget about it", desc: "Autopilot posts one every day to TikTok, YouTube Shorts and Reels." },
-  { icon: TrendingUp, title: "It learns what goes viral", desc: "When a video blows up, we figure out why, and the next batch does more of it." },
+  { icon: TrendingUp, title: "It learns what works", desc: "When a video does well, we work out why, and the next batch does more of it." },
 ];
 
 export default function StepsList() {

@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { publicEnv } from "@/lib/env";
 import { unavailable } from "@/lib/server/guard";
@@ -22,9 +23,14 @@ export async function GET(req: Request): Promise<Response> {
     const user = (await (await createServerSupabase())?.auth.getUser())?.data.user;
     if (!user) return NextResponse.redirect(new URL("/login", publicEnv.NEXT_PUBLIC_SITE_URL));
 
-    const n = await syncAccounts(db, zc, user.id, await ensureProfile(db, zc, user.id));
-    await db.from("audit_log").insert({ user_id: user.id, action: "social_connect", meta: { platform, connected: n } });
-    return back(n ? `connected=${platform}` : "error=connect_failed");
+    const set = (await cookies()).get("bx_set")?.value === "2" ? 2 : 1; // set by the connect route; the plan is checked again in syncAccounts
+    const connected = await syncAccounts(db, zc, user.id, await ensureProfile(db, zc, user.id), { platform, set });
+    await db.from("audit_log").insert({ user_id: user.id, action: "social_connect", meta: { platform, connected } });
+    // This platform, not "any": a refused TikTok login with YouTube connected used to say "TikTok connected".
+    const mine = connected.filter((c) => c.platform === platform);
+    if (mine.some((c) => c.set === set)) return back(`connected=${platform}&set=${set}`);
+    // The browser was still logged in to the account of the other set.
+    return back(mine.length ? "error=same_account" : "error=connect_failed");
   } catch (e) {
     Sentry.captureException(e);
     return back("error=connect_failed");

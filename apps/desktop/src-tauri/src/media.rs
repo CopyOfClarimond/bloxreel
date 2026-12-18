@@ -2,7 +2,7 @@
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_shell::{process::{CommandChild, CommandEvent}, ShellExt};
 
@@ -57,7 +57,11 @@ pub async fn ffmpeg_run(app: AppHandle, jobs: State<'_, Jobs>, job: String, args
         }
     }
     jobs.0.lock().unwrap().remove(&job);
-    if code == Some(0) { Ok(()) } else { Err(format!("ffmpeg failed ({code:?}): {err}")) }
+    // code None = we killed it (Cancel)
+    if code == Some(0) { return Ok(()); }
+    let e = format!("ffmpeg failed ({code:?}): {err}");
+    log(&e);
+    Err(e)
 }
 
 #[tauri::command]
@@ -72,10 +76,11 @@ pub fn ffmpeg_cancel(jobs: State<'_, Jobs>, job: String) {
 pub async fn ffprobe(app: AppHandle, path: String) -> Result<String, String> {
     let (mut rx, _child) = app.shell().sidecar("ffprobe").map_err(e2s)?
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams", &path]).spawn().map_err(e2s)?;
-    let (mut out, mut code) = (Vec::new(), None);
+    let (mut out, mut err, mut code) = (Vec::new(), Vec::new(), None);
     while let Some(ev) = rx.recv().await {
         match ev {
             CommandEvent::Stdout(b) => out.extend(b),
+            CommandEvent::Stderr(b) => err.extend(b),
             CommandEvent::Terminated(p) => {
                 code = p.code;
                 break;
@@ -83,5 +88,206 @@ pub async fn ffprobe(app: AppHandle, path: String) -> Result<String, String> {
             _ => {}
         }
     }
-    if code == Some(0) { Ok(String::from_utf8_lossy(&out).into_owned()) } else { Err(format!("ffprobe failed ({code:?})")) }
+    if code == Some(0) { return Ok(String::from_utf8_lossy(&out).into_owned()); }
+    let err = String::from_utf8_lossy(&err);
+    let tail: String = err.trim().chars().rev().take(300).collect::<Vec<_>>().into_iter().rev().collect();
+    Err(format!("ffprobe failed ({code:?}) on {path}: {tail}"))
+}
+
+fn uuid_ok(s: &str) -> bool {
+    s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
+/// Canonical path of `p` if it is an existing file inside the work folder.
+fn in_work(app: &AppHandle, p: &str) -> Option<PathBuf> {
+    let work = std::fs::canonicalize(work_dir_path(app).ok()?).ok()?;
+    std::fs::canonicalize(p).ok().filter(|f| f.starts_with(&work) && f.is_file())
+}
+
+/// Studio saves recordings in its own tmp-capture-storage folder and deletes the previous one when a new capture starts,
+/// so each one is copied into the work folder right after it stops. Returns the new path.
+#[tauri::command]
+pub async fn import_clip(app: AppHandle, id: String, src: String) -> Result<String, String> {
+    if !uuid_ok(&id) {
+        return Err("bad clip id".into());
+    }
+    let src = std::fs::canonicalize(&src).map_err(e2s)?;
+    let ext = src.extension().and_then(|e| e.to_str()).map(str::to_lowercase).unwrap_or_default();
+    if !["mp4", "mov", "webm", "mkv"].contains(&ext.as_str()) || !src.components().any(|c| c.as_os_str() == "tmp-capture-storage") {
+        return Err("not a Studio recording".into());
+    }
+    let dir = work_dir_path(&app)?.join("clips");
+    std::fs::create_dir_all(&dir).map_err(e2s)?;
+    let dst = dir.join(format!("{id}-raw.{ext}"));
+    let d2 = dst.clone();
+    tokio::task::spawn_blocking(move || std::fs::copy(&src, &d2).map(|_| ())).await.map_err(e2s)?.map_err(e2s)?;
+    Ok(dst.to_string_lossy().into_owned())
+}
+
+/// Free GB on the disk that holds the work folder (longest matching mount point).
+#[tauri::command]
+pub fn free_space_gb(app: AppHandle) -> Result<f64, String> {
+    let work = work_dir_path(&app)?;
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let best = disks.list().iter().filter(|d| work.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len());
+    // Unknown disk: do not block the user on a guess.
+    Ok(best.map_or(1e9, |d| d.available_space() as f64 / 1e9))
+}
+
+/// Deletes only files inside the work folder; missing ones are ignored.
+#[tauri::command]
+pub fn remove_files(app: AppHandle, paths: Vec<String>) {
+    for p in paths {
+        if let Some(f) = in_work(&app, &p) {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+}
+
+fn b64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() { s.push(T[(n >> (18 - 6 * i) & 63) as usize] as char) } else { s.push('=') }
+        }
+    }
+    s
+}
+
+/// Small .jpg frames inside the work folder (max 200 KB each) as base64 strings.
+#[tauri::command]
+pub fn read_jpegs(app: AppHandle, paths: Vec<String>) -> Result<Vec<String>, String> {
+    paths.iter().map(|p| {
+        let f = in_work(&app, p).filter(|f| f.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("jpg"))).ok_or("not a work jpg")?;
+        let bytes = std::fs::read(f).map_err(e2s)?;
+        if bytes.len() > 200 * 1024 { return Err("jpg too big".to_string()); }
+        Ok(b64(&bytes))
+    }).collect()
+}
+
+static LOG: OnceLock<PathBuf> = OnceLock::new();
+
+/// Call once at start: log() has no AppHandle, so errors and panics anywhere can use it.
+pub fn init_log(app: &AppHandle) {
+    if let Ok(d) = work_dir_path(app) {
+        let _ = LOG.set(d.join("bloxreel.log"));
+    }
+    let old = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |p| {
+        log(&format!("crash: {p}"));
+        old(p);
+    }));
+}
+
+/// No home folder, no tokens, no signed links: this text gets pasted into chats.
+fn redact(s: &str, home: &str) -> String {
+    let mut s = s.to_string();
+    if home.len() > 3 {
+        for h in [home.replace('\\', "\\\\"), home.to_string(), home.replace('\\', "/")] {
+            s = s.replace(&h, "~");
+        }
+    }
+    for (re, to) in [
+        (r"(?i)(?:[A-Z]:)?[\\/]+Users[\\/]+[^\\/\s\x22']+", "~"),
+        (r"(?i)bearer\s+\S+", "[hidden]"),
+        (r"sk-[A-Za-z0-9_-]{8,}", "[hidden]"),
+        (r"(https?://[^\s\x22'?]+)\?[^\s\x22']+", "$1?[hidden]"),
+        (r"[A-Za-z0-9_+-]{40,}", "[hidden]"),
+    ] {
+        s = regex::Regex::new(re).unwrap().replace_all(&s, to).into_owned();
+    }
+    s
+}
+fn redact_here(s: &str) -> String {
+    redact(s, &std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default())
+}
+
+/// stderr plus work/bloxreel.log (reset when over 1 MB).
+pub fn log(msg: &str) {
+    use std::io::Write;
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) % 86400;
+    let line = format!("{:02}:{:02}:{:02}Z {}", t / 3600, t / 60 % 60, t % 60, redact_here(&msg.chars().take(2000).collect::<String>()));
+    eprintln!("{line}");
+    let Some(p) = LOG.get() else { return };
+    if std::fs::metadata(p).is_ok_and(|m| m.len() > 1_000_000) {
+        let _ = std::fs::remove_file(p);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+#[tauri::command]
+pub fn log_error(msg: String) {
+    log(&msg);
+}
+
+fn to_clipboard(text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let mut c = std::process::Command::new(if cfg!(windows) { "clip" } else { "pbcopy" });
+    c.env("LC_CTYPE", "UTF-8").stdin(std::process::Stdio::piped());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // no console flash
+    // clip reads UTF-16 when it starts with a byte order mark; pbcopy reads UTF-8.
+    let bytes = if cfg!(windows) { std::iter::once(0xFEFF).chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect() } else { text.as_bytes().to_vec() };
+    let mut p = c.spawn().map_err(e2s)?;
+    p.stdin.take().ok_or("no stdin")?.write_all(&bytes).map_err(e2s)?;
+    if p.wait().map_err(e2s)?.success() { Ok(()) } else { Err("clipboard refused".into()) }
+}
+
+/// Copies version, system and the last 100 log lines. Done here, not in the webview: Safari refuses a copy after an await.
+#[tauri::command]
+pub fn copy_problem_report(st: State<'_, crate::api::ApiState>) -> Result<(), String> {
+    let log = LOG.get().and_then(|p| std::fs::read(p).ok()).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let lines: Vec<&str> = log.lines().collect();
+    let tail = redact_here(&lines[lines.len().saturating_sub(100)..].join("\n"));
+    to_clipboard(&format!(
+        "BloxReel problem report\nVersion: {}{}\nSystem: {} ({})\nStudio open: {}\n\nLast log lines:\n{}\n",
+        env!("CARGO_PKG_VERSION"), if st.test_mode { " (test kit)" } else { "" },
+        sysinfo::System::long_os_version().unwrap_or_default(), std::env::consts::ARCH, crate::mcp::studio_running(),
+        if tail.is_empty() { "(empty)" } else { &tail },
+    ))
+}
+
+/// Test kit only: the finished video sits in the user's BloxReel video folder. Returns its path, playable in the webview.
+#[tauri::command]
+pub fn local_video(app: AppHandle, st: State<'_, crate::api::ApiState>, file: String, action: String) -> Result<String, String> {
+    use tauri_plugin_opener::OpenerExt;
+    let p = PathBuf::from(&file);
+    let ours = p.is_absolute() && p.extension().is_some_and(|e| e == "mp4") && p.parent().and_then(|d| d.file_name()).is_some_and(|d| d == "BloxReel");
+    if !st.test_mode || !ours || !p.is_file() {
+        return Err("The video file is not there anymore. Look in your BloxReel videos folder.".into());
+    }
+    match action.as_str() {
+        "play" => app.asset_protocol_scope().allow_file(&p).map_err(e2s)?,
+        "open" => app.opener().open_path(file.clone(), None::<&str>).map_err(e2s)?,
+        "reveal" => app.opener().reveal_item_in_dir(&p).map_err(e2s)?,
+        _ => return Err("bad action".into()),
+    }
+    Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn report_text_has_no_private_parts() {
+        let r = |s: &str| super::redact(s, "/Users/cool dog");
+        assert_eq!(r("open /Users/cool dog/Movies/a.mp4 failed"), "open ~/Movies/a.mp4 failed");
+        assert_eq!(super::redact(r#"C:\\Users\\It B\\x and C:\Users\It B\y C:/Users/It B/z"#, r"C:\Users\It B"), r#"~\\x and ~\y ~/z"#);
+        assert_eq!(r("/Users/other/x"), "~/x");
+        assert_eq!(r("Authorization: Bearer abc.def"), "Authorization: [hidden]");
+        assert_eq!(r("PUT https://a.b/c/d.mp4?sig=1&x=2 403"), "PUT https://a.b/c/d.mp4?[hidden] 403");
+        assert_eq!(r("key sk-fake12345 bad"), "key [hidden] bad");
+        assert_eq!(r("video 32665d22-1111-2222-3333-444455556666 ok"), "video 32665d22-1111-2222-3333-444455556666 ok");
+    }
+    #[test]
+    fn base64_matches_known_values() {
+        assert_eq!(super::b64(b""), "");
+        assert_eq!(super::b64(b"f"), "Zg==");
+        assert_eq!(super::b64(b"fo"), "Zm8=");
+        assert_eq!(super::b64(b"foo"), "Zm9v");
+        assert_eq!(super::b64(b"foobar"), "Zm9vYmFy");
+    }
 }

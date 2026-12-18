@@ -20,7 +20,8 @@ export default function Menu({ label, items }: { label: string; items: MenuItem[
   }, [open]);
 
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
+    if (e.key === "Tab") setOpen(false);
+    else if (e.key === "Escape") {
       setOpen(false);
       btn.current?.focus();
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -43,6 +44,7 @@ export default function Menu({ label, items }: { label: string; items: MenuItem[
               key={it.label} type="button" role="menuitem" disabled={it.disabled}
               onClick={() => {
                 setOpen(false);
+                btn.current?.focus(); // the item is gone, so keep the keyboard where it was
                 it.onSelect();
               }}
               className={`block w-full rounded-[10px] px-3 py-2 text-left text-sm font-medium transition-colors duration-100 disabled:opacity-40 hover:enabled:bg-white/[0.07] focus-visible:bg-white/[0.07] ${it.danger ? "text-red-300" : ""}`}

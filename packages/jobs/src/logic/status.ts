@@ -10,12 +10,11 @@ export async function checkPostStatus(d: Deps, postId: string, check: number): P
   if (!d.config.postingEnabled || !post || post.status !== "publishing" || !post.platformPostId) return { state: "skipped" };
   const social = post.socialAccountId ? await d.db.getSocial(post.socialAccountId) : null;
   const adapter = d.platforms[post.platform];
-  if (!social || social.status !== "active") return { state: "skipped" };
 
   const fail = async (reason: string): Promise<StatusOutcome> => {
     await d.db.markPost(post.id, { status: "failed", lastError: reason.slice(0, 500) });
     const user = await d.db.getUser(post.userId);
-    if (user) await sendOnce(d, user.id, user.email, "post_failed", post.id, { platform: post.platform, title: post.title, error: reason });
+    if (user) await sendOnce(d, user.id, user.email, "post_failed", `${post.id}:${post.slotAt}`, { platform: post.platform, title: post.title, error: reason });
     return { state: "failed", reason };
   };
 
@@ -30,10 +29,7 @@ export async function checkPostStatus(d: Deps, postId: string, check: number): P
     if (check >= STATUS_MAX_CHECKS) return fail("timed out waiting for the platform");
     return { state: "processing" };
   } catch (e) {
-    if (platformErrorKind(e) === "auth") {
-      await markNeedsReconnect(d, social);
-      return { state: "skipped", reason: "auth" };
-    }
+    if (platformErrorKind(e) === "auth" && social) await markNeedsReconnect(d, social);
     if (check >= STATUS_MAX_CHECKS) return fail("timed out waiting for the platform");
     throw e;
   }

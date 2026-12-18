@@ -1,18 +1,16 @@
 "use client";
 
-import { TIKTOK_PRIVACY } from "@bloxreel/shared";
 import type { TikTokPrivacy, TiktokOpts } from "@/lib/data/types";
 import { Toggle } from "./ui";
 
-export const PRIVACY_LABEL: Record<TikTokPrivacy, string> = {
-  PUBLIC_TO_EVERYONE: "Everyone",
-  MUTUAL_FOLLOW_FRIENDS: "Friends (people you follow back)",
-  FOLLOWER_OF_CREATOR: "Followers only",
-  SELF_ONLY: "Only me",
-};
-
 export const DEFAULT_TIKTOK: TiktokOpts = {
   privacy: null, comments: false, duet: false, stitch: false, commercial: { on: false, yourBrand: false, branded: false },
+};
+
+/** Our posting service only does public TikToks, so an older saved "friends" or "only me" has to be chosen again. */
+export const savedTiktok = (o: TiktokOpts | null): TiktokOpts => {
+  const t = o ?? DEFAULT_TIKTOK;
+  return { ...t, privacy: t.privacy === "PUBLIC_TO_EVERYONE" ? t.privacy : null };
 };
 
 /** No default value on purpose: TikTok requires the creator to choose. */
@@ -20,7 +18,7 @@ export function PrivacySelect({ value, onChange, id, className = "" }: { value: 
   return (
     <select id={id} value={value ?? ""} onChange={(e) => onChange(e.target.value as TikTokPrivacy)} className={`field ${className}`}>
       <option value="" disabled>Choose…</option>
-      {TIKTOK_PRIVACY.map((p) => <option key={p} value={p}>{PRIVACY_LABEL[p]}</option>)}
+      <option value="PUBLIC_TO_EVERYONE">Everyone</option>
     </select>
   );
 }

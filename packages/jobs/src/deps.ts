@@ -49,6 +49,7 @@ export interface SocialRow {
 export interface UserRow {
   id: string;
   email: string;
+  /** Blocked or deleted: nothing may be posted for this user. */
   blockedAt: number | null;
 }
 
@@ -56,6 +57,10 @@ export interface StatsTarget {
   post: PostRow;
   /** Most recent post_stats.fetched_at over all checkpoints. */
   lastStatsAt: number | null;
+  /** Everything known so far, merged over the checkpoints. */
+  stored: Metrics | null;
+  /** Length of the posted video, seconds. */
+  durationS: number | null;
 }
 
 export interface RenewingSub {
@@ -65,6 +70,8 @@ export interface RenewingSub {
   plan: string;
   interval: "month" | "year";
   periodEnd: number;
+  /** A paused plan that starts (and charges) again on periodEnd. */
+  resumes?: boolean;
 }
 
 export interface RunwayGame {
@@ -104,19 +111,56 @@ export interface UnpaidTrialVideo {
   createdAt: number;
 }
 
+export interface GamePosting {
+  gameName: string;
+  autopilot: boolean;
+  platforms: Platform[];
+  times: string[];
+  perDay: number;
+  timezone: string;
+  /** The game's "Intro template" switch: an animated title without AI in front of videos that get no AI intro. */
+  introTemplate: boolean;
+}
+
+export interface DraftPost {
+  platform: Platform;
+  title: string | null;
+  caption: string;
+  hashtags: string[];
+}
+
+export type ApproveResult = "ok" | "slot_taken" | "no_accounts" | "tiktok_privacy" | "not_waiting" | "set_locked";
+/** What close_video() answers; "capped" = closed without a refund (too many refunds after a recipe today). */
+export type CloseResult = "ok" | "capped" | "bad_status" | "not_found";
+
 export interface Db {
   getPost(id: string): Promise<PostRow | null>;
   getDuePosts(now: number, limit: number): Promise<PostRow[]>;
+  /** Atomic scheduled -> publishing for one run (+1 attempt). True again for a retry of the same run, false for anyone else. */
+  claimPost(id: string, runId: string): Promise<boolean>;
+  /** Posts left in 'publishing' and untouched since beforeMs: their run died. */
+  listStuckPosts(beforeMs: number): Promise<PostRow[]>;
   markPost(id: string, patch: Partial<Pick<PostRow, "status" | "platformPostId" | "attempts" | "lastError">>): Promise<void>;
   listPostsForStats(sinceMs: number): Promise<StatsTarget[]>;
   insertMetric(postId: string, userId: string, checkpoint: "24h" | "72h" | "7d", metrics: Metrics): Promise<void>;
 
   getSocial(id: string): Promise<SocialRow | null>;
   markSocial(id: string, status: SocialRow["status"]): Promise<void>;
+  /** Accounts to disconnect: dead YouTube logins and accounts of people who never paid (stale_socials). */
+  listStaleSocials(): Promise<{ id: string; userId: string; zernioAccountId: string | null }[]>;
+  /** Removes the accounts with their stats and what was learned from those. */
+  disconnectSocials(userId: string, ids: string[]): Promise<void>;
+  /** Zernio profiles of accounts that are not deleted. */
+  listSocialProfiles(): Promise<string[]>;
+  /** Which of these Zernio account ids we have a row for. */
+  knownZernioIds(ids: string[]): Promise<Set<string>>;
+  forgetOrphanStats(): Promise<void>;
 
   getUser(id: string): Promise<UserRow | null>;
   /** True if the row was newly inserted (email_log unique user+kind+ref). */
   claimEmail(userId: string, kind: string, ref: string): Promise<boolean>;
+  /** The user's unsubscribe token; null = turned optional mail off (or is gone). */
+  optionalMailToken(userId: string): Promise<string | null>;
   unclaimEmail(userId: string, kind: string, ref: string): Promise<void>;
   /** True if an email_log row for user+kind with ref starting `refPrefix` was sent at/after sinceMs. */
   emailSentSince(userId: string, kind: string, refPrefix: string, sinceMs: number): Promise<boolean>;
@@ -125,22 +169,44 @@ export interface Db {
   audit(userId: string | null, action: string, meta?: Record<string, unknown>): Promise<void>;
 
   getVideo(id: string): Promise<VideoRow | null>;
-  markVideo(id: string, patch: Partial<Pick<VideoRow, "status" | "masterKey" | "previewKey" | "bytes" | "durationS">> & { error?: string | null }): Promise<void>;
-  /** Idempotent: refund_video() writes ref 'refund:'||id once. */
-  refundVideo(videoId: string, reason: string): Promise<boolean>;
+  /** With onlyIf the row changes only while its status is one of those. False = nothing changed. */
+  markVideo(id: string, patch: Partial<Pick<VideoRow, "status" | "masterKey" | "previewKey" | "bytes" | "durationS">> & { error?: string | null; introS?: number }, onlyIf?: string[]): Promise<boolean>;
+  /** Fail + refund in one transaction. cap = max refunds per day after a recipe was handed out, null = no limit. */
+  closeVideo(videoId: string, from: string[], reason: string, cap: number | null): Promise<CloseResult>;
+  /** Videos in 'ready' that may move on: every non-trial one, and free ones whose owner has paid. With userId: only that user's. */
+  listReadyVideos(o: { before?: number; userId?: string }): Promise<string[]>;
+  hasPaid(userId: string): Promise<boolean>;
+  getGamePosting(gameId: string): Promise<GamePosting>;
+  /** Slots of the game's live posts from the last days on. */
+  listGameSlots(gameId: string): Promise<number[]>;
+  /** Keeps drafts that already exist (unique video + platform). */
+  createDraftPosts(v: VideoRow, drafts: DraftPost[]): Promise<void>;
+  approveVideo(userId: string, videoId: string, slotAt: number): Promise<ApproveResult>;
   /** Returns the new strike count. */
   addUploadStrike(userId: string): Promise<number>;
   listClipKeys(videoId: string): Promise<{ clipId: string; key: string }[]>;
-  listStuckVideos(o: { processingBefore: number; recordingBefore: number }): Promise<VideoRow[]>;
+  /** editingBefore applies to 'uploading' videos that already have a recipe: the PC is still rendering those. */
+  listStuckVideos(o: { processingBefore: number; recordingBefore: number; editingBefore: number }): Promise<VideoRow[]>;
 
   listOldRawClips(beforeMs: number): Promise<{ momentId: string; key: string }[]>;
   deleteMoments(ids: string[]): Promise<void>;
   listOldTrialPreviews(beforeMs: number): Promise<{ videoId: string; key: string }[]>;
+  /** Masters nobody needs: rejected/refunded/failed before closedBefore, or posted before postedBefore with no post still open. */
+  listDeadMasters(o: { closedBefore: number; postedBefore: number }): Promise<{ videoId: string; keys: string[] }[]>;
+  /** Folders of deleted video rows. */
+  listTrash(beforeMs: number): Promise<{ id: number; prefix: string }[]>;
+  deleteTrash(id: number): Promise<void>;
+  /** Deleted users whose profile at Zernio is not gone yet. */
+  listLeftoverProfiles(): Promise<{ userId: string; profileId: string }[]>;
+  clearProfile(userId: string): Promise<void>;
   listSoftDeletedUsers(beforeMs: number): Promise<string[]>;
   hardDeleteUser(userId: string): Promise<void>;
 
+  /** Plans charged in [fromMs, toMs): renewals, and paused plans that start again. */
   listRenewingSubs(fromMs: number, toMs: number): Promise<RenewingSub[]>;
   listRunwayGames(): Promise<RunwayGame[]>;
+  /** Monthly videos of yearly plans. Returns how many users got them. */
+  grantYearlyCredits(): Promise<number>;
   getWeeklyTotals(sinceMs: number): Promise<WeeklyTotals[]>;
   getAiSpendSince(sinceMs: number): Promise<number>;
   /** Users who never paid: no device yet (install) or a device but no video yet (first_video), starting at/after sinceMs. */
@@ -179,7 +245,8 @@ export interface Media {
   }): Promise<{ durationS: number }>;
 }
 
-export type SendEmail = (template: string, to: string, data: object) => Promise<void>;
+/** unsubToken: set on optional mail, becomes its unsubscribe link. */
+export type SendEmail = (template: string, to: string, data: object, unsubToken?: string) => Promise<void>;
 
 /** Local minimal view of packages/brain. */
 export interface Brain {
@@ -206,6 +273,10 @@ export interface Deps {
   storage: Storage;
   media: Media;
   platforms: Record<Platform, PlatformAdapter>;
+  /** Removes a user's Zernio profile with its accounts. Throws while Zernio is still deleting the accounts (409). */
+  deleteSocialProfile(profileId: string): Promise<void>;
+  /** Accounts connected at Zernio itself. */
+  zernioAccounts: { list(profileId: string): Promise<string[]>; remove(accountId: string): Promise<void> };
   sendEmail: SendEmail;
   brain: Brain;
   logger: Logger;

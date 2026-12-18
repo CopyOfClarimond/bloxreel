@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import type { AdminUserRow } from "@/lib/admin/mock";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { planLabel, type AdminUserRow } from "@/lib/admin/mock";
 import { btn, card, Pill } from "../ui";
 import UserSheet from "./UserSheet";
 
@@ -32,6 +32,7 @@ export default function UsersTable({ users }: { users: AdminUserRow[] }) {
 
   const pages = Math.max(1, Math.ceil(list.length / PAGE));
   const shown = list.slice(page * PAGE, page * PAGE + PAGE);
+  const close = useCallback(() => setOpenId(null), []); // stable, or the sheet grabs focus again on every update
   const open = rows.find((u) => u.id === openId) ?? null;
   const th = (k: SortKey, label: string) => (
     <th className="px-4 py-3 font-medium" aria-sort={sort.k === k ? (sort.dir === 1 ? "ascending" : "descending") : "none"}>
@@ -51,7 +52,7 @@ export default function UsersTable({ users }: { users: AdminUserRow[] }) {
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search email"
           aria-label="Search users by email"
-          className="w-64 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm outline-none focus-visible:border-accent"
+          className="w-64 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-white"
         />
         <div className="flex gap-2" role="group" aria-label="Filter">
           {chips.map((c) => (
@@ -77,7 +78,7 @@ export default function UsersTable({ users }: { users: AdminUserRow[] }) {
                 <td className="px-4 py-3">
                   <button onClick={() => setOpenId(u.id)} className="text-left hover:underline">{u.email}</button>
                 </td>
-                <td className="px-4 py-3 capitalize text-muted">{u.plan === "none" ? "-" : u.plan}</td>
+                <td className="px-4 py-3 text-muted">{planLabel(u.plan)}</td>
                 <td className="px-4 py-3"><Pill tone={tone[u.status]}>{u.status.replace("_", " ")}</Pill></td>
                 <td className="px-4 py-3 tabular-nums">{u.videos}</td>
                 <td className="px-4 py-3 tabular-nums">${u.spend.toFixed(2)}</td>
@@ -99,7 +100,7 @@ export default function UsersTable({ users }: { users: AdminUserRow[] }) {
       {open && (
         <UserSheet
           user={open}
-          onClose={() => setOpenId(null)}
+          onClose={close}
           onBlocked={(blocked) => setRows((rs) => rs.map((r) => (r.id === open.id ? { ...r, status: blocked ? "blocked" : "active" } : r)))}
         />
       )}

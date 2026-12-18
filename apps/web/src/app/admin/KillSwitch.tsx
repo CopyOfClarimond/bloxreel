@@ -17,12 +17,15 @@ export default function KillSwitch({ initial }: { initial: KillState }) {
   const [pending, setPending] = useState<KillState | null>(null);
 
   const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
 
   async function apply(v: KillState) {
     const prev = state;
     setState(v);
     setPending(null);
-    const r = await setKillSwitch({ state: v });
+    setBusy(true);
+    const r = await setKillSwitch({ state: v }).catch(() => ({ ok: false, message: "Couldn't reach the server. Nothing changed." }));
+    setBusy(false);
     setNote(r.message);
     if (!r.ok) setState(prev);
   }
@@ -31,12 +34,12 @@ export default function KillSwitch({ initial }: { initial: KillState }) {
   return (
     <Card>
       <h2 className="text-balance text-lg font-semibold">Kill switch</h2>
-      <div role="radiogroup" aria-label="Kill switch" className="mt-3 inline-flex flex-wrap gap-1 rounded-xl border border-line p-1">
+      <div role="group" aria-label="Kill switch" className="mt-3 inline-flex flex-wrap gap-1 rounded-xl border border-line p-1">
         {opts.map((o) => (
           <button
             key={o.v}
-            role="radio"
-            aria-checked={state === o.v}
+            disabled={busy}
+            aria-pressed={state === o.v}
             onClick={() => (o.v === state ? setPending(null) : o.confirm ? setPending(o.v) : apply(o.v))}
             className={`rounded-lg px-3 py-1.5 text-sm transition-colors duration-150 ${
               state === o.v ? (o.v === "off" ? "bg-accent text-accent-ink" : "bg-red-500 text-white") : "text-muted [@media(hover:hover)]:hover:text-text"

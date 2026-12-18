@@ -1,5 +1,5 @@
 import type { Deps } from "../deps";
-import { DAY, HOUR, sendOnce } from "./common";
+import { DAY, HOUR, dayKey, sendOnce } from "./common";
 
 export const fmtDate = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
@@ -18,12 +18,13 @@ export async function activationNudges(d: Deps): Promise<number> {
   return sent;
 }
 
-/** GROWTH 4: day 5 "your free video is deleted in 2 days". The preview really is deleted at day 7 (lifecycle). */
+/** GROWTH 4: day 5 "free videos are deleted in 2 days", one mail per deletion day. The previews really are deleted at day 7 (lifecycle). */
 export async function deletionWarnings(d: Deps): Promise<number> {
   const now = d.now();
   let sent = 0;
   for (const v of await d.db.listUnpaidTrialVideos(now - 7 * DAY, now - 5 * DAY)) {
-    if (await sendOnce(d, v.userId, v.email, "deletion_warning", v.videoId, { deleteDate: fmtDate(v.createdAt + 7 * DAY) })) sent++;
+    const at = v.createdAt + 7 * DAY;
+    if (await sendOnce(d, v.userId, v.email, "deletion_warning", dayKey(at), { deleteDate: fmtDate(at) })) sent++;
   }
   return sent;
 }

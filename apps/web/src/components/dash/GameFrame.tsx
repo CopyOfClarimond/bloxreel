@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { toast } from "sonner";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { gameLimitText, locked, upgradeHref } from "@/lib/data/plan";
 import { useGameData, useDashboard } from "@/lib/data/store";
 import { reducedMotion } from "@/lib/motion";
 import Odometer from "./Odometer";
 import { GAME_TABS } from "./Shell";
 import { useSlide } from "./useSlide";
-import { PlatformIcon, Skeleton, useBusy } from "./ui";
+import { ErrorState, PlatformIcon, Skeleton, useBusy } from "./ui";
 
 function usePop(value: number) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -64,6 +65,7 @@ export default function GameFrame({ children }: { children: ReactNode }) {
   }, [path, game, awaiting.length, scheduled.length]);
 
   if (d.status === "loading") return <Skeleton className="h-24" />;
+  if (!game && d.status === "error") return <ErrorState onRetry={d.reload} what="this game" />;
   if (!game)
     return (
       <div className="rounded-[20px] border border-line bg-surface p-10 text-center shadow-card">
@@ -83,7 +85,7 @@ export default function GameFrame({ children }: { children: ReactNode }) {
   return (
     <div className="mx-auto max-w-6xl">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-display text-2xl font-black tracking-tight">{game.name}</h2>
+        <h2 className="min-w-0 break-words font-display text-2xl font-black tracking-tight">{game.name}</h2>
         <span className="flex items-center gap-2 text-muted">
           {game.platforms.map((p) => <PlatformIcon key={p} platform={p} size={16} />)}
         </span>
@@ -115,6 +117,12 @@ export default function GameFrame({ children }: { children: ReactNode }) {
         })}
         <span ref={ind} aria-hidden className="absolute bottom-0 left-0 h-0.5 w-px origin-left bg-white opacity-0 transition-transform duration-200 ease-out" />
       </nav>
+      {locked(d, game.id) && (
+        <div role="status" className="mt-6 flex flex-wrap items-center gap-3 rounded-[16px] border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm text-amber-200">
+          <span className="min-w-0 flex-1 basis-[260px]"><strong>This game can&apos;t film new videos.</strong> {gameLimitText(d.account.plan, d.games.length)} The games you added first keep filming. Everything here stays, and scheduled posts still go out.</span>
+          <Link href={upgradeHref(d.account.plan)} className="btn btn-quiet">Upgrade</Link>
+        </div>
+      )}
       <div ref={content} className="pt-6">
         {children}
       </div>

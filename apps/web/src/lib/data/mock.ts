@@ -1,6 +1,6 @@
 import { FORMAT_IDS, VIDEO_TYPES, type FormatId, type Platform } from "@bloxreel/shared";
-import { assignSlots } from "./slots";
-import type { DashboardData, Game, Post, Stats, Video } from "./types";
+import { assignSlots } from "@bloxreel/shared";
+import type { DashboardData, Game, PlatformStats, Post, Stats, Video } from "./types";
 
 const DAY = 86_400_000;
 
@@ -46,23 +46,31 @@ function makeVideo(id: string, gameId: string, status: Video["status"], rnd: () 
     durationS: 18 + Math.floor(rnd() * 28),
     hasAi: rnd() < 0.2,
     captions: {
-      youtube: { title: hook, description: `${hook}!\n\nPlay ${game} on Roblox.` },
+      youtube: { title: hook, description: `${hook}!\n\nThe game is ${game} on Roblox.` },
       tiktok: { caption: `${hook} #roblox #${tag}` },
-      instagram: { caption: `${hook}\nPlay ${game} on Roblox.\n#roblox #${tag}` },
+      instagram: { caption: `${hook}\nThe game is ${game} on Roblox.\n#roblox #${tag}` },
     },
-    hashtags: ["#roblox", `#${tag}`, "#fyp", "#robloxedit"],
+    hashtags: ["#roblox", `#${tag}`, "#fyp", "#robloxedit"], isTrial: false, hasPreview: false,
+  };
+}
+
+/** Steady loss with one sharper drop at `dropS`. */
+function mockRetention(lengthS: number, dropS: number): Pick<PlatformStats, "retention" | "drops"> {
+  return {
+    retention: Array.from({ length: lengthS + 1 }, (_, s) => ({ s, pct: Math.round(100 * Math.exp(-s * 0.03) * (s <= dropS ? 1 : s === dropS + 1 ? 0.85 : 0.72)) })),
+    drops: [{ fromS: dropS, toS: dropS + 2, lostPct: 32, usualPct: 9, onScreen: "line 2 'So he tries running' (attempt), shot 3", cause: 'the "attempt" line' }],
   };
 }
 
 const GAMES: Game[] = [
   {
     id: "pet-hatch", name: "Pet Hatch Simulator", autopilot: false, platforms: ["youtube", "tiktok"],
-    settings: { times: ["12:00", "18:00"], perDay: 2, timezone: "America/New_York", tiktok: null },
+    settings: { times: ["12:00", "18:00"], perDay: 2, timezone: "America/New_York", tiktok: null, socialSet: 1 },
   },
   {
     id: "banana-obby", name: "Obby but You're a Banana", autopilot: true, platforms: ["youtube", "tiktok"],
     settings: {
-      times: ["19:00"], perDay: 1, timezone: "America/New_York",
+      times: ["19:00"], perDay: 1, timezone: "America/New_York", socialSet: 1,
       tiktok: { privacy: "PUBLIC_TO_EVERYONE", comments: true, duet: false, stitch: false, commercial: { on: false, yourBrand: false, branded: false } },
     },
   },
@@ -113,7 +121,10 @@ export function buildMock(now: number): DashboardData {
         comments: Math.round(views * (0.002 + rnd() * 0.004)),
         shares: Math.round(views * (0.004 + rnd() * 0.01)),
         avgViewDurationS: Math.round((8 + rnd() * 14) * 10) / 10,
+        // The demo shows every state: a curve, only an average, and nothing yet.
+        ...(platform === "youtube" ? mockRetention(v.durationS, 6 + (i % 4)) : {}),
       };
+      if (platform === "tiktok" && i === 0) perPlatform[platform].avgViewDurationS = 0;
     }
     const total = Object.values(perPlatform).reduce((a, p) => a + p.views, 0);
     const w = Array.from({ length: 7 }, (_, k) => (k + 1) ** 1.6 * (0.6 + rnd()));
@@ -133,17 +144,18 @@ export function buildMock(now: number): DashboardData {
       { id: "l4", gameId: "pet-hatch", title: "A question in the caption lifts comments, not views", detail: "Views stay flat.", trend: "flat", videos: 6, confidence: 0.35, experiment: "End captions with a question", weight: 0 },
     ],
     account: {
+      id: "demo",
       email: "dev@petsim.example",
-      plan: "pro",
+      plan: "cheap",
       videosLeft: 18,
+      freeVideos: 0,
       packVideos: 0,
-      periodEnd: now + 19 * DAY,
       runwayDays: 6,
       devicesLinked: 1,
       socials: [
-        { platform: "youtube", connected: true, handle: "@PetSimDev" },
-        { platform: "tiktok", connected: true, handle: "@petsimdev" },
-        { platform: "instagram", connected: false },
+        { platform: "youtube", set: 1, connected: true, handle: "@PetSimDev" },
+        { platform: "tiktok", set: 1, connected: true, handle: "@petsimdev" },
+        { platform: "instagram", set: 1, connected: false },
       ],
     },
     devices: [{ id: "d1", name: "Gaming PC", lastSeenAt: now - 3_600_000, studioConnected: false }],

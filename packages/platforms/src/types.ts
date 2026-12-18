@@ -4,12 +4,12 @@ export interface PostMeta {
   title: string;
   description?: string;
   tags?: string[];
-  /** Sets YouTube containsSyntheticMedia and TikTok video_made_with_ai. */
+  /** Sets YouTube containsSyntheticMedia and TikTok videoMadeWithAi and Instagram isAiGenerated. */
   isAi?: boolean;
 }
 
 export interface PublishOpts {
-  /** YouTube: public|unlisted|private. TikTok: a privacy_level value; no default, user must pick. */
+  /** YouTube: public|unlisted|private. TikTok: a privacyLevel value; no default, user must pick (Business-app accounts accept PUBLIC_TO_EVERYONE only). */
   privacy?: string;
   disableComment?: boolean;
   disableDuet?: boolean;
@@ -19,13 +19,38 @@ export interface PublishOpts {
   categoryId?: string;
 }
 
+/** Optional fields are missing when the platform did not report them (yet), never a made-up 0. */
 export interface Metrics {
   views: number;
   likes: number;
   comments: number;
-  shares: number;
-  avgViewDurationS?: number;
+  shares?: number;
   saves?: number;
+  /** Unique viewers (TikTok, Instagram). */
+  reach?: number;
+  /** Followers or subscribers gained by this video (TikTok, YouTube). */
+  followsGained?: number;
+  /** Average watch time per play, seconds. */
+  avgViewDurationS?: number;
+  /** Average share of the video watched, percent. Loops can pass 100. */
+  avgViewPct?: number;
+  /** Views that reached the end, percent 0-100 (TikTok only). */
+  completionPct?: number;
+  /** Views that skipped within the first 3 s, percent 0-100 (Instagram only). */
+  skipPct?: number;
+  /** s = seconds into the video, pct = percent of viewers still watching. YouTube replays can pass 100. */
+  retention?: { s: number; pct: number }[];
+  /** Where views came from, percent 0-100 per source, e.g. forYou, search (TikTok only). */
+  trafficSources?: Record<string, number>;
+}
+
+export interface StatsContext {
+  /** Zernio account id (social_accounts.zernio_account_id). */
+  accountId: string;
+  /** Length of the posted video, seconds. null = use the length Zernio reports. */
+  durationS: number | null;
+  /** Time since the video went out. */
+  ageMs: number;
 }
 
 export interface PublishResult {
@@ -46,7 +71,7 @@ export interface PublishInput {
   videoUrl: string;
   meta: PostMeta;
   opts?: PublishOpts;
-  /** Same key on retry returns the first post, never a duplicate. */
+  /** Same key on retry returns the first post, never a duplicate. Also stored as the post's externalId (max 255 chars). */
   idempotencyKey: string;
 }
 
@@ -54,7 +79,8 @@ export interface PlatformAdapter {
   platform: Platform;
   publish(input: PublishInput): Promise<PublishResult>;
   checkStatus(postId: string): Promise<StatusResult>;
-  stats(postId: string): Promise<Metrics>;
+  /** Without ctx: no YouTube insights calls. */
+  stats(postId: string, ctx?: StatsContext): Promise<Metrics>;
 }
 
 export interface BaseConfig {

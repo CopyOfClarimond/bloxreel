@@ -92,13 +92,13 @@ export default function FinalCta() {
             className="font-display text-[clamp(38px,5vw,72px)] font-black leading-[.95] tracking-[-0.035em] text-white"
           />
         </div>
-        <div data-fc-cta className="relative z-10 mt-10 flex justify-center">
+        <div data-fc-cta className="relative focus-within:!opacity-100 z-10 mt-10 flex justify-center">
           <CtaButton href={SIGNUP_HREF} size="lg">
             Get your free video
           </CtaButton>
         </div>
         <p data-fc-cta className="relative z-10 mt-3 text-[13px] text-muted">
-          1 free video · No credit card
+          3 free videos, no card · Posting needs a plan
         </p>
       </div>
     </section>

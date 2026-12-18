@@ -26,20 +26,32 @@ export const POST = route({
       const paddle = paddleClient();
       const { data: subs } = await db.from("subscriptions").select("paddle_subscription_id").eq("user_id", userId).in("status", ["active", "past_due", "paused"]);
       for (const s of subs ?? []) {
-        // Best effort: a Paddle outage must not keep the user's data alive; the webhook corrects state later.
-        await paddle?.subscriptions.cancel(s.paddle_subscription_id, { effectiveFrom: "immediately" }).catch(() => undefined);
+        // Best effort: a Paddle outage must not keep the user's data alive. But it would keep charging a deleted user, so ops must see it.
+        await paddle?.subscriptions.cancel(s.paddle_subscription_id, { effectiveFrom: "immediately" }).catch(async (e) => {
+          Sentry.captureException(e);
+          await db.from("audit_log").insert({ user_id: userId, action: "paddle_cancel_failed", meta: { subscription: s.paddle_subscription_id } });
+        });
       }
       await disconnectAccounts(db, userId);
       const zc = zernio();
       if (zc && p.zernio_profile_id) {
-        // Best effort like Paddle: the profile holds no posts we still need; ops sees an orphan in Sentry.
+        // Best effort like Paddle: the profile holds no posts we still need; the lifecycle job retries it while zernio_profile_id is set.
         await zc.deleteProfile(p.zernio_profile_id).then(() => db.from("profiles").update({ zernio_profile_id: null }).eq("id", userId), (e) => Sentry.captureException(e));
       }
       const now = new Date().toISOString();
-      await db.from("devices").update({ revoked_at: now }).eq("user_id", userId).is("revoked_at", null);
-      await db.from("profiles").update({ deleted_at: now }).eq("id", userId);
+      const done = [
+        // Platform numbers and what was learned from them go now (YouTube's limit is 7 days), also those of accounts disconnected before.
+        await db.from("post_stats").delete().eq("user_id", userId),
+        await db.from("lessons").delete().eq("user_id", userId),
+        await db.from("posts").update({ drops: null }).eq("user_id", userId).not("drops", "is", null),
+        await db.from("posts").update({ status: "cancelled", updated_at: now }).eq("user_id", userId).in("status", ["scheduled", "needs_reconnect"]),
+        await db.from("devices").update({ revoked_at: now }).eq("user_id", userId).is("revoked_at", null),
+        await db.from("profiles").update({ deleted_at: now }).eq("id", userId), // last: a retry runs everything again until this is set
+      ];
+      const bad = done.find((r) => r.error);
+      if (bad) throw new Error(`account delete: ${bad.error!.message}`);
       await db.from("audit_log").insert({ user_id: userId, action: "account_deleted", meta: {} });
-      await enqueue("send-email", { kind: "account_deleted", userId, email: p.email });
+      await enqueue("send-email", { kind: "account_deleted", userId, email: p.email }).catch((e) => Sentry.captureException(e)); // the sign-out below must still happen
     }
     await (await createServerSupabase())?.auth.signOut({ scope: "global" });
     return Response.json({ ok: true });

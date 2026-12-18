@@ -45,6 +45,7 @@ export async function startDevice(db: Db | null, input: { installId: string; dev
   const deviceCode = genSecret();
   let userCode = genUserCode();
   if (!isDemo && db) {
+    await db.from("device_codes").delete().lt("expires_at", new Date(Date.now() - 86_400_000).toISOString()); // nothing else removes old codes
     for (let i = 0; ; i++) {
       const { error } = await db.from("device_codes").insert({
         device_code_hash: hashId(deviceCode),
@@ -167,11 +168,12 @@ export async function requireDevice(req: Request): Promise<DeviceCtx | null> {
   if (isDemo) return { deviceId: "demo-device", userId: "demo-user" };
   const db = createAdminSupabase();
   if (!db) return null;
-  const { data } = await db
+  const { data, error } = await db
     .from("devices")
     .select("id, user_id, install_id_hash, revoked_at")
     .eq("token_hash", hashId(token))
     .maybeSingle();
+  if (error) throw new Error(`devices read: ${error.message}`); // 500, not 401: a database hiccup must not unlink the PC
   const ctx = matchDevice(data, hashId(install));
   if (!ctx) return null;
   if (await isDeleted(ctx.userId)) return null;

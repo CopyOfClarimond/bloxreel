@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import type { AdminUserRow } from "@/lib/admin/mock";
+import { planLabel, type AdminUserRow } from "@/lib/admin/mock";
 import { grantVideos, refundLastVideo, setBlocked, type Result } from "../actions";
 import { btn } from "../ui";
 
@@ -34,13 +34,15 @@ export default function UserSheet({ user, onClose, onBlocked }: { user: AdminUse
 
   async function run(name: string, fn: () => Promise<Result>, after?: () => void) {
     setBusy(name); setRes(null);
-    const r = await fn();
+    const r = await fn().catch((): Result => ({ ok: false, message: "Couldn't reach the server. Check before trying again." }));
     setRes(r); setBusy(null);
-    if (r.ok) after?.();
+    if (!r.ok) return;
+    if (name === "grant") setReason(""); // the required reason is empty again, so a second click can't grant twice
+    after?.();
   }
 
   const rows: [string, string][] = [
-    ["Plan", user.plan], ["Status", user.status.replace("_", " ")], ["Videos this month", String(user.videos)],
+    ["Plan", planLabel(user.plan)], ["Status", user.status.replace("_", " ")], ["Videos this month", String(user.videos)],
     ["AI spend this month", `$${user.spend.toFixed(2)}`], ["Joined", user.joined], ["Strikes", String(user.strikes)],
   ];
 
@@ -49,6 +51,7 @@ export default function UserSheet({ user, onClose, onBlocked }: { user: AdminUse
       <div className={`absolute inset-0 bg-black/50 transition-opacity duration-200 motion-reduce:transition-none ${shown ? "opacity-100" : "opacity-0"}`} onClick={onClose} />
       <div
         ref={ref}
+        data-lenis-prevent
         role="dialog"
         aria-modal="true"
         aria-label={`User ${user.email}`}

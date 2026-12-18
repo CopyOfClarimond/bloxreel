@@ -2,14 +2,17 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
-import { Clapperboard, CreditCard, Download, Link2, Menu as MenuIcon, Monitor, Plus, X } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { Clapperboard, CreditCard, Download, Link2, Lock, Menu as MenuIcon, Monitor, Plus, X } from "lucide-react";
 import { toast, Toaster } from "sonner";
 import { PLANS } from "@bloxreel/shared";
 import { DOWNLOAD_URL } from "@/components/onboarding/mock";
 import { isDemo } from "@/lib/env";
+import { locked } from "@/lib/data/plan";
 import { useDashboard } from "@/lib/data/store";
+import { createBrowserSupabase } from "@/lib/supabase/client";
 import AddGame from "./AddGame";
+import { hasPlan } from "./freeVideo";
 import Odometer from "./Odometer";
 import Overlay from "./Overlay";
 import VideoThumb from "./VideoThumb";
@@ -23,7 +26,7 @@ export const GAME_TABS = [
   { slug: "settings", label: "Settings" },
 ] as const;
 
-const SECTIONS: Record<string, string> = { socials: "Socials", billing: "Billing", devices: "Devices", start: "Get started", upgrade: "Upgrade" };
+const SECTIONS: Record<string, string> = { socials: "Socials", billing: "Billing", devices: "Devices", start: "Get started", upgrade: "Upgrade", account: "Account" };
 
 function subscribeMobile(cb: () => void) {
   const m = window.matchMedia("(max-width: 767px)");
@@ -38,7 +41,7 @@ function SidebarContent({ onNavigate, onAdd }: { onNavigate?: () => void; onAdd:
   const link = (active: boolean) =>
     `flex items-center gap-3 rounded-[12px] px-3 py-2 text-sm font-semibold transition-colors duration-150 hover:bg-white/[0.06] ${active ? "bg-white/[0.08] text-text" : "text-muted"}`;
   return (
-    <div className="flex h-full flex-col gap-4 p-4">
+    <div className="flex min-h-full flex-col gap-4 p-4">
       <Link href="/app" onClick={onNavigate} className="font-display text-xl font-black tracking-tight">
         BloxReel
       </Link>
@@ -49,11 +52,12 @@ function SidebarContent({ onNavigate, onAdd }: { onNavigate?: () => void; onAdd:
           d.games.map((g) => {
             const waiting = d.videos.filter((v) => v.gameId === g.id && v.status === "awaiting_approval").length;
             return (
-              <Link key={g.id} href={`/app/games/${g.id}/approve`} onClick={onNavigate} className={link(path.startsWith(`/app/games/${g.id}/`))}>
+              <Link key={g.id} href={`/app/games/${g.id}/approve`} onClick={onNavigate} aria-current={path.startsWith(`/app/games/${g.id}/`) ? "true" : undefined} className={link(path.startsWith(`/app/games/${g.id}/`))}>
                 <span className="w-6 shrink-0 overflow-hidden rounded-[5px] border border-white/15">
                   <VideoThumb id={g.id} hookText={g.name} />
                 </span>
                 <span className="min-w-0 flex-1 truncate">{g.name}</span>
+                {locked(d, g.id) && <><Lock size={13} aria-hidden className="shrink-0" /><span className="sr-only">over your plan&apos;s limit, </span></>}
                 <span className={`size-2 shrink-0 rounded-full ${waiting ? "bg-amber-400" : "bg-emerald-400"}`} />
                 <span className="sr-only">{waiting ? `${waiting} to approve` : "all caught up"}</span>
               </Link>
@@ -63,27 +67,28 @@ function SidebarContent({ onNavigate, onAdd }: { onNavigate?: () => void; onAdd:
           <Plus size={16} aria-hidden /> Add game
         </button>
       </nav>
-      <div className="mt-auto flex flex-col gap-1">
+      <nav aria-label="Account" className="mt-auto flex flex-col gap-1">
         {[
           { slug: "socials", icon: Link2 },
           { slug: "billing", icon: CreditCard },
           { slug: "devices", icon: Monitor },
         ].map(({ slug, icon: Icon }) => (
-          <Link key={slug} href={`/app/${slug}`} onClick={onNavigate} className={link(path === `/app/${slug}`)}>
+          <Link key={slug} href={`/app/${slug}`} onClick={onNavigate} aria-current={path === `/app/${slug}` ? "page" : undefined} className={link(path === `/app/${slug}`)}>
             <Icon size={16} aria-hidden /> {SECTIONS[slug]}
           </Link>
         ))}
         <a href={DOWNLOAD_URL} className={link(false)}>
           <Download size={16} aria-hidden /> Download app
         </a>
-        <div className="mt-2 flex items-center gap-3 rounded-[14px] border border-line p-2.5">
-          <span className="grid size-9 place-items-center rounded-full bg-white/10 font-display text-sm font-black">{(d.account.email[0] ?? "").toUpperCase()}</span>
+        <Link href="/app/account" onClick={onNavigate} aria-current={path === "/app/account" ? "page" : undefined} className="mt-2 flex items-center gap-3 rounded-[14px] border border-line p-2.5 transition-colors duration-150 hover:bg-white/[0.06]">
+          <span aria-hidden className="grid size-9 place-items-center rounded-full bg-white/10 font-display text-sm font-black">{(d.account.email[0] ?? "").toUpperCase()}</span>
           <span className="min-w-0 text-xs">
-            <span className="block font-semibold">{PLANS[d.account.plan].label} plan</span>
+            <span className="sr-only">Account and sign out. </span>
+            <span className="block font-semibold">{d.status === "loading" ? "…" : d.account.plan ? `${PLANS[d.account.plan].label} plan` : "No plan yet"}</span>
             <span className="block truncate text-muted">{d.account.email}</span>
           </span>
-        </div>
-      </div>
+        </Link>
+      </nav>
     </div>
   );
 }
@@ -100,8 +105,20 @@ export default function Shell({ children }: { children: ReactNode }) {
   const mobile = useIsMobile();
   const [drawer, setDrawer] = useState(false);
   const [adding, setAdding] = useState(false);
-  const low = d.account.runwayDays <= 3;
+  const low = d.account.runwayDays <= 3 && d.games.length > 0;
   const router = useRouter();
+  const addNext = useRef(false);
+  const { status } = d;
+  const free = !hasPlan(d.account) && d.account.freeVideos > 0;
+
+  // Retry can't fix an ended session, so check that first. Only a clear "not signed in" answer counts, not a lost connection.
+  useEffect(() => {
+    if (status !== "error") return;
+    void createBrowserSupabase()?.auth.getUser().then(({ error }) => {
+      if (error && error.name !== "AuthRetryableFetchError") location.assign(`/login?next=${encodeURIComponent(location.pathname)}`);
+    });
+  }, [status]);
+
   const left = d.account.videosLeft + d.account.packVideos; // pack videos count too (billing shows the same total)
 
   // If the desktop app takes focus (blur / tab hidden) within 1.5 s it opened; otherwise offer the download.
@@ -128,22 +145,23 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-dvh">
-      <aside className="fixed inset-y-0 left-0 hidden w-[264px] border-r border-line bg-surface md:block">
+      <aside data-lenis-prevent className="fixed inset-y-0 left-0 hidden w-[264px] overflow-y-auto border-r border-line bg-surface md:block">
         <SidebarContent onAdd={() => setAdding(true)} />
       </aside>
       <div className="md:pl-[264px]">
-        {isDemo && <div className="bg-amber-400/15 px-4 py-2 text-center text-sm font-medium text-amber-200">Demo mode: sample data, nothing is saved.</div>}
+        {isDemo && <div role="region" aria-label="Demo notice" className="bg-amber-400/15 px-4 py-2 text-center text-sm font-medium text-amber-200">Demo mode: sample data, nothing is saved.</div>}
         <header className="sticky top-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-bg/85 px-4 py-3 backdrop-blur md:px-8">
-          <button type="button" aria-label="Open menu" onClick={() => setDrawer(true)} className="btn btn-quiet size-10 !p-0 md:hidden">
+          <button type="button" aria-label="Open menu" onClick={() => setDrawer(true)} className="btn btn-quiet size-10 !p-0 md:!hidden">
             <MenuIcon size={18} aria-hidden />
           </button>
           <h1 className="mr-auto font-display text-xl font-extrabold tracking-tight md:text-2xl">{titleFor(path)}</h1>
+          {d.status === "loading" ? <Skeleton className="h-9 w-40" /> : (<>
           {left === 0 ? (
             <Link href="/app/upgrade" className="btn btn-block btn-sm">
               <Clapperboard size={16} aria-hidden /> Get videos to film
             </Link>
           ) : (
-            <button type="button" onClick={filmWeek} aria-busy={opening} aria-label="Film next week's videos in the desktop app" className="btn btn-block btn-sm">
+            <button type="button" onClick={filmWeek} aria-busy={opening} title="Opens the desktop app" className="btn btn-block btn-sm">
               <Clapperboard size={16} aria-hidden />
               {opening ? <span aria-live="polite">Opening…</span> : (<>
                 <span className="max-sm:hidden">Film next week</span>
@@ -152,22 +170,28 @@ export default function Shell({ children }: { children: ReactNode }) {
             </button>
           )}
           <span className="flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1.5 text-sm font-semibold">
-            <Odometer value={left} /> <span className="text-muted">videos left</span>
+            <Odometer value={left} /> <span className="text-muted">{free && d.account.freeVideos === left ? "free " : ""}{left === 1 ? "video left" : "videos left"}</span>
           </span>
-          <span className={`rounded-full border px-3 py-1.5 text-sm font-semibold tabular-nums ${low ? "border-amber-400/40 bg-amber-400/10 text-amber-300" : "border-line bg-surface text-muted"}`}>
+          {!free && <span className={`rounded-full border px-3 py-1.5 text-sm font-semibold tabular-nums ${low ? "border-amber-400/40 bg-amber-400/10 text-amber-300" : "border-line bg-surface text-muted"}`}>
             {d.account.runwayDays} days of posts left
-          </span>
+          </span>}
+          </>)}
         </header>
-        <main className="p-4 md:p-8">{children}</main>
+        <main id="main" tabIndex={-1} className="p-4 md:p-8">{children}</main>
       </div>
       {drawer && (
-        <Overlay side="left" label="Menu" onClose={() => setDrawer(false)} className="bg-surface">
+        <Overlay side="left" label="Menu" onClose={() => {
+            setDrawer(false);
+            // Opened only after the menu is gone: two overlays at once leave the page scroll locked.
+            if (addNext.current) setAdding(true);
+            addNext.current = false;
+          }} className="bg-surface">
           {(close) => (
             <>
               <button type="button" aria-label="Close menu" onClick={close} className="btn btn-quiet absolute right-3 top-3 z-10 size-9 !p-0">
                 <X size={16} aria-hidden />
               </button>
-              <SidebarContent onNavigate={close} onAdd={() => setAdding(true)} />
+              <SidebarContent onNavigate={close} onAdd={() => { addNext.current = true; }} />
             </>
           )}
         </Overlay>

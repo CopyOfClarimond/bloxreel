@@ -23,6 +23,7 @@ export function toTemplateProps(template: string, data: D, site: string, now = D
         plan: plan?.label ?? String(data.plan ?? ""),
         amount: plan ? `$${data.interval === "year" ? plan.priceYearlyUsd : plan.priceMonthlyUsd}.00` : "",
         date: fmtDate(Date.parse(String(data.renewsAt))),
+        resumes: data.resumes === true,
         manageUrl: app("/billing"),
         cancelUrl: app("/billing/cancel"),
       };
@@ -49,7 +50,8 @@ export function toTemplateProps(template: string, data: D, site: string, now = D
     case "win_back":
       return { resumeUrl: app() };
     case "new_sign_in":
-      return { device: String(data.device ?? "a new device"), time: String(data.time ?? ""), secureUrl: app("/devices") };
+      // The PC's name is free text, chosen by whoever asked for the link: no dots or slashes, so it cannot show up as a link.
+      return { device: String(data.device ?? "a new device").replace(/[^\p{L}\p{N} '()_-]+/gu, " ").trim() || "a new device", time: String(data.time ?? ""), secureUrl: app("/devices") };
     default:
       return data;
   }

@@ -85,13 +85,17 @@ export default function SmoothScroll() {
         go(0);
         return;
       }
-      if (!href.startsWith("#") || href === "#") return;
+      if (!href.startsWith("#") || href === "#" || href === "#main") return; // #main = skip link: the browser moves focus
       const el = document.querySelector<HTMLElement>(href);
       if (!el) return;
       e.preventDefault();
       // pinned sections sit inside a .pin-spacer that holds their real place in the page
       const box = el.parentElement?.classList.contains("pin-spacer") ? el.parentElement : el;
       go(box.getBoundingClientRect().top + lenis.scroll - 68);
+      // keyboard and screen reader users continue from the section, not from the link
+      el.tabIndex = -1;
+      el.style.outline = "none";
+      el.focus({ preventScroll: true });
     };
     document.addEventListener("click", onClick, true);
 

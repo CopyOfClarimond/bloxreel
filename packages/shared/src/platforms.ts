@@ -10,4 +10,4 @@ export const PLATFORM_RULES: Record<
   instagram: { label: "Instagram Reels", captionMax: 2200, titleMax: null, maxHashtags: 30, maxVideoSeconds: 900 },
 };
 
-export const TIKTOK_PRIVACY = ["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY"] as const;
+export const TIKTOK_PRIVACY = ["PUBLIC_TO_EVERYONE"] as const;

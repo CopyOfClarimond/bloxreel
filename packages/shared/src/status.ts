@@ -12,11 +12,5 @@ export type PostStatus = (typeof POST_STATUSES)[number];
 export const PLATFORMS = ["youtube", "tiktok", "instagram"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
-export const SUBSCRIPTION_STATUSES = ["active", "past_due", "paused", "canceled"] as const;
-export type SubscriptionStatus = (typeof SUBSCRIPTION_STATUSES)[number];
-
-export const CREDIT_BUCKETS = ["plan", "pack", "trial", "referral"] as const;
-export type CreditBucket = (typeof CREDIT_BUCKETS)[number];
-
 export const VIDEO_TYPES = ["gameplay_highlight", "progression", "ai_hook"] as const;
 export type VideoType = (typeof VIDEO_TYPES)[number];

@@ -1,0 +1,13 @@
+{
+  "allowed": [
+    "BananaBoss", "Workspace.Banana", "BANANA", "banana_split", "UrbanMap", "Workspace.UrbanMap.Spawn", "Turban", "TurbanShop", "Bandit", "Bank", "Banner", "BandStage",
+    "Unsaved", "UnsavedWarning", "Savanna", "Savers", "Sidekick", "SidekickPet", "Kickflip", "Kickoff", "Kickstart",
+    "ReplicatedStorage.Net.ActiveThrows", "THROW", "GameData.Stores", ""
+  ],
+  "refused": [
+    "ban", "Ban", "BAN", "Bans", "Banned", "banning", "BanPlayer", "banplayer", "BANPlayer", "BANPLAYER", "banuser", "ban_user", "AdminBan", "PlayerBan", "ServerBANNED", "IsABan", "Ban2", "Workspace.Urban.Ban", "UnbanPlayer", "Banana Ban",
+    "Save", "SaveData", "savedata", "save_slot", "PlayerSave", "AutoSave", "autosave", "SavedGames", "SAVEGame",
+    "Kick", "KickPlayer", "kickplayer", "kick_all", "PlayerKicked", "VoteKick",
+    "Trade", "TradeRequest", "PlayerTrades", "PurchaseItem", "Buy 100 Robux", "DataStore", "Data Store", "Game Pass", "GamepassPrompt", "Profile Store", "AdminRoom", "ReportPlayer", "GiftBox", "TeleportService"
+  ]
+}

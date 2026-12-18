@@ -1,13 +1,16 @@
 export * from "./deps";
-export { publishPost, publishRetriesExhausted } from "./logic/publish";
+export { publishPost, publishRetriesExhausted, recoverPosts } from "./logic/publish";
 export { checkPostStatus, STATUS_MAX_CHECKS } from "./logic/status";
 export { dueToDispatch } from "./logic/dispatch";
 export { pullStats } from "./logic/stats";
 export { validateVideo } from "./logic/validate";
+export { advanceReady, prepareForApproval } from "./logic/approve";
 export { renderTrial } from "./logic/render-trial";
+export { beginIntro, makeIntro } from "./logic/intro";
 export { lifecycle, cleanupFailed } from "./logic/lifecycle";
 export { renewalReminders, runwayAlerts, weeklyReports } from "./logic/reminders";
 export { activationNudges, deletionWarnings, winBacks } from "./logic/nudges";
+export { studyGames } from "./logic/learn";
 export { spendWatch } from "./logic/spend";
 export { toTemplateProps } from "./email-props";
 export { IDS } from "./trigger/ids";

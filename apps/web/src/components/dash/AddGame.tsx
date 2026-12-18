@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
+import { gameLimitText, upgradeHref } from "@/lib/data/plan";
 import { useDashboard } from "@/lib/data/store";
 import { parsePlaceId } from "./AddGameParse";
 import Overlay from "./Overlay";
@@ -36,8 +38,22 @@ function Steps({ close }: { close: () => void }) {
       const id = await d.addGame(name.trim(), placeId);
       close();
       router.push(`/app/games/${id}/approve`);
-    });
+    }).catch(() => undefined); // the store already showed why in a toast; the form stays filled in
   };
+
+  const full = gameLimitText(d.account.plan, d.games.length); // the server decides; this saves filling in the form for nothing
+  if (full)
+    return (
+      <div className="p-6">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-xl font-extrabold">Add a game</h2>
+          <button type="button" aria-label="Close" onClick={close} className="btn btn-quiet size-9 !p-0"><X size={16} aria-hidden /></button>
+        </div>
+        <p className="mt-4 text-sm">{full}</p>
+        <p className="mt-2 text-sm text-muted">All your games share the videos of your plan.</p>
+        <Link href={upgradeHref(d.account.plan)} data-autofocus onClick={close} className="btn btn-block mt-5 w-full">See plans</Link>
+      </div>
+    );
 
   return (
     <div className="p-6">
@@ -71,7 +87,7 @@ function Steps({ close }: { close: () => void }) {
             </label>
             <div className="flex justify-between gap-3">
               <button type="button" className="btn btn-quiet" onClick={() => setStep(0)}>Back</button>
-              <button type="submit" className="btn btn-block" disabled={!owns || !name.trim() || busy}>Add game</button>
+              <button type="submit" className="btn btn-block" disabled={!owns || !name.trim() || busy}>{busy ? "Adding…" : "Add game"}</button>
             </div>
           </form>
         )}

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, Montserrat } from "next/font/google";
 import { BRAND } from "@/lib/site";
 import SmoothScroll from "@/components/SmoothScroll";
@@ -28,10 +28,14 @@ export const metadata: Metadata = {
   openGraph: { title, description },
 };
 
+// The on-screen keyboard shrinks the page instead of covering the field being typed in.
+export const viewport: Viewport = { interactiveWidget: "resizes-content" };
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${montserrat.variable} ${inter.variable}`}>
       <body>
+        <a href="#main" className="skip-link">Skip to content</a>
         <SmoothScroll />
         <Analytics />
         {children}

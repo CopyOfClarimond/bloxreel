@@ -5,7 +5,7 @@ import { useRef, useSyncExternalStore } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
-import { CalendarCheck, Check, Eye, Film, Flame, Gamepad2, Play } from "lucide-react";
+import { CalendarCheck, Check, Film, Flame, Gamepad2, Play } from "lucide-react";
 import CtaButton from "@/components/CtaButton";
 import Phone from "@/components/Phone";
 import AnalyticsCard from "@/components/AnalyticsCard";
@@ -21,7 +21,7 @@ const STEPS = [
   { title: "Connect your game", desc: "Open Studio once. We scan your game and find the moments players love." },
   { title: "We film a week of shorts", desc: "Real gameplay, cut, captioned and set to music. Seven videos in one click." },
   { title: "Then forget about it", desc: "Autopilot posts one every day to TikTok, YouTube Shorts and Reels." },
-  { title: "It learns what goes viral", desc: "When a video blows up, we figure out why, and the next batch does more of it." },
+  { title: "It learns what works", desc: "When a video does well, we work out why, and the next batch does more of it." },
 ];
 
 const ROW = [
@@ -30,8 +30,7 @@ const ROW = [
     size: "w-[230px]",
     scene: "obby",
     platform: "tiktok",
-    caption: "THIS OBBY IS IMPOSSIBLE",
-    viewsStart: 12400,
+    caption: "HE ALWAYS FALLS ON THIS JUMP",
     clip: "Clip 2/7",
     label: "Demo short: obby run",
   },
@@ -40,18 +39,16 @@ const ROW = [
     size: "w-[250px]",
     scene: "simulator",
     platform: "shorts",
-    caption: "POV: YOU REBIRTH 100 TIMES",
-    viewsStart: 48200,
+    caption: "ONE ROCK BLOCKS THE WHOLE MAP",
     clip: "Clip 1/7",
-    label: "Demo short: simulator rebirth",
+    label: "Demo short: breaking the rock",
   },
   {
     key: "right",
     size: "w-[230px]",
     scene: "tycoon",
     platform: "reels",
-    caption: "MY TYCOON MAKES $1M/SEC",
-    viewsStart: 30900,
+    caption: "IT STARTED WITH ONE DROPPER",
     clip: "Clip 3/7",
     label: "Demo short: tycoon cinematic",
   },
@@ -171,33 +168,14 @@ export default function Hero() {
           if (!mobile) window.addEventListener("pointermove", onMove, { passive: true });
 
           // phones scale with screen height so short ones (iPhone SE) still fit
-          const base = () => (mobile ? 0.6 * Math.min(1, window.innerHeight / 812) : (window.innerHeight < 640 ? 0.85 : 1) * (wide ? 1 : 0.85));
+          const base = () => (mobile ? 0.6 * Math.min(1, window.innerHeight / 812) : wide ? Math.min(1, window.innerHeight / 1000) : window.innerHeight < 640 ? 0.72 : 0.85);
           const off = () => (wide ? 300 : Math.min(300, window.innerWidth * 0.3));
           const sideOp = wide ? 0.15 : 0;
 
-          const viralCount = section.querySelector<HTMLElement>("[data-viral-count]")!;
-          const views = { v: 0 };
-          const setViews = (text: string) => {
-            // nodeValue keeps React's own text node in place
-            viralCount.firstChild!.nodeValue = text;
-          };
           let armed = true;
           const celebrate = () => {
             const phone = section.querySelector("[data-row-phone='center']");
             if (phone) confetti.current?.burst(phone);
-            gsap.fromTo(viralCount, { x: -4 }, { x: 4, duration: 0.05, repeat: 5, yoyo: true, overwrite: "auto", onComplete: () => void gsap.set(viralCount, { x: 0 }) });
-            gsap.fromTo(viralCount, { scale: 1.25 }, { scale: 1, duration: 0.4, ease: "power2.out" });
-            gsap.fromTo(
-              views,
-              { v: 640_000 },
-              {
-                v: 1_200_000,
-                duration: 0.9,
-                ease: "power1.out",
-                overwrite: true,
-                onUpdate: () => setViews(views.v < 1_000_000 ? `${Math.round(views.v / 1000)}K` : `${(views.v / 1_000_000).toFixed(1)}M`),
-              },
-            );
           };
 
           const tl = gsap.timeline({
@@ -241,8 +219,8 @@ export default function Hero() {
             .to("[data-hero-chip]", { x: (i: number) => (i ? 60 : -60), opacity: 0, duration: 1, stagger: 0.1 }, 0)
             .fromTo("[data-steps-head]", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.4 }, 1.0);
 
-          // phones: island starts below the hero text, rises to the middle for the steps
-          if (mobile) tl.to("[data-world]", { yPercent: -55, duration: 1.2 }, 0);
+          // stacked layouts: island starts below the hero text, rises to the middle for the steps
+          if (!wide) tl.to("[data-world]", { yPercent: mobile ? -70 : -34, duration: 1.2 }, 0);
 
           // step 0: connect
           tl.to("[data-seg-fill='0']", { scaleX: 1, duration: 0.6, ease: "none" }, 1.4)
@@ -307,7 +285,6 @@ export default function Hero() {
               { opacity: 1, scale: 1, duration: 0.4, ease: "back.out(2)" },
               8.8,
             )
-            .fromTo("[data-viral-count]", { opacity: 0 }, { opacity: 1, duration: 0.3 }, 8.9)
             .fromTo("[data-analytics]", mobile ? { y: 40, opacity: 0 } : { x: 60, opacity: 0 }, { x: 0, y: 0, opacity: 1, duration: 0.7 }, 9.0)
             .set({}, {}, 12);
 
@@ -318,8 +295,6 @@ export default function Hero() {
           return () => {
             window.removeEventListener("pointermove", onMove);
             progressRef.current = 0;
-            gsap.killTweensOf([viralCount, views]);
-            setViews("1.2M");
           };
         },
       );
@@ -338,9 +313,11 @@ export default function Hero() {
       />
 
       {/* text column */}
-      <div className="w-full px-6 md:px-10 xl:px-[clamp(40px,5vw,96px)] pb-8 pt-[110px] md:pt-[88px] lg:flex lg:h-full lg:items-center lg:pb-0 lg:pt-[68px]">
+      <div className="w-full px-6 md:px-10 xl:px-[clamp(40px,5vw,96px)] pb-8 pt-[110px] max-md:[@media(max-height:740px)]:pt-[84px] md:pt-[88px] lg:flex lg:h-full lg:items-center lg:pb-0 lg:pt-[68px]">
         <div
           data-hero-text
+          // scrolled past, this block is invisible: a keyboard user who tabs back to it goes back up to it
+          onFocus={(e) => e.target.matches(":focus-visible") && window.scrollY > 200 && window.scrollTo(0, 0)}
           className="relative z-10 flex flex-col items-center text-center lg:w-1/2 lg:items-start lg:text-left"
         >
           <div
@@ -352,12 +329,12 @@ export default function Hero() {
           </div>
           <h1
             className="mt-5 font-display font-black leading-[.95] tracking-[-0.035em] text-white"
-            style={{ fontSize: "clamp(42px, 4.6vw, 68px)" }}
+            style={{ fontSize: "clamp(42px, 3.4vw, 68px)" }}
           >
             <span className="block">{words("Connect your game.")}</span>
-            <span className="block">{words("Go viral on autopilot.", true)}</span>
+            <span className="block">{words("Shorts on autopilot.", true)}</span>
           </h1>
-          <p data-fade className="mt-5 max-w-[520px] text-[18px] leading-[1.55] text-muted">
+          <p data-fade className="mt-5 max-w-[520px] text-[18px] lg:max-w-[min(520px,36vw)] leading-[1.55] text-muted">
             We film your Roblox game, edit it into shorts and post one every day to TikTok, YouTube Shorts and Reels.
             You just keep building.
           </p>
@@ -365,20 +342,20 @@ export default function Hero() {
             <CtaButton href={SIGNUP_HREF} size="lg">
               Get your free video
             </CtaButton>
-            <CtaButton href="#examples" size="lg" variant="ghost">
+            <CtaButton href="#examples" size="lg" variant="ghost" className="max-md:[@media(max-height:740px)]:!hidden">
               <span className="inline-flex items-center gap-2">
                 <Play size={16} aria-hidden /> See examples
               </span>
             </CtaButton>
           </div>
           <p data-fade className="mt-3 text-[13px] text-muted">
-            1 free video · No credit card
+            3 free videos, no card · Posting needs a plan
           </p>
         </div>
       </div>
 
-      {/* 3D world: lower part on phones (below the hero text), full-bleed behind on md+ */}
-      <div data-world className="absolute inset-x-0 bottom-0 top-[60%] z-0 [mask-image:linear-gradient(to_bottom,transparent,#000_20%)] md:inset-0 md:[mask-image:none]">
+      {/* 3D world: below the hero text until lg, full-bleed behind it from lg */}
+      <div data-world className="absolute inset-x-0 -bottom-[6%] top-[66%] z-0 max-md:[@media(max-height:740px)]:top-[72%] [mask-image:linear-gradient(to_bottom,transparent,#000_20%)] md:-bottom-[15%] md:top-[45%] lg:inset-0 lg:[mask-image:none]">
         <div className="absolute inset-0">
           <IslandScene progress={progressRef} layout={layout} />
         </div>
@@ -389,23 +366,23 @@ export default function Hero() {
         />
       </div>
 
-      {/* hero phone (md+) */}
+      {/* hero phone (lg+, narrower screens have no free room next to the text) */}
       <div
         data-hero-phone
-        className="absolute bottom-[4%] left-1/2 z-10 -ml-[100px] hidden w-[200px] md:block lg:bottom-[-8%] lg:left-auto lg:right-[clamp(70px,6.5vw,150px)] lg:ml-0 lg:w-[clamp(240px,16.5vw,340px)]"
+        className="absolute bottom-[-8%] right-[clamp(70px,6.5vw,150px)] z-10 hidden w-[clamp(240px,16.5vw,340px)] lg:block"
       >
         <div aria-hidden className="pointer-events-none absolute inset-0 z-0 hidden lg:block">
           <div data-hero-enter className="absolute left-0 top-0 w-full">
             <div style={{ transform: "translate(-52%, 7%) rotate(-9deg) scale(.84)" }}>
               <div style={{ filter: "brightness(.55)" }}>
-                <Phone scene="obby" platform="tiktok" caption="THIS OBBY IS IMPOSSIBLE" handle="@yourgame" viewsStart={12400} className="w-full" label="Demo short: obby" />
+                <Phone scene="obby" platform="tiktok" caption="HE ALWAYS FALLS ON THIS JUMP" handle="@yourgame" className="w-full" label="Demo short: obby" />
               </div>
             </div>
           </div>
           <div data-hero-enter className="absolute left-0 top-0 w-full">
             <div style={{ transform: "translate(44%, 10%) rotate(8deg) scale(.84)" }}>
               <div style={{ filter: "brightness(.55)" }}>
-                <Phone scene="tycoon" platform="reels" cinematicIntro caption="MY TYCOON MAKES $1M/SEC" handle="@yourgame" viewsStart={30900} className="w-full" label="Demo short: tycoon" />
+                <Phone scene="tycoon" platform="reels" cinematicIntro caption="IT STARTED WITH ONE DROPPER" handle="@yourgame" className="w-full" label="Demo short: tycoon" />
               </div>
             </div>
           </div>
@@ -415,31 +392,31 @@ export default function Hero() {
             <Phone
               scene="simulator"
               platform="shorts"
-              caption="POV: YOU REBIRTH 100 TIMES"
+              caption="ONE ROCK BLOCKS THE WHOLE MAP"
               handle="@yourgame"
-              viewsStart={48200}
               className="w-full"
-              label="Demo short: simulator rebirth"
+              label="Demo short: breaking the rock"
             />
           </div>
         </div>
         <div data-hero-chip className="absolute z-20 hidden lg:block" style={{ left: -40, top: 40 }}>
           <div data-hero-enter>
             <div data-chip-float className={chip}>
-              <Eye size={14} aria-hidden /> +48.2K views
+              <Film size={14} aria-hidden /> Cut and captioned
             </div>
           </div>
         </div>
         <div data-hero-chip className="absolute z-20 hidden lg:block" style={{ left: -190, top: 300 }}>
           <div data-hero-enter>
             <div data-chip-float className={`${chip} whitespace-nowrap`}>
-              <CalendarCheck size={14} aria-hidden /> Posted · today 6:00 PM
+              <CalendarCheck size={14} aria-hidden /> Scheduled · 6:00 PM
             </div>
           </div>
         </div>
       </div>
 
       {/* pinned step head */}
+      <h2 className="sr-only pinned-only">How it works</h2>
       <div className="pinned-only pointer-events-none absolute inset-x-0 top-[80px] z-20 flex justify-center md:top-[96px]">
         <div data-steps-head className="w-[640px] max-w-full px-6 text-center opacity-0">
           <div className="flex justify-center gap-1.5" aria-hidden>
@@ -453,7 +430,7 @@ export default function Hero() {
             {STEPS.map((s, i) => (
               <div key={s.title} data-step={i} className="absolute inset-x-0 top-0 opacity-0">
                 <div className="text-[13px] font-bold tracking-[0.2em] text-muted">0{i + 1}</div>
-                <div className="mt-1 font-display text-[28px] font-black leading-tight text-white md:text-[40px]">{s.title}</div>
+                <h3 className="mt-1 font-display text-[28px] font-black leading-tight text-white md:text-[40px]">{s.title}</h3>
                 <p className="mt-1 text-[14px] text-muted md:text-[16px]">{s.desc}</p>
               </div>
             ))}
@@ -485,7 +462,7 @@ export default function Hero() {
                         data-viral-pulse
                         className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-[13px] font-extrabold text-black"
                       >
-                        <Flame size={14} color="#000" aria-hidden /> Went viral · 1.2M views
+                        <Flame size={14} color="#000" aria-hidden /> Example: your top video
                       </div>
                     </div>
                   </div>
@@ -497,7 +474,6 @@ export default function Hero() {
                 platform={p.platform}
                 caption={p.caption}
                 handle="@yourgame"
-                viewsStart={p.viewsStart}
                 className={p.size}
                 label={p.label}
               >
@@ -509,15 +485,6 @@ export default function Hero() {
                   <span data-rec-dot className="size-2 rounded-full bg-[#EF4444]" />
                   REC <span className="font-semibold text-white/70">{p.clip}</span>
                 </div>
-                {p.key === "center" && (
-                  <div
-                    data-viral-count
-                    aria-hidden
-                    className="absolute right-3 top-[34px] rounded-full bg-white px-2 py-0.5 text-[11px] font-extrabold text-black opacity-0"
-                  >
-                    1.2M
-                  </div>
-                )}
               </Phone>
             </div>
           ))}

@@ -12,8 +12,7 @@ const ITEMS = [
   {
     scene: "obby",
     platform: "tiktok",
-    caption: "THIS OBBY IS IMPOSSIBLE",
-    views: 12400,
+    caption: "HE ALWAYS FALLS ON THIS JUMP",
     title: "Gameplay highlight",
     sub: "Fast cuts of your core loop with a hook in the first 2 seconds.",
     chips: ["Hook in 2s", "Fast cuts", "Auto captions"],
@@ -21,20 +20,18 @@ const ITEMS = [
   {
     scene: "simulator",
     platform: "shorts",
-    caption: "POV: YOU REBIRTH 100 TIMES",
-    views: 48200,
+    caption: "ONE ROCK BLOCKS THE WHOLE MAP",
     title: "Satisfying progression",
-    sub: "Upgrades, rebirths and big rewards. The number-go-up moments.",
-    chips: ["Number go up", "Zoom punches", "Sound effects"],
+    sub: "One small goal, worked on until it is done. Easy to watch to the end.",
+    chips: ["One clear goal", "Zoom punches", "Sound effects"],
   },
   {
     scene: "tycoon",
     platform: "reels",
-    caption: "MY TYCOON MAKES $1M/SEC",
-    views: 30900,
-    title: "AI cinematic hook",
-    sub: "A cinematic intro, then real gameplay.",
-    chips: ["Cinematic intro", "Real gameplay", "Pro plan"],
+    caption: "IT STARTED WITH ONE DROPPER",
+    title: "AI cinematic intro",
+    sub: "A 3-second AI-animated shot made from a picture of your own game, then real gameplay.",
+    chips: ["Cinematic intro", "Real gameplay", "Pro and Studio"],
     cinematic: true,
   },
 ] as const;
@@ -144,7 +141,7 @@ export default function Examples() {
           Shorts that look like you hired an editor.
         </h2>
         <p className="mt-5 max-w-[480px] text-[17px] text-muted">
-          Three video types ship at launch. Every one is cut, captioned and set to music for you.
+          Three kinds of video from your game. Every one is cut, captioned and set to music for you.
         </p>
         <div className="mt-8 hidden h-[3px] w-[200px] overflow-hidden rounded-full bg-white/15 md:block" aria-hidden>
           <div ref={barRef} className="h-full origin-left bg-white" style={{ transform: "scaleX(0)" }} />
@@ -169,7 +166,6 @@ export default function Examples() {
                   cinematicIntro={"cinematic" in it}
                   caption={it.caption}
                   handle="@yourgame"
-                  viewsStart={it.views}
                   className="w-[240px] md:w-[280px]"
                   label={`Example short: ${it.title}`}
                 />

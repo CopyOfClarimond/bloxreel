@@ -4,29 +4,58 @@ use tauri_plugin_opener::OpenerExt;
 
 const SERVICE: &str = "app.bloxreel.desktop";
 
+/// The local test kit (apps/desktop/localtest). Only this exact address switches test mode on.
+pub const TEST_BASE: &str = "http://127.0.0.1:3199";
+
 pub struct ApiState {
     pub client: reqwest::Client,
     pub base: String,
     pub install_id: String,
+    pub test_mode: bool,
+    /// Test mode keeps its throwaway token here: an unsigned build asking for the Mac keychain shows scary prompts.
+    test_token: std::sync::Mutex<Option<String>>,
 }
 
 impl ApiState {
     pub fn new(base: String, install_id: String) -> Self {
-        Self { client: reqwest::Client::new(), base, install_id }
+        let test_mode = base == TEST_BASE;
+        let mut b = reqwest::Client::builder().timeout(std::time::Duration::from_secs(60));
+        if test_mode {
+            b = b.no_proxy();
+        }
+        Self { client: b.build().expect("http client"), base, install_id, test_mode, test_token: Default::default() }
+    }
+    fn token(&self) -> Option<String> {
+        if self.test_mode { return self.test_token.lock().unwrap().clone(); }
+        entry().ok()?.get_password().ok()
+    }
+    fn save_token(&self, t: &str) -> Result<(), String> {
+        if self.test_mode {
+            *self.test_token.lock().unwrap() = Some(t.into());
+            return Ok(());
+        }
+        entry()?.set_password(t).map_err(|e| e.to_string())
+    }
+    fn forget_token(&self) -> Result<(), String> {
+        if self.test_mode {
+            *self.test_token.lock().unwrap() = None;
+            return Ok(());
+        }
+        match entry()?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
     }
 }
 
 fn entry() -> Result<keyring::Entry, String> {
     keyring::Entry::new(SERVICE, "device-token").map_err(|e| e.to_string())
 }
-fn token() -> Option<String> {
-    entry().ok()?.get_password().ok()
-}
 
 /// The only server routes the app may call (docs/desktop-api.md). Exact match, all POST.
 const ROUTES: &[&str] = &[
     "/api/device/start", "/api/device/poll", "/api/me", "/api/videos/reserve", "/api/videos/refund", "/api/videos/recipe",
-    "/api/agent/step", "/api/uploads/start", "/api/uploads/complete", "/api/uploads/abort",
+    "/api/agent/step", "/api/games/scan", "/api/uploads/start", "/api/uploads/complete", "/api/uploads/abort", "/api/videos/status",
 ];
 
 /// Every call to our server. The token never leaves Rust.
@@ -36,19 +65,24 @@ pub async fn request(st: &ApiState, path: &str, body: Option<Value>, auth: bool)
     }
     let mut rb = st.client.post(format!("{}{}", st.base, path)).json(&body.unwrap_or_else(|| json!({})));
     rb = rb.header("X-Install-Id", &st.install_id);
-    if auth {
-        rb = rb.bearer_auth(token().ok_or("signed_out")?);
+    if path == "/api/videos/recipe" || path == "/api/games/scan" {
+        rb = rb.timeout(std::time::Duration::from_secs(300)); // the AI reads the game, or writes and checks the story
     }
-    let res = rb.send().await.map_err(|e| format!("network: {e}"))?;
+    if auth {
+        rb = rb.bearer_auth(st.token().ok_or("signed_out")?);
+    }
+    let res = rb.send().await.map_err(|e| {
+        crate::media::log(&format!("{path}: {e}"));
+        format!("network: {e}")
+    })?;
     let status = res.status();
     let text = res.text().await.unwrap_or_default();
     if status.as_u16() == 401 && auth {
-        if let Ok(e) = entry() {
-            let _ = e.delete_credential();
-        }
+        let _ = st.forget_token();
         return Err("signed_out".into());
     }
     if !status.is_success() {
+        crate::media::log(&format!("{path}: http {} {}", status.as_u16(), text.chars().take(300).collect::<String>()));
         return Err(format!("http {}: {}", status.as_u16(), text.chars().take(300).collect::<String>()));
     }
     Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
@@ -56,7 +90,7 @@ pub async fn request(st: &ApiState, path: &str, body: Option<Value>, auth: bool)
 
 #[tauri::command]
 pub fn config(st: State<'_, ApiState>) -> Value {
-    json!({ "apiBase": st.base, "hasToken": token().is_some() })
+    json!({ "apiBase": st.base, "hasToken": st.token().is_some(), "testMode": st.test_mode })
 }
 
 #[tauri::command]
@@ -70,7 +104,8 @@ pub async fn device_start(app: AppHandle, st: State<'_, ApiState>) -> Result<Val
     let r = request(&st, "/api/device/start", Some(json!({ "installId": st.install_id, "deviceName": name.chars().take(60).collect::<String>() })), false).await?;
     // Only open links on our own origin, never whatever the server string says.
     if let Some(u) = r.get("verificationUrl").and_then(Value::as_str) {
-        if u.starts_with(&format!("{}/", st.base)) {
+        // Test mode approves itself, so a browser tab would only cover the app.
+        if !st.test_mode && u.starts_with(&format!("{}/", st.base)) {
             let _ = app.opener().open_url(u, None::<&str>);
         }
     }
@@ -84,18 +119,15 @@ pub async fn device_poll(st: State<'_, ApiState>, device_code: String) -> Result
     let status = r.get("status").and_then(Value::as_str).unwrap_or("pending").to_string();
     if status == "approved" {
         let t = r.get("deviceToken").and_then(Value::as_str).ok_or("approved without token")?;
-        entry()?.set_password(t).map_err(|e| e.to_string())?;
+        st.save_token(t)?;
     }
     Ok(status)
 }
 
 // shortcut: sign-out only forgets the token locally; a server-side revoke route is not specified yet.
 #[tauri::command]
-pub fn sign_out() -> Result<(), String> {
-    match entry()?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
+pub fn sign_out(st: State<'_, ApiState>) -> Result<(), String> {
+    st.forget_token()
 }
 
 pub fn install_id(app: &AppHandle) -> String {

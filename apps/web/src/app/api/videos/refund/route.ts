@@ -15,6 +15,7 @@ export const POST = desktopRoute({
     if (!db) return unavailable();
     const r = await refundVideo(db, dev!.userId, body.videoId);
     if (r === "refunded") return Response.json({ ok: true });
+    if (r === "capped") return fail(409, "Daily refund limit reached. You can still finish this video, or try again tomorrow.");
     return r === "not_found" ? fail(404, "Video not found") : fail(409, "Video cannot be refunded");
   },
 });

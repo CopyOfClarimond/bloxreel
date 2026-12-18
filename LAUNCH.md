@@ -23,8 +23,8 @@ Then tell Claude "launch keys are in" and it wires the rest (webhooks, job setti
 | 5 | **Zernio** paid plan | $1–6 per connected social account/mo | Posting for more than 2 accounts |
 | 6 | **Supabase Pro** | $25/mo | Backups, no pausing, more storage |
 | 7 | **Vercel Pro** | $20/mo | Commercial use of the site |
-| 8 | **Anthropic API** (console.anthropic.com, add $20 credit) | pay per use, ~2–5c per video | Smarter AI edits |
-| 9 | **Higgsfield API** | pay per use, ~$0.50–1.50 per AI intro | Pro plan AI intros |
+| 8 | **Anthropic API** (console.anthropic.com, add $20 credit) | pay per use, ~8c per video | Smarter AI edits |
+| 9 | **Higgsfield API** | pay per use, ~$0.50–1.50 per AI intro | Pro and Studio AI intros |
 | 10 | Sentry + Upstash | free plans | Error alerts, abuse limits |
 | 11 | Lawyer check of Terms + Privacy | one-off | Selling to the public |
 | 12 | Google sign-in (optional, Google Cloud, free) | free | "Continue with Google" button |

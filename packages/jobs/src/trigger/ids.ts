@@ -6,6 +6,8 @@ export const IDS = {
   collectStats: "collect-stats",
   validateUpload: "validate-upload",
   renderTrial: "render-trial",
+  makeIntro: "make-intro",
+  unlockTrial: "unlock-trial",
   lifecycle: "lifecycle",
   cleanupStuck: "cleanup-stuck",
   renewalReminders: "renewal-reminders",
@@ -14,5 +16,6 @@ export const IDS = {
   activationNudges: "activation-nudges",
   retentionEmails: "retention-emails",
   spendWatch: "spend-watch",
+  studyGames: "study-games",
   sendEmail: "send-email",
 } as const;

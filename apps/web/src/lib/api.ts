@@ -52,7 +52,14 @@ export function route<S extends z.ZodTypeAny>({ schema, limit: limitName, auth =
         if (!r.ok) return fail(429, "Too many requests", undefined, { "Retry-After": String(r.retryAfterS) });
       }
 
-      const json: unknown = await req.json().catch(() => undefined);
+      const raw = await req.text();
+      if (raw.length > 64 * 1024) return fail(413, "Request too large");
+      let json: unknown;
+      try {
+        json = JSON.parse(raw);
+      } catch {
+        json = undefined;
+      }
       const parsed = schema.safeParse(json);
       if (!parsed.success) return fail(400, "Invalid request", { fields: parsed.error.flatten().fieldErrors });
 

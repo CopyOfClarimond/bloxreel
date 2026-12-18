@@ -1,4 +1,5 @@
 import type { Deps } from "../deps";
+import { prepareForApproval } from "./approve";
 import { failVideo } from "./common";
 
 const MAX_STRIKES = 3;
@@ -15,28 +16,38 @@ async function reject(d: Deps, userId: string, videoId: string, key: string | nu
   return { ok: false, reason };
 }
 
-export async function validateVideo(d: Deps, videoId: string): Promise<ValidateOutcome> {
+/** startIntro: true = an intro is being made and that job moves the video on. */
+export async function validateVideo(d: Deps, videoId: string, startIntro?: (videoId: string) => Promise<boolean>): Promise<ValidateOutcome> {
   const v = await d.db.getVideo(videoId);
+  if (v && !v.isTrial && ["ready", "awaiting_approval"].includes(v.status)) {
+    await prepareForApproval(d, v.id); // retry after the checks already passed
+    return { ok: true };
+  }
   if (!v || !["uploading", "validating"].includes(v.status)) return { ok: false, reason: "not validating" };
   if (!v.masterKey) return reject(d, v.userId, v.id, null, "no master key");
-  await d.db.markVideo(v.id, { status: "validating" });
+  if (!(await d.db.markVideo(v.id, { status: "validating" }, ["uploading", "validating"]))) return { ok: false, reason: "not validating" };
 
   const head = await d.storage.headObject(v.masterKey);
   if (!head) return reject(d, v.userId, v.id, null, "uploaded object missing");
   if (head.size > d.config.maxUploadBytes) return reject(d, v.userId, v.id, v.masterKey, "file too large");
   if (v.bytes !== null && head.size !== v.bytes) return reject(d, v.userId, v.id, v.masterKey, "size mismatch");
 
+  // Only a file that was read and found wrong costs a strike. A failed download or tool is our problem: it throws, the job retries
+  // and then gives the credit back (validate-upload.ts onFailure).
   const res = await d.media.withTempDir(async (dir) => {
     const path = `${dir}/in.mp4`;
     await d.storage.download(v.masterKey!, path);
     return d.media.validate(path);
-  }).catch((e: unknown) => ({ ok: false, problems: [`unreadable: ${e instanceof Error ? e.message : String(e)}`], durationS: 0 }));
+  });
   if (!res.ok) return reject(d, v.userId, v.id, v.masterKey, res.problems.join("; ").slice(0, 300));
 
-  await d.db.markVideo(v.id, { status: "ready", bytes: head.size, durationS: res.durationS });
-  // Captions are best effort: a brain outage must not fail a valid video.
-  await d.brain.writePostCopy(v.id).catch((e: unknown) =>
-    d.logger.warn("post copy failed", { videoId: v.id, error: e instanceof Error ? e.message : String(e) }));
+  if (!(await d.db.markVideo(v.id, { status: "ready", bytes: head.size, durationS: res.durationS }, ["validating"]))) return { ok: false, reason: "closed while validating" };
+  const intro = await startIntro?.(v.id).catch((e: unknown) => {
+    d.logger.error("intro could not start", { videoId: v.id, error: e instanceof Error ? e.message : String(e) });
+    return false;
+  });
+  if (intro) return { ok: true };
+  await prepareForApproval(d, v.id);
   return { ok: true };
 }
 

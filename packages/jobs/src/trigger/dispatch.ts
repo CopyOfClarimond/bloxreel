@@ -13,8 +13,9 @@ export const dispatchTask = schedules.task({
       await publishPostTask.batchTrigger(
         due.map((p) => ({
           payload: { postId: p.postId },
-          // attempts in the key: a post re-queued after reconnect is not deduped against its old run.
-          options: { concurrencyKey: p.socialAccountId, idempotencyKey: `post:${p.postId}:${p.attempts}` },
+          // Plain string keys are scoped to this run: they only stop a retried cron run from sending twice.
+          // A post sent again by the next cron run (queue busy, kill switch) is settled by claimPost.
+          options: { concurrencyKey: p.queueKey, idempotencyKey: `post:${p.postId}:${p.attempts}` },
         })),
       );
     }

@@ -4,31 +4,38 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
-import { PLATFORM_RULES, type Platform } from "@bloxreel/shared";
+import { toast } from "sonner";
+import { PLANS, PLATFORM_RULES, socialSets, type Platform, type SocialSet } from "@bloxreel/shared";
+import { arrowKeys } from "@/lib/arrowKeys";
+import { upgradeHref } from "@/lib/data/plan";
 import { useDashboard, useGameData } from "@/lib/data/store";
 import type { ContentSettings, Game, TiktokOpts } from "@/lib/data/types";
-import TikTokSection, { DEFAULT_TIKTOK, commercialInvalid } from "./TikTokSection";
+import TikTokSection, { DEFAULT_TIKTOK, commercialInvalid, savedTiktok } from "./TikTokSection";
 import { Card, Chip, ErrorState, Skeleton, Toggle, useBusy } from "./ui";
 
 const PLATFORMS = Object.keys(PLATFORM_RULES) as Platform[];
-const DEFAULT_CONTENT: ContentSettings = { music: "hype", captionStyle: "bold", allowAi: false, avoid: "" };
+const DEFAULT_CONTENT: ContentSettings = { music: "hype", captionStyle: "bold", allowAi: true, introTemplate: false, avoid: "" };
 const MUSIC: Record<ContentSettings["music"], string> = { hype: "Hype", chill: "Chill", funny: "Funny", epic: "Epic" };
 const TIME_SUGGESTIONS = ["12:00", "18:00", "09:00", "15:00", "21:00"];
 
-type Draft = { timezone: string; perDay: number; times: string[]; platforms: Platform[]; tiktok: TiktokOpts; autopilot: boolean; content: ContentSettings };
+type Draft = { socialSet: SocialSet; timezone: string; perDay: number; times: string[]; platforms: Platform[]; tiktok: TiktokOpts; autopilot: boolean; content: ContentSettings };
 
 const ordered = (p: Platform[]) => PLATFORMS.filter((x) => p.includes(x));
 const fromGame = (g: Game): Draft => ({
-  timezone: g.settings.timezone, perDay: g.settings.perDay, times: [...g.settings.times].sort(),
-  platforms: ordered(g.platforms), tiktok: g.settings.tiktok ?? DEFAULT_TIKTOK, autopilot: g.autopilot, content: g.settings.content ?? DEFAULT_CONTENT,
+  socialSet: g.settings.socialSet, timezone: g.settings.timezone, perDay: g.settings.perDay, times: [...g.settings.times].sort(),
+  platforms: ordered(g.platforms), tiktok: savedTiktok(g.settings.tiktok), autopilot: g.autopilot, content: { ...DEFAULT_CONTENT, ...g.settings.content },
 });
 
 let zoneCache: string[] | null = null;
 const NO_ZONES: string[] = [];
 const useZones = () => useSyncExternalStore(() => () => {}, () => (zoneCache ??= Intl.supportedValuesOf("timeZone")), () => NO_ZONES);
 
-/** shortcut: App Router has no route-change blocker, so this covers link clicks and tab close, not the browser Back button. */
-function useUnsavedGuard(dirty: boolean) {
+/** shortcut: App Router has no route-change blocker, so this covers link clicks and tab close. Back keeps the draft in sessionStorage instead. */
+function useUnsavedGuard(dirty: boolean, discard: () => void) {
+  const drop = useRef(discard);
+  useEffect(() => {
+    drop.current = discard;
+  });
   useEffect(() => {
     if (!dirty) return;
     const onClick = (e: MouseEvent) => {
@@ -37,7 +44,7 @@ function useUnsavedGuard(dirty: boolean) {
       if (!window.confirm("You have unsaved changes. Leave without saving?")) {
         e.preventDefault();
         e.stopPropagation();
-      }
+      } else drop.current();
     };
     const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
     document.addEventListener("click", onClick, true);
@@ -69,7 +76,15 @@ function SettingsForm({ game }: { game: Game }) {
   const zones = useZones();
   const [busy, run] = useBusy();
   const base = fromGame(game);
-  const [draft, setDraft] = useState<Draft>(base);
+  const key = `bx-settings-${game.id}`;
+  // This form only renders after the dashboard loads in the browser, so reading storage here is safe. Back and refresh keep the edits.
+  const [draft, setDraft] = useState<Draft>(() => {
+    try {
+      return { ...base, ...(JSON.parse(sessionStorage.getItem(key) ?? "{}") as Partial<Draft>) };
+    } catch {
+      return base;
+    }
+  });
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitted, setSubmitted] = useState(false);
   const [apTried, setApTried] = useState(false);
@@ -78,18 +93,26 @@ function SettingsForm({ game }: { game: Game }) {
   const [leaving, setLeaving] = useState(false);
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(base);
-  useUnsavedGuard(dirty && !leaving);
+  useUnsavedGuard(dirty && !leaving, () => sessionStorage.removeItem(key));
+  useEffect(() => {
+    if (dirty) sessionStorage.setItem(key, JSON.stringify(draft));
+    else sessionStorage.removeItem(key);
+  }, [key, dirty, draft]);
 
   const set = (p: Partial<Draft>) => setDraft((x) => ({ ...x, ...p }));
   const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }));
   const show = (k: string) => submitted || touched[k];
-  const socials = d.account.socials;
-  const ttOn = draft.platforms.includes("tiktok");
+  const socials = d.account.socials.filter((s) => s.set === draft.socialSet);
+  const { plan } = d.account;
+  const setLocked = draft.socialSet > socialSets(plan);
+  const isOn = (p: Platform) => !!socials.find((s) => s.platform === p)?.connected;
+  const ttOn = isOn("tiktok") && draft.platforms.includes("tiktok");
   const needsPrivacy = ttOn && !draft.tiktok.privacy;
-  const isPro = d.account.plan === "pro";
+  const intros = plan ? PLANS[plan].aiVideosPerMonth : 0;
 
   const errors = {
-    platforms: draft.platforms.length ? null : "Turn on at least one platform.",
+    set: setLocked ? "Account set 2 needs Studio. Pick set 1, or upgrade." : null,
+    platforms: !PLATFORMS.some(isOn) || draft.platforms.some(isOn) ? null : "Turn on at least one platform.",
     times: !draft.times.length ? "Add at least one time." : draft.times.some((t) => !t) || new Set(draft.times).size !== draft.times.length ? "Every time must be filled in and different." : null,
     tiktok: ttOn && commercialInvalid(draft.tiktok) ? "Pick at least one commercial content option." : null,
     autopilot: draft.autopilot && needsPrivacy ? "Choose who can see TikTok posts first." : null,
@@ -110,14 +133,22 @@ function SettingsForm({ game }: { game: Game }) {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
-    if (invalid) return void form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    if (invalid) {
+      toast.error("Fix the marked settings first. Nothing was saved yet.");
+      // after the messages render
+      return void requestAnimationFrame(() => {
+        const bad = form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]');
+        bad?.scrollIntoView({ block: "center" });
+        if (bad?.matches("input")) bad.focus({ preventScroll: true });
+      });
+    }
     const times = [...draft.times].sort();
     const next: Draft = { ...draft, times };
     void run(async () => {
       await d.saveSettings(
         game.id,
         {
-          timezone: draft.timezone, perDay: draft.perDay, times, content: { ...draft.content, allowAi: isPro && draft.content.allowAi },
+          socialSet: draft.socialSet, timezone: draft.timezone, perDay: draft.perDay, times, content: draft.content,
           tiktok: JSON.stringify(draft.tiktok) === JSON.stringify(DEFAULT_TIKTOK) ? null : draft.tiktok,
         },
         { platforms: draft.platforms, autopilot: draft.autopilot },
@@ -145,7 +176,7 @@ function SettingsForm({ game }: { game: Game }) {
           </select>
 
           <p id="st-perday" className="mt-2 text-sm font-semibold">Posts per day</p>
-          <div role="radiogroup" aria-labelledby="st-perday" className="inline-flex gap-1 self-start rounded-[12px] border border-line p-1">
+          <div role="radiogroup" onKeyDown={arrowKeys} aria-labelledby="st-perday" className="inline-flex gap-1 self-start rounded-[12px] border border-line p-1">
             {[1, 2, 3].map((n) => (
               <button
                 key={n} type="button" role="radio" aria-checked={draft.perDay === n} onClick={() => setPerDay(n)}
@@ -176,10 +207,33 @@ function SettingsForm({ game }: { game: Game }) {
             <Plus size={16} aria-hidden /> Add time
           </button>
 
+          {(socialSets(plan) > 1 || base.socialSet > 1) && (
+            <>
+              <p id="st-set" className="mt-2 text-sm font-semibold">Accounts</p>
+              <div role="radiogroup" onKeyDown={arrowKeys} aria-labelledby="st-set" aria-describedby="st-set-help" className="grid gap-2 sm:grid-cols-2">
+                {([1, 2] as const).map((n) => {
+                  const names = d.account.socials.filter((s) => s.set === n && s.connected).map((s) => s.handle ?? PLATFORM_RULES[s.platform].label);
+                  return (
+                    <button
+                      key={n} type="button" role="radio" aria-checked={draft.socialSet === n} onClick={() => set({ socialSet: n })}
+                      className={`rounded-[12px] border p-3 text-left text-sm transition-colors duration-150 ${draft.socialSet === n ? "border-white bg-white/5" : "border-line"}`}
+                    >
+                      <span className="block font-semibold">Set {n}</span>
+                      <span className="block break-words text-xs text-muted">{names.length ? names.join(", ") : "Nothing connected yet"}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p id="st-set-help" className="text-xs text-muted">Counts for videos you approve from now on. Posts that are already scheduled stay on their accounts.</p>
+              <Err id="st-set-err" text={errors.set} />
+              {setLocked && <Link href={upgradeHref(plan)} className="self-start text-xs font-semibold underline underline-offset-2">See plans</Link>}
+            </>
+          )}
+
           <p className="mt-2 text-sm font-semibold">Platforms</p>
           <div className="divide-y divide-line">
             {PLATFORMS.map((p) => {
-              const connected = !!socials.find((s) => s.platform === p)?.connected;
+              const connected = isOn(p);
               return (
                 <div key={p} className="flex items-center gap-3">
                   <div className="min-w-0 flex-1">
@@ -218,10 +272,18 @@ function SettingsForm({ game }: { game: Game }) {
           </select>
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
-              <Toggle label="Allow AI clips" checked={isPro && draft.content.allowAi} disabled={!isPro} onChange={(allowAi) => setContent({ allowAi })} />
+              <Toggle label="Allow AI intros" describedBy="st-ai-help" checked={intros > 0 && draft.content.allowAi} disabled={!intros} onChange={(allowAi) => setContent({ allowAi })} />
             </div>
-            {!isPro && <Link href="/app/billing" aria-label="AI clips need Pro. See plans" className="rounded-full"><Chip tone="amber">Pro</Chip></Link>}
+            {!intros && <Link href={upgradeHref(plan)} aria-label="AI intros need Pro or Studio. See plans" className="rounded-full"><Chip tone="amber">Pro</Chip></Link>}
           </div>
+          <p id="st-ai-help" className="text-sm text-muted">On: {intros || PLANS.pro.aiVideosPerMonth} of your videos a month{intros ? "" : " (on Pro)"} open with a 3-second AI-animated shot made from a picture of the game. Your games share them. Those posts get an AI label.</p>
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <Toggle label="Intro template" describedBy="st-tpl-help" checked={!!plan && draft.content.introTemplate} disabled={!plan} onChange={(introTemplate) => setContent({ introTemplate })} />
+            </div>
+            {!plan && <Link href={upgradeHref(plan)} aria-label="The intro template needs a plan. See plans" className="rounded-full"><Chip tone="amber">Starter</Chip></Link>}
+          </div>
+          <p id="st-tpl-help" className="text-sm text-muted">On: videos without an AI intro open with a 1.4-second title: this game&apos;s name with a sound, made without AI. It is off at first, so your videos open right on the story.</p>
           <label htmlFor="st-avoid" className="mt-2 text-sm font-semibold">Topics to avoid</label>
           <textarea
             id="st-avoid" className="field !h-24 resize-y !py-2" maxLength={300} value={draft.content.avoid} onChange={(e) => setContent({ avoid: e.target.value })}
@@ -235,7 +297,7 @@ function SettingsForm({ game }: { game: Game }) {
             <div role="alert" className="flex flex-col gap-3 rounded-[12px] border border-red-400/40 bg-red-400/10 p-4 text-sm">
               <p>Remove <strong>{game.name}</strong>? Its videos, schedule and lessons are deleted. This can&apos;t be undone.</p>
               <div className="flex gap-2">
-                <button type="button" className="btn btn-danger" onClick={remove}>Yes, remove</button>
+                <button type="button" className="btn btn-danger" disabled={leaving} autoFocus onClick={() => void remove()}>{leaving ? "Removing…" : "Yes, remove"}</button>
                 <button type="button" className="btn btn-quiet" onClick={() => setConfirmRemove(false)}>Cancel</button>
               </div>
             </div>
@@ -246,7 +308,8 @@ function SettingsForm({ game }: { game: Game }) {
 
         <div className="sticky bottom-0 z-10 -mx-4 flex items-center justify-end gap-3 border-t border-line bg-bg/90 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
           {dirty && <span role="status" className="mr-auto text-sm text-muted">Unsaved changes</span>}
-          <button type="submit" className="btn btn-block" disabled={!dirty || busy}>Save settings</button>
+          {dirty && <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => (setDraft(base), setSubmitted(false))}>Discard</button>}
+          <button type="submit" className="btn btn-block" disabled={!dirty || busy}>{busy ? "Saving…" : "Save settings"}</button>
         </div>
     </form>
   );

@@ -11,11 +11,11 @@ beforeEach(async () => {
 });
 
 describe("claim_trial", () => {
-  it("first claim true and grants 1 trial credit", async () => {
+  it("first claim true and grants 3 free videos", async () => {
     const u = await newUser(db, "a@x.com");
     expect(await claim(u, "e1", "i1", "u1", "ip")).toBe(true);
     const r = await asService(db, "select bucket, remaining from credit_balance($1)", [u]);
-    expect(r).toEqual([{ bucket: "trial", remaining: 1 }]);
+    expect(r).toEqual([{ bucket: "trial", remaining: 3 }]);
   });
 
   it("same user again false", async () => {

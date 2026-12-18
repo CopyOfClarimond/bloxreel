@@ -54,7 +54,7 @@ describe("RLS", () => {
     expect((await asUser(db, a, "select handle, name from social_accounts, devices")).length).toBeGreaterThan(0);
   });
 
-  it.each(["device_codes", "trial_claims", "hooks", "billing_events", "ai_usage"])("%s unreadable by authenticated", async (t) => {
+  it.each(["device_codes", "trial_claims", "billing_events", "ai_usage"])("%s unreadable by authenticated", async (t) => {
     await expect(asUser(db, a, `select * from ${t}`)).rejects.toThrow(/permission denied/);
   });
 

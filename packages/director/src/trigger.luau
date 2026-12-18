@@ -1,0 +1,372 @@
+--!nonstrict
+-- BLOXREEL highlight step. Runs ONE step of a highlight, only in Play mode: fires the game's OWN remotes and events with the data
+-- given (so the game plays its own effects), moves the test character, or reads what the game sent. No saving, no new instances,
+-- no network, no game functions called, nothing in the place file changes. Paths and strings are checked here and in Rust.
+local STEP = {}
+--[[STEP]]
+
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+if not RunService:IsRunning() then
+	return "error: not playing"
+end
+
+-- Same lists and rule as DENY in packages/shared/src/highlights.ts and mcp.rs; tests compare them.
+local DENY_PARTS = {
+	"purchase", "robux", "product", "gamepass", "game pass", "datastore", "data store", "profilestore", "profile store",
+	"publish", "webhook", "marketplace", "teleportservice", "teleport service", "teleporttoplace", "teleport to place",
+	"reserveserver", "reserve server", "httpservice", "messaging", "admin", "moderat", "report", "delete", "wipe",
+	"resetdata", "reset data", "gift", "trade", "donat", "premium", "subscription",
+}
+local DENY_WORDS = {
+	"ban", "bans", "banned", "banning", "banuser", "banusers", "banplayer", "banplayers", "banlist", "banhammer", "unban",
+	"unbanned", "kick", "kicks", "kicked", "kicking", "kickuser", "kickplayer", "kickplayers", "kickall", "votekick",
+	"save", "saves", "saved", "saving", "savedata", "savefile", "savegame", "saveplayer", "saveslot", "saveall",
+	"autosave",
+}
+local function denied(s)
+	s = tostring(s)
+	local low = string.lower(s)
+	for _, w in ipairs(DENY_PARTS) do
+		if string.find(low, w, 1, true) then
+			return true
+		end
+	end
+	local words = string.gsub(s, "(%l)(%u)", "%1 %2")
+	words = string.gsub(words, "(%u)(%u%l)", "%1 %2")
+	words = string.gsub(words, "[^%a]+", " ")
+	words = " " .. string.lower(words) .. " "
+	for _, w in ipairs(DENY_WORDS) do
+		if string.find(words, " " .. w .. " ", 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function find(path)
+	if type(path) ~= "string" or #path > 200 or denied(path) then
+		return nil
+	end
+	local cur = game
+	for part in string.gmatch(path, "[^%.]+") do
+		if cur == game then
+			local ok, svc = pcall(function()
+				return game:FindFirstChild(part) or game:GetService(part)
+			end)
+			cur = ok and svc or nil
+		else
+			cur = cur:FindFirstChild(part)
+		end
+		if not cur then
+			return nil
+		end
+	end
+	return cur
+end
+
+local function thePlayer()
+	return Players.LocalPlayer or Players:GetPlayers()[1]
+end
+
+-- Data in, Roblox values out. depth guards against deep nesting.
+local function decode(v, depth)
+	if depth > 10 then
+		error("too deep")
+	end
+	if type(v) ~= "table" then
+		return v
+	end
+	local t = v.t
+	if t == "list" then
+		local out = {}
+		for i, x in ipairs(v.e) do
+			out[i] = decode(x, depth + 1)
+		end
+		return out
+	elseif t == "map" then
+		local out = {}
+		for _, kv in ipairs(v.e) do
+			out[kv[1]] = decode(kv[2], depth + 1)
+		end
+		return out
+	elseif t == "nil" then
+		return nil
+	elseif t == "vector3" then
+		return Vector3.new(v.x, v.y, v.z)
+	elseif t == "color3" then
+		return Color3.new(v.r, v.g, v.b)
+	elseif t == "cframe" then
+		return CFrame.new(table.unpack(v.c, 1, 12))
+	elseif t == "instance" then
+		return find(v.path)
+	elseif t == "player" then
+		return thePlayer()
+	elseif t == "character" then
+		return thePlayer() and thePlayer().Character
+	elseif t == "root" then
+		local c = thePlayer() and thePlayer().Character
+		return c and c:FindFirstChild("HumanoidRootPart")
+	elseif t == "userid" then
+		return thePlayer() and thePlayer().UserId
+	elseif t == "servernow" then
+		return workspace:GetServerTimeNow() + (v.plus or 0)
+	end
+	error("unknown value type")
+end
+local function args()
+	local out, n = {}, 0
+	for i, x in ipairs(STEP.args or {}) do
+		out[i] = decode(x, 0)
+		n = i
+	end
+	return out, n
+end
+local function send(fn)
+	local a, n = args()
+	fn(table.unpack(a, 1, n))
+end
+
+-- Roblox values in, JSON text out ("$" marks a Roblox type), for what the game sent.
+local function encode(v, depth)
+	local ty = typeof(v)
+	if depth > 10 then
+		return "null"
+	elseif ty == "number" then
+		if v ~= v or v == math.huge or v == -math.huge then
+			return "0"
+		end
+		return string.format("%.17g", v)
+	elseif ty == "boolean" then
+		return tostring(v)
+	elseif ty == "string" then
+		return '"' .. string.gsub(string.sub(v, 1, 300), '[%c"\\]', function(c)
+			return string.format("\\u%04x", string.byte(c))
+		end) .. '"'
+	elseif ty == "Vector3" then
+		return string.format('{"$":"vector3","x":%.17g,"y":%.17g,"z":%.17g}', v.X, v.Y, v.Z)
+	elseif ty == "Color3" then
+		return string.format('{"$":"color3","r":%.6g,"g":%.6g,"b":%.6g}', v.R, v.G, v.B)
+	elseif ty == "CFrame" then
+		local c = { v:GetComponents() }
+		for i, x in ipairs(c) do
+			c[i] = string.format("%.9g", x)
+		end
+		return '{"$":"cframe","c":[' .. table.concat(c, ",") .. "]}"
+	elseif ty == "Instance" then
+		return '{"$":"instance","path":' .. encode(v:GetFullName(), depth + 1) .. "}"
+	elseif ty == "table" then
+		local n = #v
+		local parts = {}
+		if n > 0 then
+			for i = 1, math.min(n, 64) do
+				parts[i] = encode(v[i], depth + 1)
+			end
+			return "[" .. table.concat(parts, ",") .. "]"
+		end
+		for k, x in pairs(v) do
+			if type(k) == "string" and #parts < 64 then
+				table.insert(parts, encode(k, depth + 1) .. ":" .. encode(x, depth + 1))
+			end
+		end
+		return "{" .. table.concat(parts, ",") .. "}"
+	end
+	return "null"
+end
+
+local function shown(g, gui)
+	local cur = g
+	while cur and cur ~= gui do
+		if (cur:IsA("GuiObject") and not cur.Visible) or (cur:IsA("ScreenGui") and not cur.Enabled) then
+			return false
+		end
+		cur = cur.Parent
+	end
+	return cur == gui
+end
+
+local kind = STEP.kind
+_G.BLOXREEL_REC = _G.BLOXREEL_REC or {}
+
+if kind == "hold" then
+	-- The Director stands still while this is in the future; it never moves the camera away from the game's own scene.
+	_G.BLOXREEL_HOLD = os.clock() + math.clamp(tonumber(STEP.secs) or 0, 0, 60)
+	_G.BLOXREEL_LOOK, _G.BLOXREEL_LOOKID = nil, nil
+	return "ok"
+elseif kind == "teleport" then
+	local target = find(STEP.path)
+	local c = thePlayer() and thePlayer().Character
+	if not target or not c then
+		return "error: no such place"
+	end
+	local pos = target:IsA("BasePart") and target.Position or (target:IsA("Model") and target:GetPivot().Position) or nil
+	if not pos then
+		return "error: not a part or model"
+	end
+	c:PivotTo(CFrame.new(pos + Vector3.new(0, 4, 0)))
+	return "ok"
+elseif kind == "button" then
+	-- Where a visible button with this text is, once it stands still (buttons slide in). The desktop clicks there.
+	local want = string.lower(tostring(STEP.text))
+	local gui = thePlayer() and thePlayer():FindFirstChildOfClass("PlayerGui")
+	local t0 = os.clock()
+	while os.clock() - t0 < 4 do
+		for _, d in ipairs(gui and gui:GetDescendants() or {}) do
+			if d:IsA("GuiButton") and d.AbsoluteSize.X > 8 and shown(d, gui) then
+				local label = d:IsA("TextButton") and d.Text or ""
+				if string.lower(label) == want or string.lower(d.Name) == want then
+					local p = d.AbsolutePosition
+					task.wait(0.25)
+					if (d.AbsolutePosition - p).Magnitude < 2 then
+						local c = d.AbsolutePosition + d.AbsoluteSize / 2
+						return string.format("at %d %d", c.X, c.Y)
+					end
+				end
+			end
+		end
+		task.wait(0.1)
+	end
+	return "error: no button"
+elseif kind == "record" then
+	local remote = find(STEP.path)
+	if not remote or not remote:IsA("RemoteEvent") then
+		return "error: not a RemoteEvent"
+	end
+	local id, index, equals, take = STEP.id, STEP.index, STEP.equals, STEP.take or 1
+	_G.BLOXREEL_REC[id] = nil
+	local conn
+	conn = remote.OnClientEvent:Connect(function(...)
+		local a = { ... }
+		if (not index or a[index] == equals) and _G.BLOXREEL_REC[id] == nil then
+			_G.BLOXREEL_REC[id] = encode(a[take], 0)
+			conn:Disconnect()
+		end
+	end)
+	task.delay(120, function()
+		conn:Disconnect()
+	end)
+	return "ok"
+elseif kind == "read" then
+	return _G.BLOXREEL_REC[STEP.id] or "none"
+elseif kind == "fire_client" then
+	local remote, p = find(STEP.path), thePlayer()
+	if not remote or not (remote:IsA("RemoteEvent") or remote:IsA("UnreliableRemoteEvent")) or not p or RunService:IsClient() then
+		return "error: not a RemoteEvent on the server"
+	end
+	send(function(...)
+		remote:FireClient(p, ...)
+	end)
+	return "ok"
+elseif kind == "fire_server" then
+	local remote = find(STEP.path)
+	if not remote or not (remote:IsA("RemoteEvent") or remote:IsA("UnreliableRemoteEvent")) or not RunService:IsClient() then
+		return "error: not a RemoteEvent on the client"
+	end
+	send(function(...)
+		remote:FireServer(...)
+	end)
+	return "ok"
+elseif kind == "fire_bindable" then
+	local ev = find(STEP.path)
+	if not ev or not ev:IsA("BindableEvent") then
+		return "error: not a BindableEvent"
+	end
+	send(function(...)
+		ev:Fire(...)
+	end)
+	return "ok"
+elseif kind == "set_attribute" then
+	local on = STEP.path and find(STEP.path) or (not STEP.path and thePlayer()) or nil
+	if not on or denied(STEP.name) then
+		return "error: no such object"
+	end
+	on:SetAttribute(STEP.name, decode(STEP.value, 0))
+	return "ok"
+elseif kind == "look" then
+	-- The Director films towards this point while it is held. A path is followed: the thing may appear later and move.
+	if STEP.x then
+		_G.BLOXREEL_LOOK = Vector3.new(STEP.x, STEP.y, STEP.z)
+		return "ok"
+	end
+	local id = os.clock()
+	_G.BLOXREEL_LOOKID = id
+	task.spawn(function()
+		while _G.BLOXREEL_LOOKID == id and os.clock() - id < 60 do
+			local t = find(STEP.path)
+			if t and (t:IsA("BasePart") or t:IsA("Model")) then
+				_G.BLOXREEL_LOOK = t:IsA("Model") and t:GetPivot().Position or t.Position
+			end
+			task.wait(0.2)
+		end
+	end)
+	return "ok"
+elseif kind == "equip" then
+	local p = thePlayer()
+	local hum = p and p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+	local tool = p and p:FindFirstChildOfClass("Backpack") and p:FindFirstChildOfClass("Backpack"):FindFirstChild(STEP.text)
+	if not hum or not tool or not tool:IsA("Tool") then
+		return "error: no such tool"
+	end
+	hum:EquipTool(tool)
+	return "ok"
+elseif kind == "watch" then
+	-- How much the game changes on screen from now on: new parts and effects, its own camera, screens that open.
+	local w = { added = 0, camera = 0, guis = 0, bars = 0, t0 = os.clock() }
+	_G.BLOXREEL_WATCH = w
+	local conns = {}
+	local function count()
+		w.added += 1
+	end
+	table.insert(conns, workspace.DescendantAdded:Connect(count))
+	local gui = thePlayer() and thePlayer():FindFirstChildOfClass("PlayerGui")
+	if gui then
+		table.insert(conns, gui.DescendantAdded:Connect(count))
+	end
+	local guiOn = {}
+	for _, g in ipairs(gui and gui:GetChildren() or {}) do
+		if g:IsA("ScreenGui") then
+			guiOn[g] = g.Enabled
+		end
+	end
+	table.insert(conns, RunService.Heartbeat:Connect(function(dt)
+		local cam = workspace.CurrentCamera
+		if cam and cam.CameraType == Enum.CameraType.Scriptable then
+			w.camera += dt
+		end
+		-- cinema bars: full-width dark strips at the top; the edit crops them away
+		if gui and os.clock() - (w.barsT or 0) > 0.7 then
+			w.barsT = os.clock()
+			local vp = cam and cam.ViewportSize or Vector2.new(1, 1)
+			local inset = game:GetService("GuiService"):GetGuiInset().Y -- positions start below the top bar, the picture does not
+			for _, d in ipairs(gui:GetDescendants()) do
+				if d:IsA("Frame") and d.BackgroundTransparency < 0.2 and d.AbsoluteSize.X >= vp.X * 0.95 and shown(d, gui) then
+					local y = d.AbsolutePosition.Y + inset
+					local top = y + d.AbsoluteSize.Y
+					local c = d.BackgroundColor3
+					if y <= 2 and top > vp.Y * 0.03 and top < vp.Y * 0.25 and c.R + c.G + c.B < 0.3 then
+						w.bars = math.max(w.bars, top / vp.Y)
+					end
+				end
+			end
+		end
+	end))
+	task.delay(math.clamp(tonumber(STEP.secs) or 10, 1, 40), function()
+		for _, c in ipairs(conns) do
+			c:Disconnect()
+		end
+		for g, was in pairs(guiOn) do
+			if g.Parent and g.Enabled and not was then
+				w.guis += 1
+			end
+		end
+		w.done = true
+	end)
+	return "ok"
+elseif kind == "report" then
+	local w = _G.BLOXREEL_WATCH
+	if not w then
+		return "none"
+	end
+	return string.format("added=%d camera=%.1f guis=%d bars=%.3f", w.added, w.camera, w.guis, w.bars)
+end
+return "error: unknown step"

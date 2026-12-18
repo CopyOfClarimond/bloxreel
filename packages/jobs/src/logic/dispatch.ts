@@ -2,14 +2,15 @@ import type { Deps } from "../deps";
 
 export interface DispatchItem {
   postId: string;
-  socialAccountId: string;
+  /** One account posts one video at a time. */
+  queueKey: string;
   attempts: number;
 }
 
-/** attempts is in the idempotency key so a post re-queued after reconnect is not deduped against its old run. */
+/** Posts without an account are sent too: publishPost marks them and tells the user, instead of nothing ever happening. */
 export async function dueToDispatch(d: Deps, limit = 200): Promise<DispatchItem[]> {
   const posts = await d.db.getDuePosts(d.now(), limit);
   return posts
-    .filter((p) => p.status === "scheduled" && p.socialAccountId && p.slotAt !== null && p.slotAt <= d.now())
-    .map((p) => ({ postId: p.id, socialAccountId: p.socialAccountId!, attempts: p.attempts }));
+    .filter((p) => p.status === "scheduled" && p.slotAt !== null && p.slotAt <= d.now())
+    .map((p) => ({ postId: p.id, queueKey: p.socialAccountId ?? p.id, attempts: p.attempts }));
 }
