@@ -23,6 +23,12 @@ All music is CC0 (public domain dedication) per the OpenGameArt.org page of each
 - fonts/font.ttf - Montserrat Black, https://github.com/JulietaUla/Montserrat (fonts/ttf/Montserrat-Black.ttf) - SIL OFL 1.1, text in fonts/OFL.txt. (google/fonts ships only the variable font, whose default weight is Thin, so the static Black is used.)
 
 ## SFX
-- sfx/*.wav (tick, pop, whoosh, ding, level, bonk, thud, fail, hit, boom, riser) - synthesised by us in Python (numpy oscillators, filtered noise, echoes), 2026-12-16. No samples, no third-party material or rights.
+Real recordings, all CC0 (licence field on each OpenGameArt page checked 2026-12-18). Trimmed, peak-normalised to -1 dB, 44.1 kHz stereo wav. Replaced our earlier synthesised set, which sounded fake.
+- sfx/boom.wav - explosion.wav by TinyWorlds - https://opengameart.org/content/explosion-0 - CC0
+- sfx/hit.wav - hit_03, sfx/bonk.wav - pot_01, sfx/pop.wav - plop_02, sfx/ding.wav - bell_02 - "100 CC0 SFX" by rubberduck - https://opengameart.org/content/100-cc0-sfx - CC0
+- sfx/thud.wav - sfx100v2_wood_hit_01 - "100 CC0 SFX #2" by rubberduck - https://opengameart.org/content/100-cc0-sfx-2 - CC0
+- sfx/riser.wav - explosion_01 played backwards - "50 CC0 Sci-Fi SFX" by rubberduck - https://opengameart.org/content/50-cc0-sci-fi-sfx - CC0
+- sfx/whoosh.wav - swish-7 at half speed - "Swishes Sound Pack" by artisticdude - https://opengameart.org/content/swishes-sound-pack - CC0
+- sfx/tick.wav - tick_004, sfx/level.wav - confirmation_004, sfx/fail.wav - error_006 - "Interface Sounds" by Kenney - https://opengameart.org/content/interface-sounds - CC0
 
 music/manifest.json also holds bpm and beatS (the second where the strongest part starts, on a beat), measured once from each file; the editor cuts on that grid.
