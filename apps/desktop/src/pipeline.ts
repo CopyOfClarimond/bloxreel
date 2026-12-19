@@ -17,10 +17,23 @@ export type VideoState = { id: string; stage: Stage; p: number; error?: string; 
 type Update = (v: VideoState) => void;
 
 const PREVIEW_WAIT_MS = 15 * 60 * 1000;
+const GROUP = 7; // videos cut from one recording (FORMATS.md §1.1)
 const NET_WAITS_S = [2, 5, 10, 20, 30, 60, 60, 60, 60, 60]; // over 6 minutes without internet
 
-async function runVideo(videoId: string, trial: boolean, signal: AbortSignal, up: Update, dir: string, studio: string, gameId: string): Promise<boolean> {
-  const set = (stage: Stage, p = 0, extra: Partial<VideoState> = {}) => up({ id: videoId, stage, p, trial, ...extra });
+/** Splits one recording's moments over the group's videos: no moment twice, each star's protected spans go to the video it was filmed for, the rest by score to whoever has fewest. Each part in time order. */
+export function splitMoments<T extends { score: number; t: number; span?: number }>(cuts: T[], g: number, max = 12, spanVideo: (span: number) => number = () => 0): T[][] {
+  const parts: T[][] = Array.from({ length: g }, () => []);
+  for (const c of cuts) if (c.span !== undefined) parts[Math.min(g - 1, spanVideo(c.span))]!.push(c);
+  for (const c of cuts.filter((c) => c.span === undefined).sort((x, y) => y.score - x.score || x.t - y.t)) {
+    let best = -1;
+    parts.forEach((p, k) => { if (p.length < max && (best < 0 || p.length < parts[best]!.length)) best = k; });
+    if (best >= 0) parts[best]!.push(c);
+  }
+  return parts.map((p) => p.sort((x, y) => x.t - y.t));
+}
+
+/** One Play session for all videos of the group, then one edit per video. One boolean per video, same order. */
+async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: AbortSignal, up: Update, dir: string, studio: string, gameId: string): Promise<boolean[]> {
   const jobs = new Set<string>();
   const stopJobs = () => jobs.forEach((job) => void invoke("ffmpeg_cancel", { job }));
   signal.addEventListener("abort", stopJobs, { once: true });
@@ -29,150 +42,188 @@ async function runVideo(videoId: string, trial: boolean, signal: AbortSignal, up
     jobs.add(job);
     try { await invoke("ffmpeg_run", { job, args, totalS }); } finally { jobs.delete(job); }
   };
-  const files: string[] = []; // everything this video wrote; removed at the end
-  let refunded = false;
-  const { film, stop } = filming({ videoId, studio, gameId, signal, files, onProgress: (p) => set("recording", p) });
-  // After a lost connection the same call sends only the missing parts (upload.rs).
-  const upload = async (args: { kind: "clip"; path: string; clip: { id: string } & Record<string, unknown> } | { kind: "final"; path: string; clip: null }) => {
-    files.push(`${dir}/uploads/${videoId}-${args.clip?.id ?? "final"}.json`);
-    let p = 0;
-    set("uploading");
-    const un = await listen<{ video: string; p: number }>("upload-progress", (e) => { if (e.payload.video === videoId) set("uploading", p = e.payload.p); });
-    try {
-      for (let i = 0; ; i++) {
-        try { return await invoke("upload_video", { videoId, ...args }); } catch (e) {
-          if (i >= NET_WAITS_S.length || !/^(network|http 5)/.test(rawError(e))) throw e;
-          set("uploading", p, { note: "Waiting for the internet..." });
-          await wait(NET_WAITS_S[i]! * 1000, signal);
-        }
-      }
-    } finally {
-      un();
-    }
+  const files: string[] = []; // everything this group wrote; removed at the end
+  const refunded = new Set<string>();
+  const results = vids.map(() => true);
+  const { film, stop } = filming({ videoIds: vids.map((v) => v.videoId), studio, gameId, signal, files,
+    onProgress: (p) => vids.forEach((v) => up({ id: v.videoId, stage: "recording", p, trial: v.isTrial })) });
+  const fail = async (v: { videoId: string; isTrial: boolean }, e: unknown) => {
+    up({ id: v.videoId, stage: "failed", p: 0, trial: v.isTrial, error: errText(e) });
+    // Gives the credit back (once). Not-refundable states return 409; cleanup refunds stale reservations after 3 h.
+    if (!refunded.has(v.videoId)) { refunded.add(v.videoId); await call("/api/videos/refund", { videoId: v.videoId }).catch(() => {}); }
   };
 
   try {
-    set("recording");
+    for (const v of vids) up({ id: v.videoId, stage: "recording", p: 0, trial: v.isTrial });
     // 1-2. Play the game and record it (film.ts).
-    const { recs, infos, final, spans, facts: stats } = await film();
+    let rec: Awaited<ReturnType<typeof film>>;
+    try { rec = await film(); } catch (e) {
+      for (const v of vids) await fail(v, e);
+      return vids.map(() => false);
+    }
+    const { recs, infos, final, spans, facts: stats } = rec;
+    await stop(); // Studio must not keep playing during the long edits
 
-    // 3. Moments -> small files + 3 frames each.
-    const cuts = buildMoments(final.events, recs.map(({ id, startT, durS }) => ({ id, startT, durS })), { max: 12, min: 12, shots: final.shots, spans });
-    if (!cuts.length) throw new Error("We could not find a good moment to film. Try again.");
-    set("editing");
-    const small: { id: string; path: string; durS: number; frames: string[]; cut: (typeof cuts)[number] }[] = [];
-    for (const [k, cut] of cuts.entries()) {
-      const raw = recs.find((r) => r.id === cut.clipId)!;
-      const id = uuid(), out = `${dir}/clips/${id}.mp4`;
+    // 3. Moments of the whole recording, split over the videos.
+    const cuts = buildMoments(final.events, recs.map(({ id, startT, durS }) => ({ id, startT, durS })), { max: 12 * vids.length, min: 12 * vids.length, shots: final.shots, spans });
+    const parts = splitMoments(cuts, vids.length, 12, (k) => spans[k]!.video);
+
+    video: for (const [i, v] of vids.entries()) {
+      const { videoId, isTrial: trial } = v;
+      const set = (stage: Stage, p = 0, extra: Partial<VideoState> = {}) => up({ id: videoId, stage, p, trial, ...extra });
+      // After a lost connection the same call sends only the missing parts (upload.rs).
+      const upload = async (args: { kind: "clip"; path: string; clip: { id: string } & Record<string, unknown> } | { kind: "final"; path: string; clip: null }) => {
+        files.push(`${dir}/uploads/${videoId}-${args.clip?.id ?? "final"}.json`);
+        let p = 0;
+        set("uploading");
+        const un = await listen<{ video: string; p: number }>("upload-progress", (e) => { if (e.payload.video === videoId) set("uploading", p = e.payload.p); });
+        try {
+          for (let n = 0; ; n++) {
+            try { return await invoke("upload_video", { videoId, ...args }); } catch (e) {
+              if (n >= NET_WAITS_S.length || !/^(network|http 5)/.test(rawError(e))) throw e;
+              set("uploading", p, { note: "Waiting for the internet..." });
+              await wait(NET_WAITS_S[n]! * 1000, signal);
+            }
+          }
+        } finally {
+          un();
+        }
+      };
+      try {
+        signal.throwIfAborted();
+      // 3. Moments -> small files + 3 frames each.
+      const cuts = parts[i]!;
+      if (!cuts.length) throw new Error("We could not find a good moment to film. Try again.");
+      set("editing");
+      const small: { id: string; path: string; durS: number; frames: string[]; cut: (typeof cuts)[number] }[] = [];
+      for (const [k, cut] of cuts.entries()) {
+        const raw = recs.find((r) => r.id === cut.clipId)!;
+        const id = uuid(), out = `${dir}/clips/${id}.mp4`;
+        files.push(out);
+        const len = Math.max(0.5, cut.endS - cut.startS);
+        await ff(["-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-ss", String(cut.startS), "-t", String(len), "-i", raw.path,
+          // Cinema bars of the game's own scene are cut away: they would leave black stripes in a tall picture.
+          "-vf", `${cut.span !== undefined && spans[cut.span]!.bars > 0.02 ? `crop=iw:2*floor(ih*${(0.5 - spans[cut.span]!.bars).toFixed(3)}),` : ""}scale=-2:'min(1080,ih)',fps=30`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out], len);
+        const info = await probeClip(out);
+        if (!(info.durationS >= 1)) continue; // Studio drew nothing here: skip this moment, keep the video
+        const frames: string[] = [];
+        for (const [n, at] of [0.15, 0.5, 0.85].entries()) {
+          const jpg = `${dir}/clips/${id}-${n + 1}.jpg`;
+          files.push(jpg);
+          await ff(["-y", "-hide_banner", "-loglevel", "error", "-nostats", "-ss", String(Math.max(0, Math.min(info.durationS * at, info.durationS - 0.2))), "-i", out, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "6", jpg], 1);
+          frames.push(jpg);
+        }
+        infos[id] = info;
+        small.push({ id, path: out, durS: info.durationS, frames, cut });
+        set("editing", (k + 1) / cuts.length);
+      }
+
+      if (!small.length) throw new Error("We could not find a good moment to film. Try again.");
+
+      // 4. Upload the small files only (never the ~75 MB raw recordings).
+      for (const s of small) await upload({ kind: "clip", path: s.path, clip: { id: s.id, startS: 0, endS: s.durS, signals: s.cut.signals, score: s.cut.score, note: s.cut.note } });
+
+      // 5. The server writes the story from the frames + facts (can take minutes).
+      set("editing");
+      const frames = await Promise.all(small.map(async (s) => ({ momentId: s.id, score: s.cut.score, jpegs: await invoke<string[]>("read_jpegs", { paths: s.frames }) })));
+      const facts = recipeFacts(stats, recs.reduce((a, r) => a + r.durS, 0));
+      const r = await call<{ recipe: Recipe; isTrial: boolean }>("/api/videos/recipe", fitRecipeBody(videoId, frames, facts));
+
+      if (r.isTrial) {
+        // The server renders the preview. Poll until it is ready.
+        const end = Date.now() + PREVIEW_WAIT_MS;
+        while (Date.now() < end) {
+          try { await wait(5000, signal); } catch { set("done", 1, { note: "Still rendering. We'll show it on your dashboard." }); continue video; }
+          const s = await call<{ status: string; error?: string; previewUrl?: string }>("/api/videos/status", { videoId }).catch(() => undefined);
+          if (!s) continue;
+          if (s.status === "ready" && s.previewUrl) { set("done", 1, { previewUrl: s.previewUrl }); continue video; }
+          if (s.status === "refunded") refunded.add(videoId);
+          if (s.status === "failed" || s.status === "refunded") throw new Error(s.error || "We could not make this video.");
+        }
+        set("done", 1, { note: "Still rendering. We'll show it on your dashboard." });
+        continue video;
+      }
+
+      // 6. Paid video: local edit from the small clips (packages/editor: planEdit + buildFfmpegArgs).
+      // Font, SFX and music ship as app resources (repo assets/, copied by scripts/sync-resources.mjs).
+      // trackId is an exact manifest id, a vibe name, or anything else ("auto"): random track from that vibe / from all.
+      const id = r.recipe.music.trackId;
+      const pool = music.filter((t) => t.trackId === id).length ? music.filter((t) => t.trackId === id)
+        : music.filter((t) => t.vibe === id).length ? music.filter((t) => t.vibe === id) : music;
+      const track = pool[Math.floor(Math.random() * pool.length)];
+      const assets = {
+        fontPath: await resolveResource("assets/fonts/font.ttf"),
+        musicPath: track ? await resolveResource(`assets/music/${track.trackId}.mp3`) : undefined,
+        sfxDir: await resolveResource("assets/sfx"),
+      };
+      const plan = planEdit(r.recipe, Object.fromEntries(small.map((s) => [s.id, infos[s.id]!])), assets, {});
+      const out = `${dir}/${videoId}-final.mp4`;
       files.push(out);
-      const len = Math.max(0.5, cut.endS - cut.startS);
-      await ff(["-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-ss", String(cut.startS), "-t", String(len), "-i", raw.path,
-        // Cinema bars of the game's own scene are cut away: they would leave black stripes in a tall picture.
-        "-vf", `${cut.span !== undefined && spans[cut.span]!.bars > 0.02 ? `crop=iw:2*floor(ih*${(0.5 - spans[cut.span]!.bars).toFixed(3)}),` : ""}scale=-2:'min(1080,ih)',fps=30`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out], len);
-      const info = await probeClip(out);
-      if (!(info.durationS >= 1)) continue; // Studio drew nothing here: skip this moment, keep the video
-      const frames: string[] = [];
-      for (const [n, at] of [0.15, 0.5, 0.85].entries()) {
-        const jpg = `${dir}/clips/${id}-${n + 1}.jpg`;
-        files.push(jpg);
-        await ff(["-y", "-hide_banner", "-loglevel", "error", "-nostats", "-ss", String(Math.max(0, Math.min(info.durationS * at, info.durationS - 0.2))), "-i", out, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "6", jpg], 1);
-        frames.push(jpg);
+      const job = `render-${videoId}`;
+      jobs.add(job);
+      const un = await listen<{ job: string; p: number }>("ffmpeg-progress", (e) => e.payload.job === job && set("editing", e.payload.p));
+      try {
+        await invoke("ffmpeg_run", { job, args: buildFfmpegArgs(plan, out, "master"), totalS: plan.totalS });
+      } finally {
+        un(); jobs.delete(job);
       }
-      infos[id] = info;
-      small.push({ id, path: out, durS: info.durationS, frames, cut });
-      set("editing", (k + 1) / cuts.length);
-    }
 
-    if (!small.length) throw new Error("We could not find a good moment to film. Try again.");
-
-    // 4. Upload the small files only (never the ~75 MB raw recordings).
-    for (const s of small) await upload({ kind: "clip", path: s.path, clip: { id: s.id, startS: 0, endS: s.durS, signals: s.cut.signals, score: s.cut.score, note: s.cut.note } });
-
-    // 5. The server writes the story from the frames + facts (can take minutes).
-    set("editing");
-    const frames = await Promise.all(small.map(async (s) => ({ momentId: s.id, score: s.cut.score, jpegs: await invoke<string[]>("read_jpegs", { paths: s.frames }) })));
-    const facts = recipeFacts(stats, recs.reduce((a, r) => a + r.durS, 0));
-    const r = await call<{ recipe: Recipe; isTrial: boolean }>("/api/videos/recipe", fitRecipeBody(videoId, frames, facts));
-
-    if (r.isTrial) {
-      // The server renders the preview. Poll until it is ready.
-      const end = Date.now() + PREVIEW_WAIT_MS;
-      while (Date.now() < end) {
-        try { await wait(5000, signal); } catch { return set("done", 1, { note: "Still rendering. We'll show it on your dashboard." }), true; }
-        const s = await call<{ status: string; error?: string; previewUrl?: string }>("/api/videos/status", { videoId }).catch(() => undefined);
-        if (!s) continue;
-        if (s.status === "ready" && s.previewUrl) return set("done", 1, { previewUrl: s.previewUrl }), true;
-        if (s.status === "refunded") refunded = true;
-        if (s.status === "failed" || s.status === "refunded") throw new Error(s.error || "We could not make this video.");
+      // 7. Resumable upload of the finished video.
+      await upload({ kind: "final", path: out, clip: null });
+      set("done", 1);
+        results[i] = true;
+      } catch (e) {
+        results[i] = false;
+        await fail(v, e);
       }
-      return set("done", 1, { note: "Still rendering. We'll show it on your dashboard." }), true;
     }
-
-    // 6. Paid video: local edit from the small clips (packages/editor: planEdit + buildFfmpegArgs).
-    // Font, SFX and music ship as app resources (repo assets/, copied by scripts/sync-resources.mjs).
-    // trackId is an exact manifest id, a vibe name, or anything else ("auto"): random track from that vibe / from all.
-    const id = r.recipe.music.trackId;
-    const pool = music.filter((t) => t.trackId === id).length ? music.filter((t) => t.trackId === id)
-      : music.filter((t) => t.vibe === id).length ? music.filter((t) => t.vibe === id) : music;
-    const track = pool[Math.floor(Math.random() * pool.length)];
-    const assets = {
-      fontPath: await resolveResource("assets/fonts/font.ttf"),
-      musicPath: track ? await resolveResource(`assets/music/${track.trackId}.mp3`) : undefined,
-      sfxDir: await resolveResource("assets/sfx"),
-    };
-    const plan = planEdit(r.recipe, Object.fromEntries(small.map((s) => [s.id, infos[s.id]!])), assets, {});
-    const out = `${dir}/${videoId}-final.mp4`;
-    files.push(out);
-    const job = `render-${videoId}`;
-    jobs.add(job);
-    const un = await listen<{ job: string; p: number }>("ffmpeg-progress", (e) => e.payload.job === job && set("editing", e.payload.p));
-    try {
-      await invoke("ffmpeg_run", { job, args: buildFfmpegArgs(plan, out, "master"), totalS: plan.totalS });
-    } finally {
-      un(); jobs.delete(job);
-    }
-
-    // 7. Resumable upload of the finished video.
-    await upload({ kind: "final", path: out, clip: null });
-    set("done", 1);
-    return true;
-  } catch (e) {
-    set("failed", 0, { error: errText(e) });
-    // Gives the credit back (once). Not-refundable states return 409; cleanup refunds stale reservations after 3 h.
-    if (!refunded) { refunded = true; await call("/api/videos/refund", { videoId }).catch(() => {}); }
-    return false;
+    return results;
   } finally {
     signal.removeEventListener("abort", stopJobs);
     await stop(); // never leave Studio recording or playing
-    // raw + small files and frames; the final video only lived until its upload
+    // raw + small files and frames; the final videos only lived until their upload
     await invoke("remove_files", { paths: files }).catch(() => {});
   }
 }
 
-/** Reserve one credit per video, then make it. Stops at the first reserve error and after 2 failed videos in a row. Returns a sentence when the videos ran out. */
+/** Reserve one credit per video, then make them in groups of up to 7 from one recording each. Stops at the first reserve error and after 2 failed videos in a row. Returns a sentence when the videos ran out. */
 export async function runBatch(game: GameRef, count: number, signal: AbortSignal, up: Update, stopAfterCurrent: () => boolean = () => false, force = false): Promise<string | undefined> {
   await invoke("mcp_connect");
   const dir = await invoke<string>("work_dir");
-  let fails = 0, scanned = !scanAllowed();
-  for (let i = 0; i < count && !signal.aborted && !stopAfterCurrent(); i++) {
+  let fails = 0, scanned = !scanAllowed(), done = 0;
+  while (done < count && !signal.aborted && !stopAfterCurrent()) {
     // Before reserving: a wrong Studio or a full disk must not cost a credit.
     const studio = pickStudio(textOf(await mcp("list_roblox_studios", {})), game, force).id;
     if (await invoke<number>("free_space_gb") < 5) throw new Error(DISK_FULL);
-    let reserved: { videoId: string; isTrial: boolean };
-    try { reserved = await call("/api/videos/reserve", { gameId: game.id, kind: "real" }); } catch (e) {
-      if (outOfVideos(e)) return friendlyError(e);
-      throw e;
+    const g = Math.min(GROUP, count - done);
+    const vids: { videoId: string; isTrial: boolean }[] = [];
+    let last = false;
+    while (vids.length < g) {
+      try {
+        const r = await call<{ videoId: string; isTrial: boolean }>("/api/videos/reserve", { gameId: game.id, kind: "real" });
+        vids.push(r);
+        up({ id: r.videoId, stage: "waiting", p: 0, trial: r.isTrial });
+      } catch (e) {
+        if (outOfVideos(e)) {
+          if (!vids.length) return friendlyError(e);
+          last = true; break;
+        }
+        for (const v of vids) await call("/api/videos/refund", { videoId: v.videoId }).catch(() => {});
+        throw e;
+      }
     }
-    const { videoId, isTrial } = reserved;
-    up({ id: videoId, stage: "waiting", p: 0, trial: isTrial });
     if (!scanned) {
       scanned = true;
+      const { videoId, isTrial } = vids[0]!;
       up({ id: videoId, stage: "scanning", p: 0, trial: isTrial });
       // No AI, no luck, an odd game: the video is made without a highlight.
       await scanGame({ mcp: studioText(studio), api: (body) => call("/api/games/scan", { ...body, videoId }), gameId: game.id, game: game.name, onProgress: (p) => up({ id: videoId, stage: "scanning", p, trial: isTrial }) })
         .catch((e) => invoke("log_error", { msg: `scan: ${errText(e)}` }));
     }
-    fails = (await runVideo(videoId, isTrial, signal, up, dir, studio, game.id)) ? 0 : fails + 1;
+    const ok = await runGroup(vids, signal, up, dir, studio, game.id);
+    done += vids.length;
+    for (const o of ok) fails = o ? 0 : fails + 1;
     if (fails >= 2) break; // two failures in a row stop the batch; free videos just run out (no_videos_left)
+    if (last) break;
   }
 }

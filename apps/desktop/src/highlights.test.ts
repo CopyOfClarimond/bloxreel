@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HighlightSchema, type Highlight, type HighlightCache } from "@bloxreel/shared";
-import { collectIndex, fingerprint, parseGrep, pickForVideo, playHighlight, readSources, runSteps, scanGame, spanLabel, StepError, worked } from "./highlights";
+import { collectIndex, fingerprint, parseGrep, pickForVideo, pickStars, playHighlight, readSources, runSteps, scanGame, spanLabel, StepError, worked } from "./highlights";
 
 const H = (id: string, oneIn: number | null, over: Partial<Highlight> = {}): Highlight => HighlightSchema.parse({
   id, title: id, whyExciting: "w", oneIn, evidence: { script: "A.B", line: 1, quote: "q" }, whatTheViewerSees: "s", seconds: 2, camera: "game", group: "throws",
@@ -21,6 +21,22 @@ describe("pickForVideo", () => {
     c.highlights[0]!.note = "broken";
     expect(pickForVideo(c)!.star.id).toBe("kraken");
     expect(pickForVideo(cache([]))).toBeNull();
+  });
+});
+
+describe("pickStars", () => {
+  const all = [H("time", 10000), H("kraken", null, { group: "kraken" }), H("colossus", 1000), H("secret", 100)];
+  it("gives distinct stars, at most g", () => {
+    const c = cache(all);
+    const s = pickStars(c, 3).map((p) => p.star.id);
+    expect(s).toHaveLength(3);
+    expect(new Set(s).size).toBe(3);
+    expect(c.used).toEqual([]);
+  });
+  it("gives fewer when the game has fewer, and skips broken", () => {
+    const c = cache(all);
+    c.highlights[0]!.note = "broken";
+    expect(pickStars(c, 7).map((p) => p.star.id).sort()).toEqual(["colossus", "kraken", "secret"]);
   });
 });
 

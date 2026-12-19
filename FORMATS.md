@@ -23,6 +23,19 @@ Recipe: format + hook + chosen moments ─> ffmpeg edit (rules in §6)
 Quality gate: Claude checks a contact sheet of the finished video ─> pass, or re-edit once
 ```
 
+### 1.1 Weekly batch: film once, cut N videos (decided 2026-12-19)
+One batch = one week of posts (default N = 7, 1 post a day). Before this, each video recorded its own 150 s session and wrote its story alone.
+
+1. **Scan only when needed.** Reuse the game profile (scan cache 14 days). Re-scan early only if the game was updated.
+2. **Plan the week first.** Built (light). Before filming, each video of the group gets its own highlight star (`pickStars`: never the same star twice in a group), filmed inside that video's slice of the session; its protected spans go to that video. No extra AI call: the Director and Haiku steering fill the rest.
+3. **One recording session.** Built. One Play session per group of up to 7 videos, about 45 s of play per video (max 7 min). Steering is Haiku, one call every 4 s like now. Each video is billed for its own slice of the session, so the per-video step and $ caps still hold.
+4. **One moment pool.** The moment finder runs once over the whole session. Shared frame cache: dropped. Frames are only ~$0.01 of a story; the cost is the written answer (output tokens), which no cache can share. Sending the whole pool to every story would cost more, not less.
+5. **N stories from the pool.** Built. Moments are split so no moment is in two videos. Premises never repeat: each recipe sees the previous videos' hooks (`recentPremises`).
+6. **Edit, render, queue.** Built. N ffmpeg edits on the user's PC (no AI cost), one after another, right after the session.
+
+Rules that stay: the quota is reserved for all N at the start and failed videos are refunded; past the AI cap, stories are written without AI as now.
+Target: about 12–18 min of background work per batch of 7 (about 2–2.5 min per video). AI stays about $0.07–0.08 per video: most of it is the story's written output. To cut it: fewer rewrites or shorter stories, not caching.
+
 ---
 
 ## 2. Natural play: the "Director"
