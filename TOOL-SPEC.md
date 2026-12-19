@@ -33,6 +33,7 @@ What the product does and how it's organized. Decisions from 2026-12-06.
 
 ## Recording
 - **Batch session**: the user clicks "Make videos" with Studio open; the app records the batch in one go. Posting is spread out from the cloud.
+- **Film once, cut many**: one batch = one recording session that feeds all N videos of the week (default 7). Plan all stories first, record one merged shot list, write every story from one cached moment pool. Rules: [FORMATS.md §1.1](FORMATS.md).
 - The progress screen shows each clip being made and can be cancelled; failed clips refund their credit.
 - Studio MCP is allowlisted (read, play/stop, camera/character, capture). It never saves or edits the place.
 - Natural play, viral-moment finding, formats and hooks: see [FORMATS.md](FORMATS.md). The "Director" script runs only inside Play mode and is our own fixed code.

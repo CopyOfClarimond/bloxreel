@@ -23,6 +23,19 @@ Recipe: format + hook + chosen moments ─> ffmpeg edit (rules in §6)
 Quality gate: Claude checks a contact sheet of the finished video ─> pass, or re-edit once
 ```
 
+### 1.1 Weekly batch: film once, cut N videos (decided 2026-12-19)
+One batch = one week of posts (default N = 7, 1 post a day). Today each video records its own 150 s session and writes its story alone; the batch replaces that.
+
+1. **Scan only when needed.** Reuse the game profile (scan cache 14 days). Re-scan early only if the game was updated.
+2. **Plan the week first.** One planning step picks N formats + hooks at once, each different (no hook twice in a batch, ≤ 2 videos of the same format). It merges every video's shot needs into **one shot list** and drops overlaps.
+3. **One recording session.** The Director plays the merged shot list in one Play session: about 40 s of footage per video, 4–6 min in total. Steering is Haiku, one call every 4 s like now; caps scale with N (`agentMaxStepsPerVideo` × N, `agentMaxUsdPerVideo` × N).
+4. **One moment pool.** The moment finder runs once over the whole session. Frames go to Claude once and stay in the prompt cache (1 h), so the other stories read them at cache price instead of paying again.
+5. **N stories from the pool.** Stories are written one after another in the same cache window. Any two videos share at most 1 moment and never the same opening shot. If the pool is too thin for N distinct videos, record a short top-up session for the missing ones instead of reusing footage.
+6. **Edit, render, queue.** N ffmpeg edits on the user's PC (no AI cost), then queued with one post a day.
+
+Rules that stay: the quota is reserved for all N at the start and failed videos are refunded; past the AI cap, stories are written without AI as now.
+Target: about 12–18 min of background work per batch (2–2.5 min per video) and about $0.04–0.06 AI per video instead of $0.08 (estimates, check `ai_usage` after the first real batches).
+
 ---
 
 ## 2. Natural play: the "Director"
