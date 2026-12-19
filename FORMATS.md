@@ -24,17 +24,17 @@ Quality gate: Claude checks a contact sheet of the finished video ─> pass, or 
 ```
 
 ### 1.1 Weekly batch: film once, cut N videos (decided 2026-12-19)
-One batch = one week of posts (default N = 7, 1 post a day). Today each video records its own 150 s session and writes its story alone; the batch replaces that.
+One batch = one week of posts (default N = 7, 1 post a day). Before this, each video recorded its own 150 s session and wrote its story alone.
 
 1. **Scan only when needed.** Reuse the game profile (scan cache 14 days). Re-scan early only if the game was updated.
-2. **Plan the week first.** One planning step picks N formats + hooks at once, each different (no hook twice in a batch, ≤ 2 videos of the same format). It merges every video's shot needs into **one shot list** and drops overlaps.
-3. **One recording session.** The Director plays the merged shot list in one Play session: about 40 s of footage per video, 4–6 min in total. Steering is Haiku, one call every 4 s like now; caps scale with N (`agentMaxStepsPerVideo` × N, `agentMaxUsdPerVideo` × N).
-4. **One moment pool.** The moment finder runs once over the whole session. Frames go to Claude once and stay in the prompt cache (1 h), so the other stories read them at cache price instead of paying again.
-5. **N stories from the pool.** Stories are written one after another in the same cache window. Any two videos share at most 1 moment and never the same opening shot. If the pool is too thin for N distinct videos, record a short top-up session for the missing ones instead of reusing footage.
-6. **Edit, render, queue.** N ffmpeg edits on the user's PC (no AI cost), then queued with one post a day.
+2. **Plan the week first.** *Not built yet.* One planning step would pick N formats + hooks at once and merge every video's shot needs into one shot list. Today the Director just plays longer.
+3. **One recording session.** Built. One Play session per group of up to 7 videos, about 45 s of play per video (max 7 min). Steering is Haiku, one call every 4 s like now. Each video is billed for its own slice of the session, so the per-video step and $ caps still hold.
+4. **One moment pool.** The moment finder runs once over the whole session. *Shared frame cache: not built yet.* Each story still gets its own frames at full price.
+5. **N stories from the pool.** Built. Moments are split so no moment is in two videos. Premises never repeat: each recipe sees the previous videos' hooks (`recentPremises`).
+6. **Edit, render, queue.** Built. N ffmpeg edits on the user's PC (no AI cost), one after another, right after the session.
 
 Rules that stay: the quota is reserved for all N at the start and failed videos are refunded; past the AI cap, stories are written without AI as now.
-Target: about 12–18 min of background work per batch (2–2.5 min per video) and about $0.04–0.06 AI per video instead of $0.08 (estimates, check `ai_usage` after the first real batches).
+Target: about 12–18 min of background work per batch of 7 (about 2–2.5 min per video). AI cost per video drops only a little (steering is ~$0.011 of the ~$0.08) until the shared frame cache is built; check `ai_usage`.
 
 ---
 

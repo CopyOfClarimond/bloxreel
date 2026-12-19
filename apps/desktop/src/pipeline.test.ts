@@ -7,7 +7,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/path", () => ({ resolveResource: async (p: string) => `/res/${p}` }));
 
 import { saveCache, setScanAllowed } from "./highlights";
-import { runBatch, type VideoState } from "./pipeline";
+import { runBatch, splitMoments, type VideoState } from "./pipeline";
 
 const VIDEO = "11111111-1111-4111-8111-111111111111";
 const game = { id: "g1", name: "Tycoon", placeId: 5, universeId: 9 };
@@ -79,10 +79,10 @@ function world(over: Record<string, (a: any) => any> = {}) {
 type World = ReturnType<typeof world>;
 
 /** Runs one video on fake time. `until` aborts the batch as soon as it is true. */
-async function make(w: World, until?: () => boolean) {
+async function make(w: World, until?: () => boolean, count = 1) {
   const abort = new AbortController();
   let over = false;
-  const done = runBatch(game, 1, abort.signal, (v) => w.ups.push(v)).finally(() => { over = true; });
+  const done = runBatch(game, count, abort.signal, (v) => w.ups.push(v)).finally(() => { over = true; });
   for (let i = 0; i < 20_000 && !over; i++) {
     await vi.advanceTimersByTimeAsync(100);
     if (until?.()) abort.abort();
@@ -168,4 +168,44 @@ it("a highlight that throws does not fail the video", async () => {
   expect(w.count("upload:final")).toBe(1);
   expect(w.count("/api/videos/refund")).toBe(0);
   clean(w);
+});
+
+it("three videos from one recording: one Play session, disjoint moments, three finals", async () => {
+  const ids = ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444"];
+  let n = 0;
+  const bodies: any[] = [];
+  const w = world({
+    "/api/videos/reserve": () => ({ videoId: ids[n++], isTrial: false }),
+    "/api/videos/recipe": (b) => {
+      bodies.push(b);
+      return { isTrial: false, recipe: {
+        version: 2, format: "x", hookText: "Can I win?", hookEvidence: [], videoType: "gameplay_highlight", story: { goal: "", obstacle: "", result: "" },
+        shots: b.frames.slice(0, 8).map((f: any) => ({ clipId: f.momentId, startS: 0, endS: 2, speed: 1, frame: "fill" })),
+        lines: [], sfx: [], music: { trackId: "auto", energy: "mid" }, ending: { nameTag: "Tycoon" }, lengthS: 16, experimental: false, language: "en",
+      } };
+    },
+  });
+  await make(w, undefined, 3);
+  expect(w.count("start_stop_play:start")).toBe(1);
+  expect(bodies.map((b) => b.videoId)).toEqual(ids);
+  const moments = bodies.flatMap((b) => b.frames.map((f: any) => f.momentId));
+  expect(moments.length).toBeGreaterThan(0);
+  expect(new Set(moments).size).toBe(moments.length);
+  expect(w.count("upload:final")).toBe(3);
+  expect(w.count("/api/videos/refund")).toBe(0);
+  clean(w);
+});
+
+it("splitMoments: spans to part 0, no cut twice, balanced, in time order, max respected", () => {
+  const plain: { score: number; t: number; span?: number }[] = Array.from({ length: 9 }, (_, i) => ({ score: (i * 7) % 10, t: 100 - i }));
+  const spans = [{ score: 1, t: 5, span: 0 }, { score: 2, t: 3, span: 1 }];
+  const parts = splitMoments([...plain, ...spans], 3);
+  expect(parts[0]!.filter((c) => c.span !== undefined)).toHaveLength(2);
+  expect(parts.slice(1).flat().some((c) => c.span !== undefined)).toBe(false);
+  expect(parts.flat()).toHaveLength(11);
+  expect(new Set(parts.flat()).size).toBe(11);
+  const sizes = splitMoments(plain, 3).map((p) => p.length);
+  expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
+  for (const p of parts) expect(p.map((c) => c.t)).toEqual([...p.map((c) => c.t)].sort((a, b) => a - b));
+  expect(splitMoments(plain, 1, 4)[0]).toHaveLength(4);
 });
