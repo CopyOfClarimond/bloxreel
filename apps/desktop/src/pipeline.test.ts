@@ -208,4 +208,8 @@ it("splitMoments: spans to part 0, no cut twice, balanced, in time order, max re
   expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
   for (const p of parts) expect(p.map((c) => c.t)).toEqual([...p.map((c) => c.t)].sort((a, b) => a - b));
   expect(splitMoments(plain, 1, 4)[0]).toHaveLength(4);
+  const byVideo = splitMoments([...plain, ...spans], 3, 12, (k) => (k === 0 ? 0 : 2));
+  expect(byVideo[0]!.filter((c) => c.span === 0)).toHaveLength(1);
+  expect(byVideo[2]!.filter((c) => c.span === 1)).toHaveLength(1);
+  expect(byVideo[1]!.some((c) => c.span !== undefined)).toBe(false);
 });

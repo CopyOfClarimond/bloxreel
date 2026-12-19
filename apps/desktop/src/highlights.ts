@@ -88,6 +88,18 @@ export function pickForVideo(c: HighlightCache): { star: Highlight; ladder: High
   return { star, ladder: [...lower, star] };
 }
 
+/** Stars for a group of g videos, planned before filming: one each, never the same star twice in a group (fewer than g when the game has fewer). */
+export function pickStars(c: HighlightCache, g: number): { star: Highlight; ladder: Highlight[] }[] {
+  const tmp = { ...c, used: [...c.used] };
+  const out: { star: Highlight; ladder: Highlight[] }[] = [];
+  while (out.length < g) {
+    const p = pickForVideo(tmp);
+    if (!p || out.some((x) => x.star.id === p.star.id)) break;
+    out.push(p); tmp.used.push(p.star.id);
+  }
+  return out;
+}
+
 // ---- engine ----
 export type Io = {
   /** One script step in Studio (Rust: trigger_run). Answers "ok", "error: ...", "at X Y" or a recorded value. */

@@ -20,10 +20,10 @@ const PREVIEW_WAIT_MS = 15 * 60 * 1000;
 const GROUP = 7; // videos cut from one recording (FORMATS.md §1.1)
 const NET_WAITS_S = [2, 5, 10, 20, 30, 60, 60, 60, 60, 60]; // over 6 minutes without internet
 
-/** Splits one recording's moments over the group's videos: no moment twice, the star's protected spans all go to the first video, the rest by score to whoever has fewest. Each part in time order. */
-export function splitMoments<T extends { score: number; t: number; span?: number }>(cuts: T[], g: number, max = 12): T[][] {
+/** Splits one recording's moments over the group's videos: no moment twice, each star's protected spans go to the video it was filmed for, the rest by score to whoever has fewest. Each part in time order. */
+export function splitMoments<T extends { score: number; t: number; span?: number }>(cuts: T[], g: number, max = 12, spanVideo: (span: number) => number = () => 0): T[][] {
   const parts: T[][] = Array.from({ length: g }, () => []);
-  parts[0]!.push(...cuts.filter((c) => c.span !== undefined));
+  for (const c of cuts) if (c.span !== undefined) parts[Math.min(g - 1, spanVideo(c.span))]!.push(c);
   for (const c of cuts.filter((c) => c.span === undefined).sort((x, y) => y.score - x.score || x.t - y.t)) {
     let best = -1;
     parts.forEach((p, k) => { if (p.length < max && (best < 0 || p.length < parts[best]!.length)) best = k; });
@@ -66,7 +66,7 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
 
     // 3. Moments of the whole recording, split over the videos.
     const cuts = buildMoments(final.events, recs.map(({ id, startT, durS }) => ({ id, startT, durS })), { max: 12 * vids.length, min: 12 * vids.length, shots: final.shots, spans });
-    const parts = splitMoments(cuts, vids.length);
+    const parts = splitMoments(cuts, vids.length, 12, (k) => spans[k]!.video);
 
     video: for (const [i, v] of vids.entries()) {
       const { videoId, isTrial: trial } = v;

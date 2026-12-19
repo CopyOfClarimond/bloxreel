@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ClipInfo } from "@bloxreel/editor/src/types";
 import { call, errText } from "./api";
-import { consoleErrors, loadCache, normalLabel, pickForVideo, playHighlight, repair, runSteps, saveCache, scanAllowed, spanLabel, type Io, type Played } from "./highlights";
+import { consoleErrors, loadCache, normalLabel, pickStars, playHighlight, repair, runSteps, saveCache, scanAllowed, spanLabel, type Io, type Played } from "./highlights";
 import { createReader, DISK_FULL, NO_CHARACTER, stepState, type DirState } from "./studio";
 
 // Server Action (docs/desktop-api.md, agent/step).
@@ -176,9 +176,9 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
     };
     // The star of this video (highlights.ts): found in the game's code, played by the game itself.
     const cache = scanAllowed() ? loadCache(gameId) : null;
-    const pick = cache && pickForVideo(cache);
-    const spans: { t0: number; t1: number; label: string; bars: number }[] = [];
-    const film = async () => {
+    const picks = cache ? pickStars(cache, g) : [];
+    const spans: { t0: number; t1: number; label: string; bars: number; video: number }[] = [];
+    const film = async (pick: (typeof picks)[number], video: number) => {
       const io: Io = {
         trigger: (step) => invoke<string>("trigger_run", { studioId: studio, step }),
         press: (x, y) => invoke("studio_press", { studioId: studio, x, y }),
@@ -189,16 +189,16 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
       await io.trigger({ do: "hold", seconds: 60 });
       await wait(1500, signal); // the Director finishes its step
       await stopCap(); await startCap();
-      const setup = pick!.star.setup;
+      const setup = pick.star.setup;
       if (setup.length) {
         // The ordinary version first: without it nobody knows the rare one is rare.
         const from = setup.findIndex((s) => s.do === "press" || s.do.startsWith("fire_"));
         await runSteps(setup.slice(0, Math.max(0, from)), io, recorded);
         const t0 = dirT();
         await runSteps(setup.slice(Math.max(0, from)), io, recorded);
-        spans.push({ t0, t1: Math.min(dirT(), t0 + 7.5), label: normalLabel(pick!.star), bars: 0 });
+        spans.push({ t0, t1: Math.min(dirT(), t0 + 7.5), label: normalLabel(pick.star), bars: 0, video });
       }
-      for (const h of pick!.ladder) {
+      for (const h of pick.ladder) {
         if (dirT() - capStart > 3) { await stopCap(); await startCap(); } // one recording per highlight: never cut in two
         let p: Played = await playHighlight(h, io, recorded, dirT);
         if (!p.works) {
@@ -212,22 +212,24 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
         }
         const entry = cache!.highlights.find((x) => x.id === h.id)!;
         Object.assign(entry, p.works ? { steps: p.highlight.steps, cleanup: p.highlight.cleanup, verified: true, note: "" } : { note: "broken" });
-        if (p.works) spans.push({ t0: p.t0, t1: p.t1, label: spanLabel(h), bars: p.bars });
+        if (p.works) spans.push({ t0: p.t0, t1: p.t1, label: spanLabel(h), bars: p.bars, video });
         await wait(1200, signal);
       }
-      if (spans.some((s) => s.label === spanLabel(pick!.star))) cache!.used.push(pick!.star.id);
+      if (spans.some((s) => s.video === video && s.label === spanLabel(pick.star))) cache!.used.push(pick.star.id);
       saveCache(gameId, cache!);
       await io.trigger({ do: "hold", seconds: 0 });
     };
-    let filmedAt = pick ? Infinity : 0;
+    let next = 0, filmedAt = picks.length ? Infinity : 0;
     for (;;) {
       await wait(POLL_MS, signal);
       const d = await poll();
       const t = dirT();
       onProgress(Math.min(1, t / maxS));
-      if (filmedAt === Infinity && t >= HIGHLIGHT_AT_S) {
+      // star k is filmed inside video k's slice of the session (1 video: at HIGHLIGHT_AT_S as before)
+      if (next < picks.length && t >= HIGHLIGHT_AT_S + next * (maxS / g)) {
+        const k = next++;
         // Whatever goes wrong here, the video goes on without the highlight. Cancel and a full disk still stop it.
-        await film().catch((e) => { if (signal.aborted || errText(e) === DISK_FULL) throw e; void invoke("log_error", { msg: `highlight: ${errText(e)}` }); });
+        await film(picks[k]!, k).catch((e) => { if (signal.aborted || errText(e) === DISK_FULL) throw e; void invoke("log_error", { msg: `highlight: ${errText(e)}` }); });
         filmedAt = dirT();
       }
       if (g === 1 && spans.length > 0 && t > filmedAt + 5) break; // the star is filmed, a few more seconds for the ending
