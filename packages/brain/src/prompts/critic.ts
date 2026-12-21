@@ -19,6 +19,8 @@ REJECT if any answer is yes:
 
 14. If the log has RARE lines: does the draft claim or hint at luck, a number of tries, or that it happened by chance? Is the rarest one missing, or not the payoff?
 
+15. Are the first three seconds a menu, an empty place or a character standing still, although the frames show something better?
+
 THEN answer:
 - swipeSecond: the exact second you would leave. Use -1 only if you would finish.
 - retell: the story in one sentence, told back from the pictures and text alone. If all you can say is "it's an ad for a game", reject under rule 3.

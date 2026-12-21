@@ -34,6 +34,13 @@ Fill this in first: [He] wants [thing], but [problem], so [dumb or brave plan], 
 - format is the story type that fits best:
 ${STORY_TYPES.map((t) => `  - ${t.id}: ${t.name}. Needs ${t.needs}.`).join("\n")}
 
+## First 3 seconds
+- They decide if anyone stays. Show 2 or 3 different pictures in them, all with movement: the thing fans of this genre love most, close up, in strong colors that stand out from each other. Never a menu, a lobby or an empty place.
+- Put one strong sound (hit) at second 0, with the first picture.
+- By second 10 show variety if the frames have it: two or three kinds of the thing the bit is about (other stones, other cars, a bigger size), one fast shot each. They must serve the bit. Never a tour of features.
+- About halfway, cut to one picture nobody expects from this kind of game, if the frames have one. The biggest one stays the payoff.
+- If the profile names something that sets this game apart and the frames show it, build the bit around it.
+
 ## Rare moments (log lines that start with RARE)
 - "RARE 1 in 10,000: CHRONOS THROW (part 2 of 3)" means: this whole moment shows something the game plays with exactly those odds, found in its code. "NORMAL ..." is the ordinary version. If there is a RARE line, the video is about it: format rare-moment, and the rarest one is the payoff.
 - The premise is the odds or the gap: "This throw is 1 in 10,000". Show the ordinary version first (2 to 3 s), then the rare one. With several tiers, climb them: 1 in 100, 1 in 1,000, 1 in 10,000, each one shorter than the last one, the rarest the longest (5 to 8 s). Name the odds when each tier starts.

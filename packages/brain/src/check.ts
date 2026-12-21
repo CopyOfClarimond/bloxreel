@@ -55,10 +55,13 @@ export function tidyDraft(d: Draft, ctx: CheckCtx): Draft {
     const room = (next ? (next.role === "result" ? next.atS - 1.05 : next.atS) : total) - l.atS;
     l.durS = r2(Math.min(Math.max(l.durS, readS(l.text)), Math.max(room, 0)));
   });
+  const sfx = d.sfx.filter((s) => s.atS >= 0 && s.atS < total).map((s) => ({ ...s, atS: r2(s.atS) }));
+  // The first 3 seconds decide who stays: they never pass without a sound.
+  if (!sfx.some((s) => s.atS <= 3)) sfx.unshift({ atS: 0, id: "hit" });
   return {
     ...d, shots, lines,
     premise: { ...d.premise, text: d.premise.text.trim() },
-    sfx: d.sfx.filter((s) => s.atS >= 0 && s.atS < total).slice(0, 14).map((s) => ({ ...s, atS: r2(s.atS) })),
+    sfx: sfx.slice(0, 14),
     counters: d.counters.map((c) => ({ ...c, atS: r2(Math.max(0, c.atS)), durS: r2(clamp(Math.min(c.durS, total - c.atS), 0, 8)) })).filter((c) => c.durS >= 0.8).slice(0, 2),
   };
 }

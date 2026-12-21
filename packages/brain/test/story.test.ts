@@ -85,6 +85,12 @@ it("tidyDraft repairs small slips and leaves big ones", () => {
   expect(tidyDraft(D({ shots: [shot("m1", 0, 8)] }), ctx).shots[0]!.endS).toBe(8);
 });
 
+it("tidyDraft opens with a sound, and keeps one the writer already placed", () => {
+  expect(tidyDraft(D(), ctx).sfx).toEqual([{ atS: 0, id: "hit" }, { atS: 13.4, id: "hit" }]);
+  const early = [{ atS: 1.2, id: "whoosh" }, { atS: 13.4, id: "boom" }];
+  expect(tidyDraft(D({ sfx: early }), ctx).sfx).toEqual(early);
+});
+
 it("wording and number helpers", () => {
   expect(bannedIn("You WON'T believe, this")).toEqual(["you wont believe"]);
   expect(bannedIn("Secret throw")).toEqual(["secret"]);
