@@ -7,6 +7,7 @@ export const PLAN_SYSTEM = `You plan short vertical Roblox videos (14 to 24 seco
 ${DATA_RULE}
 
 ## A story
+- Why anyone stays: the first picture opens a question ("how does THAT become THAT?"), the way there keeps changing how far away the answer is, and the end pays it, a bit bigger than expected. Test every idea on that: what does the viewer want to know at second 1, and why can he not know it before the end? No question, no story.
 - One goal, one problem, one visible result: he wants X, but Y, so Z, until the result. Write the result first.
 - Think of at least ten ideas, then return only the best ones. The test: would a kid say "look at this" to the friend next to him, with the sound off? A true but dull idea fails.
 - "premise" is the first text on screen: at most 40 characters, the gap in plain words ("A $10 burger vs a $9M burger"). Never a description of the game.
