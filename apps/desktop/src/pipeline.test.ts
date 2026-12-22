@@ -163,7 +163,7 @@ it("a highlight that throws does not fail the video", async () => {
     id: "time", title: "Time", whyExciting: "w", oneIn: 10000, evidence: { script: "A.B", line: 1, quote: "q" }, whatTheViewerSees: "s", seconds: 2, camera: "game", group: "g",
     steps: [{ do: "fire_client", remote: "A.B", args: [] }],
   });
-  saveCache(game.id, { fingerprint: "f", used: [], plans: [], scripts: [], highlights: [{ ...star, verified: false, note: "" }] });
+  saveCache(game.id, { fingerprint: "f", used: [], told: [], plans: [], scripts: [], highlights: [{ ...star, verified: false, note: "" }] });
   const w = world({ trigger_run: () => { throw "execute_luau refused"; } });
   expect(await make(w)).toMatchObject({ stage: "done" });
   expect(w.count("trigger_run")).toBe(1);
@@ -176,7 +176,7 @@ it("a planned story is filmed shot by shot and told to the recipe call", async (
   setScanAllowed(true);
   const shot = (id: string) => ({ id, title: id, whyExciting: "w", oneIn: null, evidence: { script: "A.B", line: 1, quote: "q" }, whatTheViewerSees: "s", seconds: 3, camera: "game", group: "g", steps: [{ do: "play", seconds: 2 }] });
   const plan = StoryPlanSchema.parse({ id: "p", premise: "Can I?", goal: "g", problem: "p", result: "r", facts: [{ text: "true", quote: "q" }], shots: [shot("a"), shot("b"), shot("c")] });
-  saveCache(game.id, { fingerprint: "f", used: [], scripts: [], highlights: [], plans: [plan] });
+  saveCache(game.id, { fingerprint: "f", used: [], told: [], scripts: [], highlights: [], plans: [plan] });
   const bodies: any[] = [];
   const w = world({
     trigger_run: (a) => (a.step.do === "report" ? "added=9 camera=0.0 bars=0.000" : "ok"),
@@ -200,7 +200,7 @@ const planShot = (id: string, over: { setup?: string; step?: string } = {}) => (
 function storyWorld(shots: ReturnType<typeof planShot>[][], fix: (h: any) => object = (h) => h, ms = 0, over: Record<string, (a: any) => any> = {}, see: (b: any) => any = () => ({ shown: true, why: "" })) {
   setScanAllowed(true);
   const plans = shots.map((s, i) => StoryPlanSchema.parse({ id: `p${i + 1}`, premise: `P${i + 1}`, goal: "g", problem: "p", result: "r", shots: s }));
-  saveCache(game.id, { fingerprint: "f", used: [], scripts: [], highlights: [], plans });
+  saveCache(game.id, { fingerprint: "f", used: [], told: [], scripts: [], highlights: [], plans });
   const tools: string[] = [], bodies: any[] = [], notes: string[] = [], holds: number[] = [], looks: any[] = [], fixes: any[] = [];
   let repairs = 0;
   const w = world({

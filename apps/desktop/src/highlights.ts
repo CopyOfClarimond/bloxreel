@@ -228,7 +228,7 @@ export async function scanGame(a: { mcp: Mcp; api: ScanApi; gameId: string; game
   if (same?.scripts.length) return same;
   const pick = (await a.api({ step: "pick", gameId: a.gameId, index })) as { scripts?: string[]; searches?: string[]; highlights?: unknown[] } | null;
   const keep = (list: unknown[], read: string[], fingerprint = print) => {
-    const c = HighlightCacheSchema.parse({ fingerprint, highlights: list, used: old?.used ?? [], scripts: read.filter((p) => p.length <= 300).slice(0, 30) });
+    const c = HighlightCacheSchema.parse({ fingerprint, highlights: list, used: old?.used ?? [], told: old?.told ?? [], scripts: read.filter((p) => p.length <= 300).slice(0, 30) });
     saveCache(a.gameId, c); up(1); return c;
   };
   if (pick?.highlights) { // scanned lately: the server still has the answer
@@ -265,7 +265,7 @@ export async function planStories(a: { mcp: Mcp; api: ScanApi; gameId: string; g
   for (let n = 0; n < 3 && c.plans.length < (n ? a.need - 2 : a.need); n++) {
     const r = (await a.api({
       step: "plan", gameId: a.gameId, index: { ...index, hits: [], scripts: [] }, sources, highlights: c.highlights.filter((h) => h.note !== "broken"),
-      count: Math.min(6, a.need - c.plans.length), avoid: c.plans.map((p) => p.premise),
+      count: Math.min(6, a.need - c.plans.length), avoid: [...c.told, ...c.plans.map((p) => p.premise)],
     })) as { plans?: unknown[] } | null;
     const fresh = (r?.plans ?? []).flatMap((p) => { const x = StoryPlanSchema.safeParse(p); return x.success ? [x.data] : []; });
     if (!fresh.length) return;

@@ -362,6 +362,8 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
           if (story.failed && storyState(filmed, plan.shots.length) === "bad") await studioGone(plan);
           if (storyState(filmed, plan.shots.length) === "good") {
             spans.push(...mine);
+            cache!.told = [...cache!.told, plan.premise].slice(-48);
+            saveCache(gameId, cache!);
             stories[video] = {
               premise: plan.premise, goal: plan.goal, problem: plan.problem, result: plan.result, turn: plan.turn, facts: plan.facts.map((f) => f.text),
               shots: plan.shots.map((s, i) => ({ what: `${s.title}: ${s.whatTheViewerSees}`.slice(0, 120), filmed: filmed[i]! })),

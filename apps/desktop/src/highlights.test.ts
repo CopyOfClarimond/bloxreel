@@ -106,6 +106,10 @@ describe("stories", () => {
     await planStories({ mcp, api, gameId: "s1", game: "G", need: 5 });
     expect(bodies.map((b) => [b.count, b.avoid])).toEqual([[5, []], [4, ["P1"]], [3, ["P1", "P2"]]]);
     expect(loadCache("s1")!.plans.map((p) => p.id)).toEqual(["p1", "p2"]);
+    saveCache("s1", { ...loadCache("s1")!, told: ["OLD"] });
+    await planStories({ mcp, api, gameId: "s1", game: "G", need: 3 });
+    expect(bodies.at(-1).avoid).toEqual(["OLD", "P1", "P2"]);
+    bodies.length = 3;
     await planStories({ mcp, api, gameId: "s1", game: "G", need: 2 });
     n = 1;
     await planStories({ mcp, api, gameId: "s1", game: "G", need: 4 }); // 3 of 4: one call, the spare is not chased
@@ -152,7 +156,7 @@ describe("the scan", () => {
   });
   it("asks again for a cache without scripts, and keeps what this PC learned", async () => {
     const print = fingerprint(await collectIndex(mcp, "G"));
-    saveCache("g4", { fingerprint: print, used: ["x"], scripts: [], plans: [], highlights: [{ ...H("x", 5), verified: false, note: "broken" }] });
+    saveCache("g4", { fingerprint: print, used: ["x"], told: [], scripts: [], plans: [], highlights: [{ ...H("x", 5), verified: false, note: "broken" }] });
     let answer: object = { highlights: [H("x", 5)] };
     let asked = 0;
     const api = async () => { asked++; return answer; };

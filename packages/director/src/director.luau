@@ -2490,6 +2490,14 @@ task.spawn(function()
 			task.wait(0.3)
 		else
 			notReadySince = nil
+			-- the game's own view is open (a station, a minigame): play it at once, no walks or looks around
+			if gameCam and _G.BLOXREEL_NORMALCAM and ALLOWED.press and not held() then
+				busy = true
+				locks.play()
+				busy = false
+				task.wait(0.1)
+				continue
+			end
 			locks.sum = nil
 			ensureTool()
 			while running and held() do
@@ -2497,6 +2505,10 @@ task.spawn(function()
 				setHud(not _G.BLOXREEL_LOOK)
 				busy = true
 				task.wait(0.1)
+			end
+			if gameCam and _G.BLOXREEL_NORMALCAM and ALLOWED.press then
+				busy = false
+				continue -- a station opened during the hold
 			end
 			local ov = takeOverride()
 			-- the game shows the way: its guide wins over a walk the AI asks for
