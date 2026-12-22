@@ -118,6 +118,14 @@ function block(text: string, s: Style): TextBlock | undefined {
   return { words, startS: s.startS, endS: s.endS };
 }
 
+const bottom = (t: TextBlock) => Math.max(...t.words.map((w) => w.y + w.size * (0.25 + STROKE)));
+/** The biggest version of a text that stays inside the band, off the game's own bar. */
+function fitBand(make: (size: number) => TextBlock | undefined, size: number): TextBlock | undefined {
+  let b = make(size);
+  while (b && bottom(b) > BAND.bottom) b = make((size -= 4));
+  return b;
+}
+
 /** Is the shot that fills most of this time a wide one? */
 function mostlyWide(segments: Segment[], from: number, to: number): boolean {
   const overlap = (s: Segment) => Math.min(to, s.startS + s.durS) - Math.max(from, s.startS);
@@ -135,9 +143,7 @@ function storyLines(recipe: Recipe, segments: Segment[], at: (t: number) => numb
     const accent = l.role === "obstacle" ? RED : l.role === "result" ? GREEN : GOLD;
     const wide = mostlyWide(segments, startS, endS), inBand = wide && startS >= hookReadS;
     const make = (size: number, midY: number) => block(l.text, { size, maxLines: 3, accent, startS, endS, top: (h) => midY - h / 2 });
-    let size = l.role === "result" ? 104 : 92, b = make(size, inBand ? BAND_MID_Y : LINES_MID_Y);
-    const bottom = (t: TextBlock) => Math.max(...t.words.map((w) => w.y + w.size * (0.25 + STROKE)));
-    while (inBand && b && bottom(b) > BAND.bottom) b = make((size -= 4), BAND_MID_Y);
+    const size = l.role === "result" ? 104 : 92, b = inBand ? fitBand((n) => make(n, BAND_MID_Y), size) : make(size, LINES_MID_Y);
     return b ? [{ ...b, wide, inBand }] : [];
   });
 }
@@ -163,6 +169,9 @@ export function planEdit(recipe: Recipe, clips: Record<string, ClipInfo>, assets
   // A line in the band takes the hook's place. One that comes too early for that stays in the middle, and the hook stays until it can be read.
   const room = !first ? totalS : first.wide && !first.inBand ? Math.max(first.startS, readS(recipe.hookText)) : first.startS;
   const hookEnd = Math.min(clamp(0.5 + recipe.hookText.length / 16, 1.7, 2.6), room);
+  const wideHook = mostlyWide(segments, 0, hookEnd);
+  const makeHook = (size: number) => block(recipe.hookText, { size, maxLines: wideHook ? 2 : 3, accent: GOLD, startS: 0, endS: hookEnd, gapS: 0, top: () => HOOK_Y });
+  const hook = wideHook ? fitBand(makeHook, 122) : makeHook(122);
   const tagStart = Math.max(0, totalS - TAG_S), tagLow = lines.some((l) => l.inBand && l.endS > tagStart);
   const name = printable(recipe.ending.nameTag);
   // A fallback premise can be the game name itself; then a second copy says nothing new.
@@ -178,7 +187,7 @@ export function planEdit(recipe: Recipe, clips: Record<string, ClipInfo>, assets
   const sep = assets.sfxDir?.includes("\\") ? "\\" : "/"; // Windows \\?\ paths take no forward slash
   return {
     totalS, segments, assets, counters, musicFromS,
-    hook: block(recipe.hookText, { size: 122, maxLines: 3, accent: GOLD, startS: 0, endS: hookEnd, gapS: 0, top: () => HOOK_Y }),
+    hook,
     lines: lines.map(({ words, startS, endS }) => ({ words, startS, endS })),
     nameTag: showTag ? block(name, { size: 88, maxLines: 2, color: GOLD, startS: tagStart, endS: totalS + 1, gapS: 0, top: (h) => (tagLow ? LOW_TAG_BOTTOM - 88 * (0.25 + STROKE) - h : PREMISE_Y) }) : undefined,
     flashes: effects.filter((e) => e.id === "boom" || e.id === "hit").map((e) => e.atS),

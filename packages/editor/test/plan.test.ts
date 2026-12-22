@@ -59,6 +59,7 @@ describe("planEdit", () => {
       const shots = [shot("wide", 7), shot("wide", 7)], hookText = "One rock blocks the whole map"; // 2.3 s to read
       const late = plan({ hookText, shots, lines: [L(2.3, 2)] }), early = plan({ hookText, shots, lines: [L(1, 3)] });
       expect(late.hook!.endS).toBeLessThanOrEqual(late.lines[0]!.startS);
+      expect(bottom(late.hook!)).toBeLessThanOrEqual(BAND.bottom); // off the game's own bar
       expect(bottom(late.lines[0]!)).toBeLessThanOrEqual(BAND.bottom);
       expect(early.hook!.endS).toBeGreaterThanOrEqual(2.3);
       expect(top(early.lines[0]!)).toBeGreaterThan(900);
