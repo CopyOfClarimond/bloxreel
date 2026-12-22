@@ -12,7 +12,7 @@ REJECT if any answer is yes:
 7. Does the premise promise more than the result delivers?
 8. Does the first picture fail to show what the premise names?
 9. Does a line talk about something that is not on screen at that second (a dance, a win, a sign)? Is the most spectacular thing in the frames missing from the video?
-10. Is the subject of a shot outside the part of the picture that is shown? A "fill" shot shows about a third of the width around focusX. Shots of the game's own camera show a bit more than half of it.
+10. Is the subject of a shot outside the part of the picture that is shown? A "fill" shot shows about a third of the width around focusX. Shots of the game's own camera show about two thirds of it.
 11. Does it sound like a person did something the automated character did?
 12. Does it end with a command or an advert?
 13. Does the last line fall flat: no joke, no twist, no new number?

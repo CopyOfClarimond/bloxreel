@@ -1,6 +1,6 @@
 import { escapeDrawtext, escapeFilterPath } from "./escape";
 import type { SfxId } from "@bloxreel/shared";
-import { FPS, STROKE } from "./plan";
+import { FPS, STROKE, WIDE } from "./plan";
 import type { EditPlan, Profile, Rect, Segment, TextBlock } from "./types";
 
 // Only filters of an LGPL ffmpeg build are used here (the Windows app ships one): no eq, boxblur, geq or perspective.
@@ -43,7 +43,7 @@ function videoChain(seg: Segment, i: number, W: number, H: number, still: boolea
   const head = `[${i}:v]setpts=(PTS-STARTPTS)/${seg.speed},fps=${FPS}`;
   if (!seg.backdrop) return [`${head},${frameTo(seg, W, H, still)},${tail}`];
   const small = Math.round(W / 20) * 2, smallH = Math.round((small * 16) / 18) * 2;
-  const fh = W, edge = Math.max(2, Math.round((W * 6) / 1080));
+  const fh = Math.round(W / WIDE / 2) * 2, edge = Math.max(2, Math.round((W * 6) / 1080));
   return [
     `${head},split[b${i}][f${i}]`,
     `[b${i}]${crop(seg.backdrop)},scale=${small}:${smallH},gblur=sigma=5,scale=${W}:${H}:flags=bicubic,setsar=1,format=yuv420p,lutyuv=y=16+(val-16)*0.5[bg${i}]`,

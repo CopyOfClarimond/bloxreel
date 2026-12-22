@@ -107,8 +107,8 @@ ${STORY_TYPES.map((t) => `  - ${t.id}: ${t.name}. Needs ${t.needs}.`).join("\n")
 - A line about a logged event plays over a shot of that same moment for its whole time. If the shot is too short for the line, make the shot longer.
 - End on movement and cut right after the punchline can be read. Never end on him standing still.
 - speed: 1 normally; 1.5, 2 or 3 for travel and repetition; 0.5 for one moment only.
-- frame: "fill" (the picture fills the phone). "wide" only when a sign does not fit, at most once. Shots of the "game" camera are shown wider by the editor on its own (a square picture): leave them at "fill".
-- focusX and focusY (0 to 1) mark the subject. The cameras already keep him in the middle: use 0.5 and 0.5 unless the frame shows otherwise. zoom 1 to 1.6 is a slow push-in.
+- frame: "fill" (the picture fills the phone). "wide" only when a sign does not fit, at most once. Shots of the "game" camera are shown wider by the editor on its own (two thirds of the width): leave them at "fill".
+- focusX and focusY (0 to 1) mark the subject. The cameras already keep him in the middle: use 0.5 and 0.5 unless the frame shows otherwise. A "game" camera often has the work beside the middle (a cutting board on the right): put focusX on the thing he works on, the same number for all shots with the same view. zoom 1 to 1.6 is a slow push-in.
 - freezeEndS (0 to 1) holds the last picture. Once at most, on the joke.
 - sfx: the editor kicks and shakes the picture on the strong ones. pop = a line lands. tick = a small step. whoosh = a jump in place or time. ding and level = a number goes up. bonk = the game says no. thud = he hits the floor. fail = it went wrong. riser = 1.2 s before the turn. hit = a strong cut. boom = the one biggest moment. One per event, 6 to 12 in total, never two within 0.3 s.
 - dipAtS: the music drops out there for a second. Put it just before the result.

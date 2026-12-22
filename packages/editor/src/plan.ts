@@ -7,13 +7,15 @@ import type { Assets, ClipInfo, Counter, EditPlan, PlanOpts, Rect, Segment, Text
 export const FPS = 30;
 /** Clear of the app buttons and captions on a 1080x1920 frame, centred on the picture. Only the watermark, the hook and the texts around a wide shot may leave it. */
 export const SAFE = { left: 130, right: 950, top: 288, bottom: 1290 } as const;
-/** The blur above the square of a wide shot, below the top bar of the apps. Texts go here so they do not cover the subject. */
-export const BAND = { top: 150, bottom: 420 } as const;
-/** Where the game name ends when a line has taken the band: the lower part of the square. */
-export const LOW_TAG_BOTTOM = 1480;
+/** Width against height of a wide shot: shows two thirds of a 16:9 recording. A square cut work tables and signs off. */
+export const WIDE = 1.25;
+/** The blur above the picture of a wide shot, below the top bar of the apps. Texts go here so they do not cover the subject. */
+export const BAND = { top: 150, bottom: (1920 - 1080 / WIDE) / 2 } as const;
+/** Where the game name ends when a line has taken the band: the lower part of the picture. */
+export const LOW_TAG_BOTTOM = 1370;
 const CENTER_X = 540;
 const HOOK_Y = 170, PREMISE_Y = 300, COUNTER_Y = 640, LINES_MID_Y = 1130;
-const BAND_MID_Y = 276;
+const BAND_MID_Y = 345;
 const LINE_H = 1.08;
 /** Black outline as a part of the letter size. */
 export const STROKE = 0.1;
@@ -47,7 +49,7 @@ function check(shot: Shot, i: number, clip: ClipInfo | undefined): ClipInfo {
 }
 function segment(shot: Shot, clip: ClipInfo, startS: number, hits: Segment["hits"]): Segment {
   const { x, y, zoom } = shot.focus ?? { x: 0.5, y: 0.5, zoom: 1 };
-  const crop = cropAround(clip, shot.frame === "wide" ? 1 : 9 / 16, x, y);
+  const crop = cropAround(clip, shot.frame === "wide" ? WIDE : 9 / 16, x, y);
   return {
     clipId: shot.clipId, path: clip.path, hasAudio: clip.hasAudio !== false,
     inS: shot.startS, outS: shot.endS, speed: shot.speed, startS,
@@ -170,7 +172,7 @@ export function planEdit(recipe: Recipe, clips: Record<string, ClipInfo>, assets
   const room = !first ? totalS : first.wide && !first.inBand ? Math.max(first.startS, readS(recipe.hookText)) : first.startS;
   const hookEnd = Math.min(clamp(0.5 + recipe.hookText.length / 16, 1.7, 2.6), room);
   const wideHook = mostlyWide(segments, 0, hookEnd);
-  const makeHook = (size: number) => block(recipe.hookText, { size, maxLines: wideHook ? 2 : 3, accent: GOLD, startS: 0, endS: hookEnd, gapS: 0, top: () => HOOK_Y });
+  const makeHook = (size: number) => block(recipe.hookText, { size, maxLines: 3, accent: GOLD, startS: 0, endS: hookEnd, gapS: 0, top: () => HOOK_Y });
   const hook = wideHook ? fitBand(makeHook, 122) : makeHook(122);
   const tagStart = Math.max(0, totalS - TAG_S), tagLow = lines.some((l) => l.inBand && l.endS > tagStart);
   const name = printable(recipe.ending.nameTag);

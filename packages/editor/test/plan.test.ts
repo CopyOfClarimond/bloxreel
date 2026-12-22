@@ -13,9 +13,9 @@ describe("planEdit", () => {
     expect(p.segments.map((s) => [s.startS, s.durS])).toEqual([[0, 4], [4, 4], [8, 7]]);
     expect(p.totalS).toBe(15);
   });
-  it("crops a square for wide and 9:16 around the focus for fill, inside the picture", () => {
+  it("crops 5:4 for wide and 9:16 around the focus for fill, inside the picture", () => {
     const [w, f] = plan().segments;
-    expect(w!.crop.w / w!.crop.h).toBeCloseTo(1, 2);
+    expect(w!.crop.w / w!.crop.h).toBeCloseTo(1.25, 2);
     expect(w!.backdrop).toBeDefined();
     expect(f!.crop.w / f!.crop.h).toBeCloseTo(9 / 16, 2);
     expect(f!.crop.x + f!.crop.w).toBeLessThanOrEqual(1920);
@@ -49,7 +49,7 @@ describe("planEdit", () => {
     const L = (atS: number, durS: number, text = "Now it gets a green sweater.") => ({ text, atS, durS, role: "result" as const, evidence: [] });
     const top = (b: { words: { y: number; size: number }[] }) => Math.min(...b.words.map((w) => w.y - w.size * (0.75 + STROKE)));
     const bottom = (b: { words: { y: number; size: number }[] }) => Math.max(...b.words.map((w) => w.y + w.size * (0.25 + STROKE)));
-    it.each(["Go.", "Now it gets a green sweater.", "So he keeps going all the way up again and again and again."])("puts %s in the blur above the square when most of it is over a wide shot", (text) => {
+    it.each(["Go.", "Now it gets a green sweater.", "So he keeps going all the way up again and again and again."])("puts %s in the blur above the picture when most of it is over a wide shot", (text) => {
       const [a, b] = plan({ shots: [shot("fill", 5), shot("wide", 5), shot("fill", 5)], lines: [L(4.5, 2, text), L(9.5, 2, text)] }).lines;
       expect(top(a!)).toBeGreaterThanOrEqual(BAND.top - 5);
       expect(bottom(a!)).toBeLessThanOrEqual(BAND.bottom);
@@ -67,7 +67,7 @@ describe("planEdit", () => {
     it("moves the game name down only when the last line is in the blur", () => {
       const wide = plan({ shots: [shot("fill", 7), shot("wide", 7)], lines: [L(11, 3)] }), fill = plan({ shots: [shot("wide", 7), shot("fill", 7)], lines: [L(11, 3)] });
       expect(bottom(wide.nameTag!)).toBeLessThanOrEqual(LOW_TAG_BOTTOM);
-      expect(top(wide.nameTag!)).toBeGreaterThan(1200);
+      expect(top(wide.nameTag!)).toBeGreaterThan(1100);
       expect(bottom(fill.nameTag!)).toBeLessThan(600);
     });
   });

@@ -28,7 +28,7 @@ export type Segment = {
   startS: number;
   durS: number;
   frame: "fill" | "wide";
-  /** Source pixels shown: 9:16 for fill, 1:1 for wide. */
+  /** Source pixels shown: 9:16 for fill, 5:4 for wide. */
   crop: Rect;
   /** 9:16 source crop for the blurred backdrop of a wide shot. */
   backdrop?: Rect;
