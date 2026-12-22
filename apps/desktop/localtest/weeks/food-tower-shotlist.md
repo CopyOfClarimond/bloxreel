@@ -18,7 +18,7 @@ Numbers come from the game's config (Economy, Foods). No dishwashing, no helping
 | 4 | pizza-oven | Dough, sauce, cheese, into the fire, 8 slices | T9, T10 |
 | 5 | truck-order | The truck wants hand-made burgers before the clock runs out | T11, T12 |
 | 6 | food-critic | The critic sits down. A great burger pays x4 | T13, T14 |
-| 7 | mega-stack | Same two hands: the $10 burger next to the $6,100 Mega Stack | T15, T16 |
+| 7 | mega-stack | Same two hands: the $10 burger next to the $9,300,000 Mega Stack | T15, T16 |
 
 ## Takes (one Play session, floors built between takes, cheapest state first)
 | Take | Seconds | Picture |

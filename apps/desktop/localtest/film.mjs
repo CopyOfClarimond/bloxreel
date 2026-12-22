@@ -1,5 +1,6 @@
 // Internal tool: films takes of a game in the open Roblox Studio over Studio MCP. Not shipped in the app.
-//   node apps/desktop/localtest/film.mjs <takes.mjs> [--only T1,T2] [--keep-playing]
+//   node apps/desktop/localtest/film.mjs <takes.mjs> [--only T1,T2] [--keep-playing] [--attach]
+//   --attach films in the play test you already started yourself: it neither starts nor stops it, and runs the setup once.
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -63,7 +64,7 @@ function validate(t, only) {
   if (unknown.length) throw new Error(`No such take: ${unknown.join(", ")}`);
 }
 
-export async function film({ takes, call, log = console.log, only, keepPlaying = false }) {
+export async function film({ takes, call, log = console.log, only, keepPlaying = false, attach = false }) {
   validate(takes, only);
   let studio;
   const tool = async (name, args = {}, timeoutMs) => {
@@ -84,7 +85,7 @@ export async function film({ takes, call, log = console.log, only, keepPlaying =
   try { list = JSON.parse(textOf(await tool("list_roblox_studios"))).studios ?? []; } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
   const hit = list.find((s) => Number(s.placeId) === Number(takes.placeId));
   if (!hit) throw new Error("Open the game in Roblox Studio first.");
-  if (String(hit.mode).toLowerCase() !== "edit") throw new Error("Stop the play test in Studio first.");
+  if (!attach && String(hit.mode).toLowerCase() !== "edit") throw new Error("Stop the play test in Studio first.");
   studio = hit.id;
   const outDir = resolve(takes.outDir.replace(/^~(?=$|[\\/])/, homedir()));
   mkdirSync(outDir, { recursive: true });
@@ -97,15 +98,16 @@ export async function film({ takes, call, log = console.log, only, keepPlaying =
     await capture(false).catch((e) => log(`could not stop the capture: ${e.message}`));
   };
   try {
-    started = true;
-    await tool("start_stop_play", { is_start: true });
+    started = !attach;
+    if (started) await tool("start_stop_play", { is_start: true });
     for (const t0 = Date.now(); ; await sleep(1000)) {
       const state = textOf(await tool("get_studio_state"));
       if (state.includes("Client") && state.includes("Server")) break;
       if (Date.now() - t0 > 60_000) throw new Error("Studio took too long to start the play test.");
     }
     await luau("Client", SPAWNED);
-    await steps(takes.setup);
+    if (!attach || !(await luau("Client", `return tostring(workspace:GetAttribute("BR_Setup"))`)).includes("true")) await steps(takes.setup);
+    if (attach) await luau("Client", `workspace:SetAttribute("BR_Setup", true)`);
 
     for (const take of takes.takes.filter((t) => !only || only.includes(t.id))) {
       log(`take ${take.id}...`);
@@ -203,18 +205,19 @@ export async function connect() {
 }
 
 async function main(argv) {
-  let file = "", only, keepPlaying = false;
+  let file = "", only, keepPlaying = false, attach = false;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--keep-playing") keepPlaying = true;
+    else if (argv[i] === "--attach") attach = true;
     else if (argv[i] === "--only" && argv[i + 1]) only = argv[++i].split(",");
     else if (argv[i].startsWith("--") || file) throw new Error(`Unknown option: ${argv[i]}`);
     else file = argv[i];
   }
-  if (!file) throw new Error("Usage: node film.mjs <takes.mjs> [--only T1,T2] [--keep-playing]");
+  if (!file) throw new Error("Usage: node film.mjs <takes.mjs> [--only T1,T2] [--keep-playing] [--attach]");
   const takes = (await import(pathToFileURL(resolve(file)).href)).default;
   const call = await connect();
   try {
-    const { failed } = await film({ takes, call, only, keepPlaying });
+    const { failed } = await film({ takes, call, only, keepPlaying, attach });
     if (failed.length) throw new Error(`Failed takes: ${failed.join(", ")}`);
   } finally {
     call.close();
