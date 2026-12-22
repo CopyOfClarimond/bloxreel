@@ -95,10 +95,15 @@ const logTruck = client(`for _,c in _G.BRX or {} do c:Disconnect() end local las
 _G.BRX={P:GetAttributeChangedSignal("TruckHave"):Connect(function() local n=P:GetAttribute("TruckHave") if n and n>last then last=n ev("number_jump",0.8,"burger "..n.." of 2 is ready for the truck") end end),
 P:GetAttributeChangedSignal("TruckState"):Connect(function() if P:GetAttribute("TruckState")==nil and last>=1 then ev("big_effect",0.9,"both burgers are on the truck, the order is done and it drives off") end end)}`);
 
+// Our track is the only music in a video, so the game's own music is off while filming; its effects stay on.
+// Only this client's volume in this Play. Never through the game's sound picker: its remote saves to the real game.
+const noGameMusic = client(`local g=game:GetService("SoundService"):WaitForChild("UI_Music",10) assert(g,"the game's music group was not found") g.Volume=0 g:GetPropertyChangedSignal("Volume"):Connect(function() if g.Volume>0 then g.Volume=0 end end)
+for _,r in {game:GetService("SoundService"),workspace,P.PlayerGui} do for _,s in r:GetDescendants() do if s:IsA("Sound") and s.Name:sub(1,5)=="music" then assert(s.SoundGroup==g,"music outside the music group: "..s:GetFullName()) end end end`);
+
 export default {
   placeId: 118753826285951,
   outDir: "~/Videos/BloxReel/footage/food-tower-week-1",
-  setup: [client(`admin("tutDone") local t=os.clock() repeat task.wait(0.3) until (P:GetAttribute("TutDone")==true and P:GetAttribute("Cutscene")~=true) or os.clock()-t>30`, 60), bacon, cleanScreen],
+  setup: [client(`admin("tutDone") local t=os.clock() repeat task.wait(0.3) until (P:GetAttribute("TutDone")==true and P:GetAttribute("Cutscene")~=true) or os.clock()-t>30`, 60), bacon, cleanScreen, noGameMusic],
   takes: [
     { id: "T1", ...reveal("Normal", 9001, [10, 3, 0.05, 11.3, 99.8], 5, "action", 0.4, "a normal burger, pays $10") },
     { id: "T2", ...reveal("Golden", 9002, [10, 3, 0.05, 11.3, 99.8], 6, "big_effect", 0.8, "a golden burger, 1 in 20, pays x3") },

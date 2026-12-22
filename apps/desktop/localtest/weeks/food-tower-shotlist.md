@@ -44,3 +44,16 @@ About 5.5 minutes of footage for 7 videos of 14 to 24 seconds: roughly twice wha
 
 ## Look at every take before cutting
 Bacon hair there, body whole, no Studio bars, no menu over the food, nothing frozen, subject inside the middle third (the phone picture is a 9:16 cut of a wide one). A bad take is filmed again in the same session.
+
+## What the owner said about week 1 (2026-12-22)
+- First cut: "why are all of the videos so zoomed in on the first person cooking thing", and "the videos are just boring". So first-person cooking is a wide (square) shot that shows hands, trays and food, and no text covers the food.
+- Wide versions: "yeah these look better, especially these ones": One dragon roll. All by hand. / His shop has 1 floor / This pizza is a full shift / This burger costs $9,300,000.
+- "the rest are meh, no need to recreate them but study from them": golden-giant, truck-order, food-critic.
+- Sound: "there is background music and the game and the video both. keep one of them."
+- Why the four worked is being researched. No new stories before that result is here.
+
+## Rules for every later week
+- One music only: our own track. The game's music is off while filming (`noGameMusic` in food-tower-takes.mjs), its sound effects stay on. It is this client's volume in Play only. Never use the game's sound picker or its SoundPick remote: that writes to the real game.
+- After filming, check one quiet take for music before cutting. A recording that has the game's music in it needs `"gameMusic": true` in the week file: its sound is then left out, or replaced by `<take>.sounds.wav` (effects without music) when that file is there. Takes filmed with the music off must not have that line.
+- Copy `ownerNotes` into the next week file: the story writer gets them.
+- Week 1 was filmed with the music on. The clean effects of T4c, T6, T9 and T16 were rebuilt from the game's own sound files at the seconds measured in the recording (`detect.py` and `rebuild.py`, beside the footage).

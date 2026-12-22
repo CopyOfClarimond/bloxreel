@@ -7,10 +7,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parseWeek, runWeek } from "./batch";
 import { pickTurn, runCost } from "./claude-cli";
 
-const renders = vi.hoisted(() => ({ n: 0 }));
+const renders = vi.hoisted(() => ({ n: 0, seen: undefined as undefined | ((plan: { segments: { path: string; hasAudio: boolean }[] }) => void) }));
 vi.mock("@bloxreel/editor", async (original) => {
   const real = await original<typeof import("@bloxreel/editor")>();
-  return { ...real, render: (...a: Parameters<typeof real.render>) => (renders.n++, real.render(...a)) };
+  return { ...real, render: (...a: Parameters<typeof real.render>) => (renders.n++, renders.seen?.(a[0]), real.render(...a)) };
 });
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -57,6 +57,7 @@ function fake(judge: () => object[] = () => []) {
 it("parseWeek rejects duplicate ids and unknown music", () => {
   const w = week("d");
   expect(parseWeek(JSON.stringify(w)).videos).toHaveLength(2);
+  expect(parseWeek(JSON.stringify({ ...w, gameMusic: true, ownerNotes: ["Good hook"] })).ownerNotes).toEqual(["Good hook"]);
   expect(() => parseWeek(JSON.stringify({ ...w, videos: [w.videos[0], w.videos[0]] }))).toThrow(/same id/);
   expect(() => parseWeek(JSON.stringify({ ...w, videos: [{ ...w.videos[0], music: "nope" }] }))).toThrow(/manifest/);
 });
@@ -178,6 +179,18 @@ describe.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)("runWeek", () =>
     expect(stateOf(out).first.draft).toBeUndefined();
   }, 600_000);
 
+  it("leaves out recorded sound that has the game's music in it, and uses the clean effects file instead", async () => {
+    const f = fake(), loud = (file: string) => Number(/max_volume: (-?[\d.]+|-inf)/.exec(spawnSync("ffmpeg", ["-i", file, "-af", "volumedetect", "-f", "null", "-"]).stderr.toString())?.[1] ?? -99);
+    const clip = async (batch: string) => {
+      const seen: string[] = [];
+      renders.seen = (plan) => { seen.push(...plan.segments.map((x) => (x.hasAudio ? `sound ${loud(x.path) > -60}` : "none"))); throw new Error("seen enough"); };
+      try { await run(tmp, f, { count: 1, week: { ...week(tmp), batch, gameMusic: true } }); } finally { renders.seen = undefined; }
+      return [...new Set(seen)];
+    };
+    expect(await clip("music-week")).toEqual(["none"]);
+    spawnSync("ffmpeg", ["-y", "-f", "lavfi", "-i", "sine=d=60", join(tmp, "x.sounds.wav")]);
+    try { expect(await clip("clean-week")).toEqual(["sound true"]); } finally { rmSync(join(tmp, "x.sounds.wav")); }
+  }, 600_000);
   it("cuts a video again from its saved recipe without asking Claude", async () => {
     const out = mkdtempSync(join(tmpdir(), "weekly-"));
     try {

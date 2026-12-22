@@ -22,6 +22,10 @@
       "Golden Giant"
     ]
   },
+  "gameMusic": true,
+  "ownerNotes": [
+    "The owner liked these four best: 'One dragon roll. All by hand.', 'His shop has 1 floor', 'This pizza is a full shift' and 'This burger costs $9,300,000'. The golden giant, food truck and food critic videos were 'meh' to him. Learn from the four, never copy them."
+  ],
   "footageDir": "~/Videos/BloxReel/footage/food-tower-week-1",
   "videos": [
     {"id": "golden-giant", "music": "epic-1", "sources": [{"file": "T1.mp4", "fromS": 0.4, "toS": 5.5}, {"file": "T2.mp4", "fromS": 0.4, "toS": 6.5}, {"file": "T3.mp4", "fromS": 0.4, "toS": 11.5}], "brief": "Three burgers, each rarer than the last: normal, then golden (1 in 20), then the golden giant (1 in 1,000, pays x50) as the payoff at the end. State the odds as facts. Never say or hint that it was luck, a drop we got, or how many tries it took."},

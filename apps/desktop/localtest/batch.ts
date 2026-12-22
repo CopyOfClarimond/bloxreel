@@ -24,6 +24,10 @@ const Sidecar = z.object({ events: z.array(z.object({
 })) });
 const WeekSchema = z.object({
   batch: NAME, game: GameProfileSchema, footageDir: z.string().min(1),
+  /** The game's own music can be heard in the recordings: their sound is left out, because our track must be the only music. <take>.sounds.wav beside a take (its effects without the music) is used instead. */
+  gameMusic: z.boolean().optional(),
+  /** What the owner said about earlier weeks. The story writer gets every note. */
+  ownerNotes: z.array(z.string().min(1).max(400)).max(8).optional(),
   videos: z.array(z.object({
     id: NAME, music: z.string().refine((m) => tracks.some((t) => t.trackId === m), "not a track in assets/music/manifest.json"), sources: z.array(Source).min(1),
     brief: z.string().min(1).max(500).optional(),
@@ -182,7 +186,9 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
       }
       const input = ["-ss", String(from), "-t", String(len), "-i", file], out = join(work, `clip-${n + 1}.mp4`);
       const top = src.cropTop ?? 0, keep = 1 - top - (src.cropBottom ?? 0);
-      await ffmpeg([...input, "-vf", `crop=iw:2*floor(ih*${keep.toFixed(4)}/2):0:2*floor(ih*${top.toFixed(4)}/2),scale=-2:'min(1080,ih)',fps=30`,
+      const sounds = `${file.replace(/\.[^.\\/]*$/, "")}.sounds.wav`;
+      const sound = !week.gameMusic ? [] : existsSync(sounds) ? ["-ss", String(from), "-t", String(len), "-i", sounds, "-map", "0:v", "-map", "1:a"] : ["-an"];
+      await ffmpeg([...input, ...sound, "-vf", `crop=iw:2*floor(ih*${keep.toFixed(4)}/2):0:2*floor(ih*${top.toFixed(4)}/2),scale=-2:'min(1080,ih)',fps=30`,
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out]);
       const p = await probe(out);
       // Stable over reruns, so a saved story still points at its clips.
@@ -264,7 +270,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
       }
 
       const lesson = (text: string): Lesson => ({ text, evidence: "review of the last version", weight: 1 });
-      const noted = [...(video.brief ? [{ ...lesson(video.brief), evidence: "the plan for this video" }] : []), ...(o.note ? [lesson(o.note)] : [])];
+      const noted = [...(video.brief ? [{ ...lesson(video.brief), evidence: "the plan for this video" }] : []), ...(week.ownerNotes ?? []).map((n) => ({ ...lesson(n), evidence: "the owner's review of an earlier week" })), ...(o.note ? [lesson(o.note)] : [])];
       const brain = createBrain(cfg);
       let step: Step = "full", problems: Problem[] = [];
       let thread: NonNullable<Parameters<typeof brain.planStory>[1]>["thread"] = [];
