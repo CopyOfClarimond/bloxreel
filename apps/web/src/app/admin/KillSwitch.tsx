@@ -12,12 +12,13 @@ const opts: { v: KillState; label: string; confirm?: string }[] = [
   { v: "all", label: "Stop everything", confirm: "Stop everything? New batches, sign-ups and posting pause." },
 ];
 
-export default function KillSwitch({ initial }: { initial: KillState }) {
+export default function KillSwitch({ initial, bySpend }: { initial: KillState; bySpend: boolean }) {
   const [state, setState] = useState(initial);
   const [pending, setPending] = useState<KillState | null>(null);
 
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [auto, setAuto] = useState(bySpend); // any click by a person makes it theirs
 
   async function apply(v: KillState) {
     const prev = state;
@@ -28,6 +29,7 @@ export default function KillSwitch({ initial }: { initial: KillState }) {
     setBusy(false);
     setNote(r.message);
     if (!r.ok) setState(prev);
+    else setAuto(false);
   }
   const p = opts.find((o) => o.v === pending);
 
@@ -40,7 +42,8 @@ export default function KillSwitch({ initial }: { initial: KillState }) {
             key={o.v}
             disabled={busy}
             aria-pressed={state === o.v}
-            onClick={() => (o.v === state ? setPending(null) : o.confirm ? setPending(o.v) : apply(o.v))}
+            // the active stop again = saved as yours, so it does not end by itself
+            onClick={() => (o.v === state ? (o.v === "off" ? setPending(null) : apply(o.v)) : o.confirm ? setPending(o.v) : apply(o.v))}
             className={`rounded-lg px-3 py-1.5 text-sm transition-colors duration-150 ${
               state === o.v ? (o.v === "off" ? "bg-accent text-accent-ink" : "bg-red-500 text-white") : "text-muted [@media(hover:hover)]:hover:text-text"
             }`}
@@ -49,6 +52,7 @@ export default function KillSwitch({ initial }: { initial: KillState }) {
           </button>
         ))}
       </div>
+      {auto && <p className="mt-2 text-sm text-muted">Set by the spend check. It ends by itself at 00:00 UTC. Click it again to keep it on.</p>}
       <p role="status" className="mt-2 min-h-5 text-sm text-muted">{note}</p>
       {p && (
         <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-red-400/40 bg-red-500/10 px-3 py-2 text-sm">

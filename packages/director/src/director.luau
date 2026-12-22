@@ -35,6 +35,8 @@ _G.BLOXREEL_RUN = RUN
 _G.BLOXREEL_STOP = false
 _G.BLOXREEL_NEXT = nil
 _G.BLOXREEL_PRESSED = nil
+_G.BLOXREEL_NORMALCAM = nil
+_G.BLOXREEL_CHARAT = nil
 
 local MAX_SECONDS = math.clamp(tonumber(CONFIG.maxSeconds) or 60, 10, 900)
 local rng = Random.new(tonumber(CONFIG.seed) or 1)
@@ -796,9 +798,9 @@ local ACCEPT = toSet({
 	"attack", "fight", "roll", "spin", "hatch", "open", "claim", "collect", "train", "upgrade", "rebirth",
 	"launch", "shoot", "race", "dig", "mine", "fish", "cast", "go", "jump", "equip", "sell", "pull", "push",
 	"kick", "lift", "run", "grab", "use",
-	"easy", "normal", "begin", "enter", "spawn", "deploy", "confirm", "okay",
+	"easy", "normal", "begin", "enter", "spawn", "deploy", "confirm", "okay", "join",
 })
-local START = toSet({ "play", "start", "skip", "continue", "ready", "easy", "normal", "begin", "enter", "spawn", "deploy", "confirm", "okay", "ok" })
+local START = toSet({ "play", "start", "skip", "continue", "ready", "easy", "normal", "begin", "enter", "spawn", "deploy", "confirm", "okay", "ok", "join" })
 
 local function buttonText(b)
 	local parts = {}
@@ -936,6 +938,10 @@ local function findButtons()
 				end
 				local isStart, isAction = false, false
 				if not skip then
+					local spaced = " " .. string.gsub(text, "[^%w]+", " ") .. " "
+					if string.find(spaced, " new game ", 1, true) or string.find(spaced, " slot 1 ", 1, true) then
+						isAction, isStart = true, true
+					end
 					for w in string.gmatch(text, "%a+") do
 						if w == "ad" then
 							skip = true
@@ -980,6 +986,11 @@ end
 local printedBtns = {}
 -- A start menu over a fixed camera: the character exists, but the game has not begun.
 local function inMenu()
+	-- A game that keeps its own camera would look like a menu for ever.
+	-- (globals: the script is at Luau's limit of top-level locals)
+	if now() - (_G.BLOXREEL_CHARAT or math.huge) > 45 then
+		return false
+	end
 	local cam = Workspace.CurrentCamera
 	local b = getButtons()[1]
 	return cam ~= nil and cam.CameraType ~= Enum.CameraType.Custom and b ~= nil and b.start
@@ -1078,6 +1089,9 @@ track(RunService.Heartbeat:Connect(function()
 		return
 	end
 	local t = now()
+	if not _G.BLOXREEL_CHARAT and getRoot() then
+		_G.BLOXREEL_CHARAT = t
+	end
 	if _G.BLOXREEL_RUN ~= RUN then
 		finish("replaced")
 		return
@@ -1226,6 +1240,7 @@ end
 -- ---------- camera: cuts like an editor, framed for the 9:16 middle of the picture ----------
 local face, baseFov, bodyScale = Vector3.new(0, 0, -1), nil, 1
 local gameCam = false
+local normalCamS = 0 -- seconds the game left the camera to the player
 local camParams = RaycastParams.new()
 camParams.FilterType = Enum.RaycastFilterType.Exclude
 camParams.RespectCanCollide = true
@@ -1353,6 +1368,12 @@ do
 			return
 		end
 		gameCam = false
+		if root then
+			normalCamS += dt
+			if normalCamS >= 5 then
+				_G.BLOXREEL_NORMALCAM = true
+			end
+		end
 		baseFov = baseFov or cam.FieldOfView
 		if not root and not focusAt then
 			return
@@ -2414,7 +2435,8 @@ task.spawn(function()
 		end
 		if not isReady() or inMenu() then
 			-- no character yet (menu screen?): keep looking for start buttons
-			notReadySince = notReadySince or os.clock()
+			-- a hold is the desktop waiting for its AI: that time does not count
+			notReadySince = not held() and notReadySince or os.clock()
 			local hum = getHum()
 			local locked = hum and getRoot() and hum.Health > 0 and hum.WalkSpeed <= 0 and not isCovered() and not inMenu()
 			local sumBefore = statSum()

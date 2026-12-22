@@ -194,7 +194,10 @@ export default function UpgradeView({ proof, checkout, initialPlan = "cheap", in
           {PLANS[plan].label}: ${yearly ? `${PLANS[plan].priceYearlyUsd} a year` : `${PLANS[plan].priceMonthlyUsd} a month`}, plus tax where it applies. Renews by itself until you cancel. See our{" "}
           <a href="/terms" className="underline underline-offset-2">Terms</a> and <a href="/refunds" className="underline underline-offset-2">Refund Policy</a>.
         </p>
-        <p className="mt-2 min-h-5 text-center text-sm text-white" id="pay-msg" role="status">{msg}</p>
+        <p className="mt-2 min-h-5 text-center text-sm text-white" id="pay-msg" role="status">
+          {msg}
+          {msg.startsWith("You already have a plan") && <> <Link href="/app/billing" className="font-semibold underline underline-offset-2">Go to Billing</Link></>}
+        </p>
       </section>
 
       {proof && proof.length > 0 && (

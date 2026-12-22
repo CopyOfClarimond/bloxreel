@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 import { Environment, Paddle } from "@paddle/paddle-node-sdk";
 import { PLAN_IDS, PLANS, type PlanId } from "@bloxreel/shared";
 import { serverEnv } from "@/lib/env";
@@ -172,6 +173,11 @@ async function handle(db: Db, evt: PaddleEvt): Promise<PaddleOutcome> {
     if (!(await update())) {
       const { error } = await db.from("subscriptions").insert(row);
       if (error && error.code !== "23505") throw new Error(`subscriptions insert: ${error.message}`);
+      // A new subscription next to a live one: charged twice. Only an alarm, a failed read must not lose the event.
+      if (!error && row.status !== "canceled") {
+        const { data: other } = await db.from("subscriptions").select("id").eq("user_id", userId).in("status", ["active", "past_due", "paused"]).neq("paddle_subscription_id", d.id).limit(1);
+        if (other?.length) Sentry.captureMessage(`user ${userId} has a second live subscription (${d.id})`);
+      }
       if (error && !(await update())) return "stale"; // the row is newer; or it was made this moment by an older event and is updated now
     }
     if (d.customerId) await db.from("profiles").update({ paddle_customer_id: d.customerId }).eq("id", userId).is("paddle_customer_id", null);

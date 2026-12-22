@@ -48,7 +48,23 @@ export async function lifecycle(d: Deps): Promise<{ clips: number; previews: num
     });
   }
 
+  // A deleted account must not be charged: a cancel that failed at deletion is tried again, and the account stays until it worked.
+  const charged = new Set<string>();
+  await tryEach(await d.db.listDeletedSubs(), "subscription cancel", async (s) => {
+    try {
+      await d.cancelSubscription(s.subId);
+      await d.db.markSubCanceled(s.subId);
+    } catch (e) {
+      charged.add(s.userId);
+      throw e;
+    }
+  });
+  if (charged.size) for (const to of d.config.opsEmails) {
+    await d.sendEmail("cancel_failed", to, { count: charged.size }).catch((e) => d.logger.error("lifecycle: ops mail failed", { error: e instanceof Error ? e.message : String(e) }));
+  }
+
   for (const id of await d.db.listSoftDeletedUsers(now - 30 * DAY)) {
+    if (charged.has(id)) continue;
     try {
       await d.storage.deletePrefix(`u/${id}/`);
       await d.db.hardDeleteUser(id);

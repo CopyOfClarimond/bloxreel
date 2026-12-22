@@ -262,6 +262,14 @@ describe("planStory", () => {
     expect((await planStory(fake(good, pass).cfg, input, { rand }))!.experimental).toBe(false);
     expect((await planStory(fake(good, pass).cfg, { ...input, lessons }, { rand: () => 0.3 }))!.experimental).toBe(false);
   });
+  it("a true draft with only taste notes is used when the rewrite cannot be had", async () => {
+    const no = { ...pass, pass: false, rejects: [{ rule: 3, line: "It sinks.", fix: "say something" }] };
+    const lines = async (...replies: unknown[]) => (await planStory(fake(...replies).cfg, input))?.lines.map((l) => l.text);
+    expect(await lines(good, no, { ...good, noStory: "broken" })).toHaveLength(3); // the writer call throws
+    expect(await lines(good, no, draft, draft)).toHaveLength(3); // every rewrite fails the checks
+    let t = 0;
+    expect(await planStory(fake(good, no).cfg, input, { now: () => (t += 70_000) })).not.toBeNull();
+  });
   it("stops when the time is up, and when the budget is gone", async () => {
     let t = 0;
     const f = fake(draft, good, pass);

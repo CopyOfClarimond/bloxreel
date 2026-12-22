@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { buyPack, changePlan, portalLink } from "@/app/app/billing/actions";
+import { buyPack, changePlan, keepPlan, portalLink } from "@/app/app/billing/actions";
 import { arrowKeys } from "@/lib/arrowKeys";
 import { useDashboard } from "@/lib/data/store";
 import { isDemo } from "@/lib/env";
@@ -38,6 +38,16 @@ export default function BillingView({ data, checkout }: { data?: BillingData; ch
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh is new on every render; start once per checkout config
   }, [checkout]);
   const [pending, start] = useTransition();
+  const [kept, setKept] = useState(false); // no second tap while the webhook is on its way
+  const openPortal = () =>
+    start(async () => {
+      const r = await portalLink().catch(() => offline);
+      // same tab: a window opened after waiting for the server is blocked as a popup
+      if (r.ok) location.assign(r.url);
+      else toast.error(r.error);
+    });
+  const failed = (r: { error: string; card?: boolean }) =>
+    void toast.error(r.error, r.card ? { action: { label: "Update card", onClick: openPortal } } : undefined);
   const canSwitch = B.state === "active" || B.state === "past_due";
   const sel = PACKS.find((p) => p.id === pack)!;
   const total = Math.max(1, B.planTotal + B.packVideos);
@@ -67,6 +77,27 @@ export default function BillingView({ data, checkout }: { data?: BillingData; ch
                       ? `No charge on ${B.renews}. Your plan starts again, and you're charged, on ${B.resumes}. We'll email you 3 days before.`
                     : "We'll email you 3 days before."}
             </p>
+            {(B.state === "ending" || B.state === "paused") && (
+              <>
+                {B.state === "paused" && <p className="mt-2 text-sm text-muted">Resume now starts your plan again and charges you today.</p>}
+                <button
+                  type="button"
+                  disabled={pending || kept}
+                  onClick={() =>
+                    start(async () => {
+                      const r = await keepPlan().catch(() => offline);
+                      if (!r.ok) return failed(r);
+                      setKept(true);
+                      toast.success(isDemo ? "Done (demo)" : "Done. It can take a few seconds to show.");
+                      if (!isDemo) refreshAfterPayment(refresh);
+                    })
+                  }
+                  className={`${btn} mt-4`}
+                >
+                  {pending ? "One moment…" : B.state === "paused" ? "Resume now" : "Keep my plan"}
+                </button>
+              </>
+            )}
           </>
         ) : (
           <>
@@ -181,7 +212,7 @@ export default function BillingView({ data, checkout }: { data?: BillingData; ch
           onClick={() =>
             start(async () => {
               const r = await changePlan({ plan }).catch(() => offline);
-              if (!r.ok) return void toast.error(r.error);
+              if (!r.ok) return failed(r);
               toast.success(isDemo ? "Plan changed (demo)" : "Plan changed. It can take a few seconds to show.");
               if (!isDemo) refreshAfterPayment(refresh);
             })
@@ -197,14 +228,7 @@ export default function BillingView({ data, checkout }: { data?: BillingData; ch
         <button
           type="button"
           disabled={pending}
-          onClick={() =>
-            start(async () => {
-              const r = await portalLink().catch(() => offline);
-              // same tab: a window opened after waiting for the server is blocked as a popup
-              if (r.ok) location.assign(r.url);
-              else toast.error(r.error);
-            })
-          }
+          onClick={openPortal}
           className="inline-flex items-center gap-1 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-40"
         >
           Payment method &amp; invoices <ArrowUpRight size={14} aria-hidden />

@@ -4,7 +4,7 @@ import { inboxKey, plainVideoError, refundVideo, reserveVideo, watchKey } from "
 
 type Rec = { table: string; op: string; arg?: unknown; filters: Record<string, unknown> };
 // Tiny chainable fake: records writes, answers selects from `rows`.
-function fake(o: { game?: boolean; video?: { id: string; status: string } | null; rpc?: Record<string, { data?: unknown; error?: { message: string } | null }>; freeTries?: number }) {
+function fake(o: { game?: boolean; video?: { id: string; status: string } | null; rpc?: Record<string, { data?: unknown; error?: { message: string } | null }>; freeTries?: number; planned?: number }) {
   const log: Rec[] = [];
   const rpcArgs: any[] = [];
   const db = {
@@ -15,9 +15,10 @@ function fake(o: { game?: boolean; video?: { id: string; status: string } | null
         insert: (arg: unknown) => { rec.op = "insert"; rec.arg = arg; log.push(rec); return Promise.resolve({ error: null }); },
         update: (arg: unknown) => { rec.op = "update"; rec.arg = arg; return b; },
         delete: () => { rec.op = "delete"; return b; },
+        not: () => b,
         eq: (k: string, v: unknown) => { rec.filters[k] = v; return b; },
         maybeSingle: async () => ({ data: table === "games" ? (o.game === false ? null : { id: "g" }) : (o.video ?? null) }),
-        then: (res: (v: unknown) => unknown) => { log.push(rec); return Promise.resolve({ error: null, count: table === "credit_ledger" ? o.freeTries ?? 0 : undefined }).then(res); },
+        then: (res: (v: unknown) => unknown) => { log.push(rec); return Promise.resolve({ error: null, count: table === "credit_ledger" ? o.freeTries ?? 0 : o.planned ?? 0 }).then(res); },
       };
       return b;
     },
@@ -59,9 +60,9 @@ describe("reserveVideo", () => {
 });
 
 describe("free video farming", () => {
-  it("free videos that keep failing stop being free after 7 tries: all three plus four failures", async () => {
-    for (const [freeTries, allowed] of [[6, true], [7, false]] as const) {
-      const f = fake({ freeTries, rpc: { reserve_video: { data: "plan" } } });
+  it("free videos stop after 7 tries that reached a recipe, or 25 tries in all", async () => {
+    for (const [planned, freeTries, allowed] of [[6, 6, true], [7, 7, false], [0, 24, true], [0, 25, false]] as const) {
+      const f = fake({ planned, freeTries, rpc: { reserve_video: { data: "plan" } } });
       await reserveVideo(f.db, "u", "g");
       expect(f.rpcArgs[0]).toMatchObject({ p_allow_trial: allowed });
     }

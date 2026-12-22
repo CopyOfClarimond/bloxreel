@@ -9,7 +9,9 @@ export type ReserveResult =
   | { ok: false; status: 402 | 403 | 404; reason: "no_videos_left" | "blocked" | "no_game" };
 
 // A failed free video gives its credit back, so without this someone could make us render and plan broken ones forever.
+// Counted: tries that reached a recipe, so a PC that failed to film costs nothing. All tries have an end too.
 const MAX_FREE_TRIES = FREE.videos + 4;
+const MAX_ALL_TRIES = 25;
 
 // Row first, then the atomic rpc. If the rpc refuses, the row is deleted so nothing is left unpaid.
 export async function reserveVideo(db: Db, userId: string, gameId: string): Promise<ReserveResult> {
@@ -19,6 +21,9 @@ export async function reserveVideo(db: Db, userId: string, gameId: string): Prom
 
   const { count: freeTries, error: triesErr } = await db.from("credit_ledger").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("bucket", "trial").eq("delta", -1);
   if (triesErr) throw new Error(`trial tries: ${triesErr.message}`);
+
+  const { count: planned, error: plannedErr } = await db.from("videos").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("is_trial", true).not("recipe", "is", null);
+  if (plannedErr) throw new Error(`trial tries: ${plannedErr.message}`);
 
   const videoId = randomUUID();
   const { error: insErr } = await db.from("videos").insert({
@@ -30,7 +35,7 @@ export async function reserveVideo(db: Db, userId: string, gameId: string): Prom
   });
   if (insErr) throw new Error(`videos insert: ${insErr.message}`);
 
-  const { data: bucket, error } = await db.rpc("reserve_video", { p_user: userId, p_video: videoId, p_allow_trial: (freeTries ?? 0) < MAX_FREE_TRIES });
+  const { data: bucket, error } = await db.rpc("reserve_video", { p_user: userId, p_video: videoId, p_allow_trial: (planned ?? 0) < MAX_FREE_TRIES && (freeTries ?? 0) < MAX_ALL_TRIES });
   if (error) {
     await db.from("videos").delete().eq("id", videoId);
     if (error.message.includes("no_credits")) return { ok: false, status: 402, reason: "no_videos_left" };

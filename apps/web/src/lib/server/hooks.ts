@@ -54,12 +54,15 @@ type Steps = {
  * Null when there is no API key, no story, or no AI budget left; throws when the AI fails. Callers have a no-AI answer for both.
  * The caller checks and decrements the user's video quota first; this enforces the dollar caps and records the spend.
  */
-export async function runBrain<K extends keyof Steps>(step: K, input: Steps[K]["input"], userId: string, videoId: string): Promise<Steps[K]["output"] | null> {
+export async function runBrain<K extends keyof Steps>(step: K, input: Steps[K]["input"], userId: string, videoId: string, onNoBudget?: () => void): Promise<Steps[K]["output"] | null> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   const db = createAdminSupabase();
   if (!apiKey || !db) return null;
   const hold = await holdBudget(db, step, userId, videoId);
-  if (!hold) return null;
+  if (!hold) {
+    onNoBudget?.();
+    return null;
+  }
 
   const writes: PromiseLike<void>[] = [];
   const onUsage = (u: Usage) => {

@@ -35,6 +35,7 @@ describe("toTemplateProps", () => {
     }
   });
   it("specific values", () => {
+    expect(toTemplateProps("spend_alert", { killSwitchSet: true }, S, T)).toMatchObject({ stopped: true });
     expect(toTemplateProps("runway_low", { daysLeft: 2 }, S, T)).toMatchObject({ runOutDate: "Dec 16" });
     expect(toTemplateProps("post_failed", { platform: "instagram", error: "x" }, S, T)).toMatchObject({ platform: "Instagram", reason: "x" });
     expect(toTemplateProps("weekly_report", { views: 5, posts: 2 }, S, T)).toMatchObject({ totalViews: 5, postsThisWeek: 2, scheduledNextWeek: 0 });

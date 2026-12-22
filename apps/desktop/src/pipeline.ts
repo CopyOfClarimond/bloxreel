@@ -18,6 +18,7 @@ type Update = (v: VideoState) => void;
 
 const PREVIEW_WAIT_MS = 15 * 60 * 1000;
 const GROUP = 7; // videos cut from one recording (FORMATS.md §1.1)
+const PLANNED_GROUP = 3; // with stories: 7 do not fit in one 900 s session
 const NET_WAITS_S = [2, 5, 10, 20, 30, 60, 60, 60, 60, 60]; // over 6 minutes without internet
 
 /** Splits one recording's moments over the group's videos: no moment twice, each star's protected spans go to the video it was filmed for, the rest by score to whoever has fewest. A video with a filmed story takes at most 3 of the rest. Each part in time order. */
@@ -30,7 +31,18 @@ export function splitMoments<T extends { score: number; t: number; span?: number
     parts.forEach((p, k) => { if (p.length < room[k]! && (best < 0 || p.length < parts[best]!.length)) best = k; });
     if (best >= 0) parts[best]!.push(c);
   }
-  return parts.map((p) => p.sort((x, y) => x.t - y.t));
+  return parts.map((p, k) => (story(k) && p.length > max ? carriers(p, max) : p).sort((x, y) => x.t - y.t));
+}
+
+/** Only `max` clips carry pictures to the writer: the result shot, then the first and the last clip of every shot, then the rest. */
+function carriers<T extends { span?: number }>(p: T[], max: number): T[] {
+  const result = Math.max(...p.map((c) => c.span!));
+  const rank = (c: T) => {
+    if (c.span === result) return 0;
+    const shot = p.filter((x) => x.span === c.span);
+    return c === shot[0] ? 1 : c === shot.at(-1) ? 2 : 3;
+  };
+  return [...p].sort((x, y) => rank(x) - rank(y)).slice(0, max);
 }
 
 /** One Play session for all videos of the group, then one edit per video. One boolean per video, same order. */
@@ -203,7 +215,7 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
   }
 }
 
-/** Reserve one credit per video, then make them in groups of up to 7 from one recording each. Stops at the first reserve error and after 2 failed videos in a row. Returns a sentence when the videos ran out. */
+/** Reserve one credit per video, then make them in groups from one recording each (up to 7, with stories 3). Stops at the first reserve error and after 2 groups in a row with no video. Returns a sentence when the videos ran out. */
 export async function runBatch(game: GameRef, count: number, signal: AbortSignal, up: Update, stopAfterCurrent: () => boolean = () => false, force = false): Promise<string | undefined> {
   await invoke("mcp_connect");
   const dir = await invoke<string>("work_dir");
@@ -214,7 +226,7 @@ export async function runBatch(game: GameRef, count: number, signal: AbortSignal
       // Before reserving: a wrong Studio or a full disk must not cost a credit.
       const studio = pickStudio(textOf(await mcp("list_roblox_studios", {})), game, force).id;
       if (await invoke<number>("free_space_gb") < 5) throw new Error(DISK_FULL);
-      const g = Math.min(GROUP, count - done);
+      const g = Math.min(scanAllowed() ? PLANNED_GROUP : GROUP, count - done);
       const vids: { videoId: string; isTrial: boolean }[] = [];
       let last = false;
       while (vids.length < g) {
@@ -251,8 +263,8 @@ export async function runBatch(game: GameRef, count: number, signal: AbortSignal
       }
       const ok = await runGroup(vids, signal, up, dir, studio, game.id, stopAfterCurrent);
       done += vids.length;
-      for (const o of ok) fails = o ? 0 : fails + 1;
-      if (fails >= 2) break; // two failures in a row stop the batch; free videos just run out (no_videos_left)
+      fails = ok.some(Boolean) ? 0 : fails + 1;
+      if (fails >= 2) break; // two groups without a video stop the batch; free videos just run out (no_videos_left)
       if (last) break;
     }
   } finally {

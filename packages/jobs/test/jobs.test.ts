@@ -428,6 +428,22 @@ describe("spend-watch", () => {
     expect(sent).toHaveLength(2);
   });
 
+  it("its own stop ends the next UTC day, a person's does not", async () => {
+    const { deps, db } = makeDeps();
+    db.spend = 101;
+    await spendWatch(deps);
+    db.spend = 0;
+    await spendWatch(deps);
+    expect(db.kill).toBe("batches"); // same day
+    deps.now = () => T0 + D;
+    await spendWatch(deps);
+    expect(db.kill).toBe("none");
+    await db.setKillSwitch("batches", "admin a1");
+    deps.now = () => T0 + 2 * D;
+    await spendWatch(deps);
+    expect(db.kill).toBe("batches");
+  });
+
   it("quiet below the line", async () => {
     const { deps, db, sent } = makeDeps();
     db.spend = 10;
@@ -452,6 +468,24 @@ describe("lifecycle + cleanup-failed", () => {
     expect(db.videos.get("v1")!.previewKey).toBeNull();
     expect(deletedPrefixes).toEqual(["u/u1/gone/", "u/uX/"]);
     expect(db.hardDeleted).toEqual(["uX"]);
+  });
+
+  it("a deleted account stays until its subscription is cancelled; a good video clears upload strikes", async () => {
+    const { deps, db, sent } = makeDeps();
+    db.softDeleted = ["uX"];
+    db.deletedSubs = [{ userId: "uX", subId: "sub" }];
+    deps.cancelSubscription = async () => { throw new Error("paddle down"); };
+    await lifecycle(deps);
+    expect(db.hardDeleted).toEqual([]);
+    expect(sent).toMatchObject([{ template: "cancel_failed", to: "ops@x.io", data: { count: 1 } }]);
+    deps.cancelSubscription = async () => {};
+    await lifecycle(deps);
+    expect(db.hardDeleted).toEqual(["uX"]);
+    expect(db.deletedSubs).toEqual([]);
+    db.strikes = 2;
+    db.videos.set("v1", video({ status: "validating" }));
+    expect((await validateVideo(deps, "v1")).ok).toBe(true);
+    expect(db.strikes).toBe(0);
   });
 
   it("retries a deleted user's Zernio profile until it is gone", async () => {

@@ -32,7 +32,7 @@ function SpendChart({ data }: { data: number[] }) {
 
 export default async function Overview() {
   await requireAdmin();
-  const { users, failed, spendByHour, videosToday, spendAlert: SPEND_ALERT, kill, introFails } = await getOverview();
+  const { users, failed, spendByHour, videosToday, spendAlert: SPEND_ALERT, kill, killBySpend, introFails } = await getOverview();
   const spend = spendByHour.reduce((a, b) => a + b, 0);
   const ratio = spend / SPEND_ALERT;
   const paying = users.filter((u) => u.plan !== "none" && u.status !== "blocked");
@@ -93,7 +93,7 @@ export default async function Overview() {
             ))}
           </ul>
         </Card>}
-        <KillSwitch initial={kill} />
+        <KillSwitch initial={kill} bySpend={killBySpend} />
       </div>
     </div>
   );

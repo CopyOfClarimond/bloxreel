@@ -48,6 +48,8 @@ if ($Launch) {
     @{ Name = "ANTHROPIC_API_KEY";               Where = "console.anthropic.com > API Keys (sk-ant-...)"; Starts = "sk-ant-" },
     @{ Name = "HIGGSFIELD_KEY";                  Where = "Higgsfield > API > key"; Starts = "" },
     @{ Name = "HIGGSFIELD_SECRET";               Where = "Higgsfield > API > secret"; Starts = "" },
+    @{ Name = "TRIGGER_PROJECT_REF"; Where = "Trigger.dev > Project settings > Project ref (proj_...)"; Starts = "proj_" },
+    @{ Name = "OPS_EMAILS"; Where = "Your own email for alerts (more than one: commas, no spaces)"; Starts = "" },
     @{ Name = "TRIGGER_SECRET_KEY"; Where = "Trigger.dev > Production > API Keys > secret key (tr_prod_...)"; Starts = "tr_prod_" },
     @{ Name = "ZERNIO_API_KEY"; Where = "Zernio > Settings > API keys (sk_...)"; Starts = "sk_" },
     @{ Name = "SENTRY_DSN";                      Where = "Sentry > Project > Client Keys (DSN)"; Starts = "https://" },
@@ -61,6 +63,7 @@ if ($Launch) {
 }
 $lines = @(Get-Content $envFile -Encoding utf8)
 $last = ""
+$lastName = ""
 foreach ($k in $keys) {
   Write-Host ""
   Write-Host $k.Name -ForegroundColor Yellow
@@ -71,7 +74,8 @@ foreach ($k in $keys) {
     $v = ((Get-Clipboard -Raw) -as [string])
     if ($v) { $v = $v.Trim() }
     if (-not $v) { Write-Host "  Clipboard is empty, copy it again." -ForegroundColor Red; continue }
-    if ($v -eq $last) { Write-Host "  That's the same as the last key, copy the new one." -ForegroundColor Red; continue }
+    # One address may serve as both EMAIL_FROM and SUPPORT_EMAIL.
+    if ($v -eq $last -and -not ($k.Name -eq "SUPPORT_EMAIL" -and $lastName -eq "EMAIL_FROM")) { Write-Host "  That's the same as the last key, copy the new one." -ForegroundColor Red; continue }
     if ($k.Spaces) { if ($v -match "[\r\n]") { Write-Host "  That has more than one line. Copy it as one line." -ForegroundColor Red; continue }
       if ($v.Contains('"')) { Write-Host "  Remove the double quote marks and copy it again." -ForegroundColor Red; continue } }
     elseif ($v -match "\s") { Write-Host "  That has spaces in it, so it's not a key. Copy again." -ForegroundColor Red; continue }
@@ -83,12 +87,14 @@ foreach ($k in $keys) {
       if ($v.StartsWith("pdl_live_")) { $lines = @(Set-EnvLine $lines "PADDLE_ENV" "production") }
       elseif ($v.StartsWith("pdl_sdbx_")) { $lines = @(Set-EnvLine $lines "PADDLE_ENV" "sandbox") }
     }
+    # Saved after every key, so closing the window loses nothing. UTF-8 without BOM: a BOM breaks the first line for readers.
+    [IO.File]::WriteAllLines($envFile, [string[]]$lines)
     $last = $v
+    $lastName = $k.Name
     Write-Host "  saved ($($v.Length) characters)" -ForegroundColor Green
     break
   }
 }
-[IO.File]::WriteAllLines($envFile, [string[]]$lines) # UTF-8 without BOM: a BOM breaks the first line for readers
 Set-Clipboard -Value " "
 Write-Host ""
 Write-Host "Done. Keys saved to apps/web/.env.local and clipboard cleared. Tell Claude: keys are in." -ForegroundColor Green

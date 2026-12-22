@@ -172,7 +172,7 @@ export const ScanBodySchema = z.discriminatedUnion("step", [
   z.object({ step: z.literal("see"), gameId: z.string().max(100), videoId: z.string().uuid(), what: z.string().max(300), result: z.string().max(200), stills: z.array(Still).min(1).max(3) }),
   z.object({
     step: z.literal("plan"), gameId: z.string().max(100), videoId: z.string().uuid(), index: Index, sources: z.array(Source).max(40),
-    highlights: z.array(HighlightSchema.passthrough()).max(8), count: z.number().int().min(1).max(4), avoid: z.array(z.string().max(60)).max(20),
+    highlights: z.array(HighlightSchema.passthrough()).max(8), count: z.number().int().min(1).max(6), avoid: z.array(z.string().max(60)).max(20),
   }),
 ]);
 export type ScanBody = z.infer<typeof ScanBodySchema>;

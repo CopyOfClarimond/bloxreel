@@ -6,7 +6,7 @@ const KEY: Record<TemplateName, string> = {
   sign_in_code: "482916", download_link: "Download for Windows", free_video_ready: "Your free video is ready",
   batch_ready: "waiting for approval", runway_low: "Dec 18", reconnect_needed: "Reconnect TikTok",
   post_failed: "YouTube", renewal_reminder: "Cancel online", payment_failed: "Update card",
-  weekly_report: "12,840", spend_alert: "$41.50", account_deleted: "account is deleted",
+  weekly_report: "12,840", spend_alert: "$41.50", cancel_failed: "could not be cancelled", account_deleted: "account is deleted",
   activation_nudge: "Install the desktop app", deletion_warning: "Dec 20", win_back: "still here", new_sign_in: "Was this you?",
 };
 const names = Object.keys(TEMPLATES) as TemplateName[];

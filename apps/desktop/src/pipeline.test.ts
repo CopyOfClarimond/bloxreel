@@ -17,7 +17,7 @@ const text = (t: unknown) => ({ content: [{ type: "text", text: typeof t === "st
 function world(over: Record<string, (a: any) => any> = {}) {
   const calls: string[] = [], written = new Set<string>(), removed: string[] = [], ups: VideoState[] = [];
   const lengths = new Map<string, number>();
-  const w = { errors: [] as string[], tools: {} as Record<string, (a: any) => any>, routes: {} as Record<string, (a: any) => any>, calls, written, removed, ups, playing: false, recording: false, count: (c: string) => calls.filter((x) => x === c).length };
+  const w = { doneAt: 40, errors: [] as string[], tools: {} as Record<string, (a: any) => any>, routes: {} as Record<string, (a: any) => any>, calls, written, removed, ups, playing: false, recording: false, count: (c: string) => calls.filter((x) => x === c).length };
   let run = 0, t0 = 0, cap0 = 0, rec = 0;
   const now = () => performance.now() / 1000;
   const line = (o: object) => `12:00 [BLOXREEL]${JSON.stringify({ run, ...o })}`;
@@ -37,7 +37,7 @@ function world(over: Record<string, (a: any) => any> = {}) {
       return text([
         line({ type: "state", t, ready: true, busy: false, pos: [0, 0, 0], poi: [], btn: [], actions: [], stats: [{ n: "Wins", v: Math.floor(t) }] }),
         ...[12, 25].filter((x) => t > x).map((x) => line({ type: "event", t: x, kind: "number_jump", strength: 0.6, detail: "Wins: 0 -> 1" })),
-        ...(t > 40 ? [line({ type: "done", t, reason: "time" })] : []),
+        ...(t > w.doneAt ? [line({ type: "done", t, reason: "time" })] : []),
       ].join("\n"));
     },
     search_game_tree: () => text("[]"),
@@ -220,6 +220,7 @@ function storyWorld(shots: ReturnType<typeof planShot>[][], fix: (h: any) => obj
     upload_video: (a) => { if (a.kind === "clip") notes.push(a.clip.note); },
     ...over,
   });
+  w.doneAt = 900; // a planned run is long
   return { w, tools, bodies, notes, holds, looks, fixes, repairs: () => repairs };
 }
 
@@ -382,4 +383,39 @@ it("splitMoments: spans to part 0, no cut twice, balanced, in time order, max re
   expect(byVideo[2]!.filter((c) => c.span === 1)).toHaveLength(1);
   expect(byVideo[1]!.some((c) => c.span !== undefined)).toBe(false);
   expect(splitMoments([...plain, ...spans], 1, 12, () => 0, () => true)[0]).toHaveLength(5);
+});
+
+it("with stories a group is 3 videos; the batch stops after two groups without one", async () => {
+  setScanAllowed(true);
+  let n = 0;
+  const w = world({ "/api/videos/reserve": () => ({ videoId: `${++n}${VIDEO.slice(1)}`, isTrial: false }), upload_video: () => { throw 'http 409: {"error":"No upload in progress"}'; } });
+  await make(w, undefined, 9);
+  expect(w.count("director:start")).toBe(2);
+  expect(w.count("/api/videos/reserve")).toBe(6);
+});
+
+it("Studio closed mid-film: the plan is kept, no other is used, the user is told", async () => {
+  const t = storyWorld([[planShot("a", { step: "kill" }), planShot("b"), planShot("c")], abc("next")], undefined, 0, {
+    trigger_run: (a) => {
+      if (a.step.tool !== "kill") return "ok";
+      t.w.playing = false;
+      return "error: gone";
+    },
+  });
+  expect(await make(t.w)).toMatchObject({ stage: "failed", error: "Studio was closed or the play test was stopped. Open your game and try again." });
+  expect(loadCache(game.id)!.plans.map((p) => p.id)).toEqual(["p1", "p2"]);
+});
+
+it("the Director is done: no more shots are started", async () => {
+  const t = storyWorld([abc("a")]);
+  t.w.doneAt = 1;
+  expect(await make(t.w)).toMatchObject({ stage: "failed" });
+  expect(t.tools).toEqual([]);
+});
+
+it("splitMoments: a story keeps at most 12 clips, every shot's ends and the whole result", () => {
+  const cuts = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2].map((span, t) => ({ score: 1, t, span }));
+  const kept = splitMoments(cuts, 1, 12, () => 0, () => true)[0]!.map((c) => c.t);
+  expect(kept).toHaveLength(12);
+  expect(kept).toEqual(expect.arrayContaining([0, 4, 5, 9, 10, 11, 12, 13, 14]));
 });

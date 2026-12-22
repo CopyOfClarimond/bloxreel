@@ -1,6 +1,6 @@
 import { StoryPlanSchema, type Highlight, type StoryPlan } from "@bloxreel/shared";
 import { z } from "zod";
-import { call, DEFAULT_MODEL, obj, str } from "./call";
+import { call, obj, str, WRITER_MODEL } from "./call";
 import { amount, numbersIn } from "./check";
 import { PLAN_SYSTEM } from "./prompts/plan";
 import { HIGHLIGHT_JSON, indexText, readHighlight, sourcesText, wrap, type ScanIndex, type ScanSource } from "./scan";
@@ -50,7 +50,9 @@ function readStory(raw: unknown, sources: string[]): { ok: StoryPlan } | { error
   if (!from || !to || from.toLowerCase() === to.toLowerCase()) return { error: "say what the viewer sees at the start (from) and at the end (to); they must look very different" };
   const odds = p.data.shots.flatMap((x) => (x.oneIn ? [x.oneIn] : []));
   const proven = [...numbersIn(facts.map((f) => f.text).join(" ; ")).map(amount), ...odds, ...(odds.length ? [1] : [])]; // the "1" of "1 in 10,000"
-  const loose = numbersIn(`${p.data.premise} ; ${p.data.goal} ; ${p.data.problem} ; ${p.data.result}`).filter((x) => !proven.includes(amount(x)));
+  // Small counts in the notes (3 steps, 6 cuts) are not worth a paid rewrite: words on screen are proven again when the video is written.
+  const notes = numbersIn(`${p.data.goal} ; ${p.data.problem} ; ${p.data.result}`).filter((x) => !(Number(amount(x)) < 10));
+  const loose = [...numbersIn(p.data.premise), ...notes].filter((x) => !proven.includes(amount(x)));
   return loose.length ? { error: `the number ${loose.join(", ")} is in no fact with an exact quote` } : { ok: p.data };
 }
 
@@ -71,13 +73,14 @@ export async function findStories(cfg: BrainConfig, a: PlanInput): Promise<Story
   const deadline = Date.now() + 270_000;
   for (const last of [false, true]) {
     if (last && deadline - Date.now() < 60_000) break;
-    const out = await call(cfg, { name: "scanPlan", system: PLAN_SYSTEM, model: DEFAULT_MODEL, messages, jsonSchema, schema, maxTokens: 20_000, effort: "medium", timeoutMs: deadline - Date.now() });
+    const out = await call(cfg, { name: "scanPlan", system: PLAN_SYSTEM, model: WRITER_MODEL, messages, jsonSchema, schema, maxTokens: 20_000, effort: "medium", timeoutMs: deadline - Date.now() });
     const read = out.stories.slice(0, a.count).map((s) => readStory(s, sources));
     read.forEach((r, i) => { slots[last ? gaps[i] ?? slots.length : i] = "ok" in r ? r.ok : null; });
     gaps = read.flatMap((r, i) => ("error" in r ? [i] : []));
     const bad = read.flatMap((r, i) => ("error" in r ? [`story ${i + 1}: ${r.error}`] : []));
     if (bad.length) cfg.log?.(`plan refused: ${bad.join(" | ")}`);
-    if (!bad.length || last) break;
+    // A second paid read only when too few came through: repairing one story costs as much as planning one.
+    if (!bad.length || last || slots.filter(Boolean).length > bad.length) break;
     messages.push({ role: "assistant", content: JSON.stringify(out) }, { role: "user", content: `These were refused:\n- ${bad.join("\n- ")}\nThe other stories are kept. Return only these ones, in the same order, fixed or replaced by better ideas.` });
   }
   const seen = new Set<string>();

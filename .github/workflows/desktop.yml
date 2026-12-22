@@ -65,10 +65,21 @@ jobs:
           for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
             if [ -n "${!v}" ]; then printf '%s<<__EOF__\n%s\n__EOF__\n' "$v" "${!v}" >> "$GITHUB_ENV"; fi
           done
+      # A release without the server URL would ship an app that talks to localhost.
+      - name: Release builds need BLOXREEL_API
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          BLOXREEL_API: ${{ vars.BLOXREEL_API }}
+        run: |
+          if [ -z "$BLOXREEL_API" ]; then
+            echo "::error::Repository variable BLOXREEL_API is empty. Set it to the live site address (gh variable set BLOXREEL_API --body https://yourdomain.com), then run again."
+            exit 1
+          fi
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         id: tauri
         env:
-          # Server URL baked in at build time (users never see it). Default stays http://localhost:3100.
+          # Server URL baked in at build time (users never see it). Only pull request builds may leave it empty (localhost).
           BLOXREEL_API: ${{ vars.BLOXREEL_API }}
           # Signing is OPTIONAL. With no secrets the installers build unsigned (SmartScreen/Gatekeeper will warn).
           # Mac:     the APPLE_* secrets, passed on by the step above

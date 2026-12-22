@@ -1,4 +1,4 @@
-import { FREE, isDisposableEmail, isGameLocked, isPlanId, type PlanId } from "@bloxreel/shared";
+import { FREE, isDisposableEmail, isGameLocked, isPlanId, PLANS, type PlanId } from "@bloxreel/shared";
 import type { createAdminSupabase } from "@/lib/supabase/admin";
 
 type Db = NonNullable<ReturnType<typeof createAdminSupabase>>;
@@ -9,6 +9,22 @@ export async function currentPlan(db: Db, userId: string): Promise<PlanId | null
     .order("updated_at", { ascending: false }).limit(1).maybeSingle();
   if (error) throw new Error(`subscriptions read: ${error.message}`);
   return isPlanId(data?.plan) ? data.plan : null;
+}
+
+export const STORAGE_FULL = "Storage quota reached. Delete or reject waiting videos, or upgrade, to free up space.";
+
+/** Would `bytes` more go over the plan's storage? Without a plan, someone who had a paid or granted video keeps Starter's room. */
+export async function overStorage(db: Db, userId: string, bytes: number): Promise<boolean> {
+  const plan = await currentPlan(db, userId);
+  const { data: used, error } = await db.rpc("storage_used", { p_user: userId });
+  if (error) throw new Error(`storage_used: ${error.message}`);
+  let { storageGb }: { storageGb: number } = plan ? PLANS[plan] : FREE;
+  if (!plan) {
+    const paid = await db.from("credit_ledger").select("id").eq("user_id", userId).is("grant_id", null).neq("bucket", "trial").limit(1);
+    if (paid.error) throw new Error(`credit_ledger read: ${paid.error.message}`);
+    if (paid.data?.length) storageGb = PLANS.cheap.storageGb;
+  }
+  return Number(used ?? 0) + bytes > storageGb * 1024 ** 3;
 }
 
 /** Shown as is by the desktop app. */

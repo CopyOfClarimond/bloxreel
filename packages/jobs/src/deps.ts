@@ -184,6 +184,7 @@ export interface Db {
   approveVideo(userId: string, videoId: string, slotAt: number): Promise<ApproveResult>;
   /** Returns the new strike count. */
   addUploadStrike(userId: string): Promise<number>;
+  clearUploadStrikes(userId: string): Promise<void>;
   listClipKeys(videoId: string): Promise<{ clipId: string; key: string }[]>;
   /** editingBefore applies to 'uploading' videos that already have a recipe: the PC is still rendering those. */
   listStuckVideos(o: { processingBefore: number; recordingBefore: number; editingBefore: number }): Promise<VideoRow[]>;
@@ -201,6 +202,9 @@ export interface Db {
   clearProfile(userId: string): Promise<void>;
   listSoftDeletedUsers(beforeMs: number): Promise<string[]>;
   hardDeleteUser(userId: string): Promise<void>;
+  /** Subscriptions of deleted accounts that Paddle may still charge. */
+  listDeletedSubs(): Promise<{ userId: string; subId: string }[]>;
+  markSubCanceled(subId: string): Promise<void>;
 
   /** Plans charged in [fromMs, toMs): renewals, and paused plans that start again. */
   listRenewingSubs(fromMs: number, toMs: number): Promise<RenewingSub[]>;
@@ -217,6 +221,8 @@ export interface Db {
   listWinBackCandidates(fromMs: number, toMs: number): Promise<{ userId: string; email: string }[]>;
   getKillSwitch(): Promise<KillSwitch>;
   setKillSwitch(v: KillSwitch, reason: string): Promise<void>;
+  /** Takes back a stop the spend check set before beforeMs. One set by a person stays. */
+  clearSpendStop(beforeMs: number): Promise<void>;
 }
 
 export interface Storage {
@@ -278,6 +284,8 @@ export interface Deps {
   /** Accounts connected at Zernio itself. */
   zernioAccounts: { list(profileId: string): Promise<string[]>; remove(accountId: string): Promise<void> };
   sendEmail: SendEmail;
+  /** Cancels at Paddle at once. Returns when the subscription is cancelled, also if it already was. */
+  cancelSubscription(subId: string): Promise<void>;
   brain: Brain;
   logger: Logger;
   config: JobConfig;

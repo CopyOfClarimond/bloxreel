@@ -97,7 +97,8 @@ function build(plan: EditPlan, outPath: string, profile: Profile, simple: boolea
   const block = (b: TextBlock, pop = 0.4): string[] => (simple ? joinLines(b) : b).words.flatMap((w) => text({ ...w, text: escapeDrawtext(w.text) }, w.atS, b.endS, pop));
 
   const draw: string[] = plan.flashes.map((t) => `drawbox=x=0:y=0:w=iw:h=ih:color=white@0.45:t=fill:enable='between(t,${n(t)},${n(t + 0.05)})'`);
-  if (plan.hook) draw.push(...block(plan.hook, 0.5));
+  // The opening line is whole and nearly full size on frame 1: people decide there, and it is the cover of the post.
+  if (plan.hook) draw.push(...block(plan.hook, 0.12));
   for (const c of plan.counters) {
     const p = `clip((t-${n(c.startS)})/${n((c.endS - c.startS) * 0.88)},0,1)`;
     // A measured distance climbs evenly, like the game's own display; other numbers rush and settle.

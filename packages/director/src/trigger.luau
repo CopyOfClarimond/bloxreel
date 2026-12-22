@@ -220,7 +220,8 @@ if kind == "hold" then
 	_G.BLOXREEL_LOOK, _G.BLOXREEL_LOOKID = nil, nil
 	-- Whether the game's own view (a cooking view, a cutscene) is still open: the next shot must not start inside it.
 	local cam = workspace.CurrentCamera
-	return cam and cam.CameraType ~= Enum.CameraType.Custom and "ok game view" or "ok"
+	-- A game that always drives its own camera has no view to leave.
+	return _G.BLOXREEL_NORMALCAM and cam and cam.CameraType ~= Enum.CameraType.Custom and "ok game view" or "ok"
 elseif kind == "teleport" then
 	local target = findPlace(STEP.path)
 	local c = thePlayer() and thePlayer().Character
@@ -242,7 +243,16 @@ elseif kind == "button" then
 		for _, d in ipairs(gui and gui:GetDescendants() or {}) do
 			if d:IsA("GuiButton") and d.AbsoluteSize.X > 8 and shown(d, gui) then
 				local label = d:IsA("TextButton") and d.Text or ""
-				if string.lower(label) == want or string.lower(d.Name) == want then
+				-- many buttons write their text in a TextLabel child
+				local hit = string.lower(label) == want or string.lower(d.Name) == want
+				local bad = denied(label) or string.find(string.lower(label), "r$", 1, true) ~= nil
+				for _, l in ipairs(d:GetDescendants()) do
+					if l:IsA("TextLabel") and shown(l, gui) then
+						hit = hit or string.lower(l.Text) == want
+						bad = bad or denied(l.Text) or string.find(string.lower(l.Text), "r$", 1, true) ~= nil
+					end
+				end
+				if hit and not bad then
 					local p = d.AbsolutePosition
 					task.wait(0.25)
 					if (d.AbsolutePosition - p).Magnitude < 2 then
@@ -436,6 +446,6 @@ elseif kind == "report" then
 	if not w then
 		return "none"
 	end
-	return string.format("added=%d camera=%.1f guis=%d bars=%.3f", w.added, w.camera, w.guis, w.bars)
+	return string.format("added=%d camera=%.1f guis=%d bars=%.3f", w.added, _G.BLOXREEL_NORMALCAM and w.camera or 0, w.guis, w.bars) -- an always-own camera is no sign of anything
 end
 return "error: unknown step"

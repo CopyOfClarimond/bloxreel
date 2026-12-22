@@ -53,7 +53,7 @@ export async function getBilling(): Promise<{ data: BillingData; checkout: Check
   if (!u) redirect("/login?next=/app/billing");
   if (!admin) throw new Error("billing needs the service key"); // never show the sample data to a real user
   const [subs, settings, bal, prof, grants] = await Promise.all([
-    u.sb.from("subscriptions").select("plan,billing_interval,status,cancel_at_period_end,current_period_end,resumes_at").in("status", ["active", "past_due", "paused"]).order("updated_at", { ascending: false }).limit(1),
+    u.sb.from("subscriptions").select("plan,billing_interval,status,cancel_at_period_end,current_period_end,resumes_at").in("status", ["active", "past_due", "paused"]).order("cancel_at_period_end").order("updated_at", { ascending: false }).limit(1),
     u.sb.from("game_post_settings").select("per_day"),
     admin.rpc("credit_balance", { p_user: u.id }),
     admin.from("profiles").select("paddle_customer_id").eq("id", u.id).maybeSingle(),

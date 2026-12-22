@@ -170,17 +170,19 @@ export function storyState(filmed: boolean[], total: number): "open" | "good" | 
 /** Plays one highlight and measures it. now() is the Director's clock. */
 export async function playHighlight(h: Highlight, io: Io, recorded: Map<string, HValue>, now: () => number, judge: (measured: string, t0: number, t1: number) => boolean = worked): Promise<Played> {
   const t = { start: now(), measured: "" };
+  // steps that wait or play longer than h.seconds say must not be cut off
+  const len = Math.min(30, Math.max(h.seconds, h.steps.reduce((n, s) => n + (s.do === "play" || s.do === "wait" ? s.seconds : 0), 0)));
   try {
-    await io.trigger({ do: "hold", seconds: Math.min(60, h.seconds + 8) });
-    await io.trigger({ do: "watch", seconds: Math.min(40, h.seconds + 1) });
+    await io.trigger({ do: "hold", seconds: Math.min(60, len + 8) });
+    await io.trigger({ do: "watch", seconds: Math.min(40, len + 1) });
     t.start = now();
     await runSteps(h.steps, io, recorded);
-    await io.wait(Math.max(1, h.seconds + 1.4 - (now() - t.start)) * 1000);
+    await io.wait(Math.max(1, len + 1.4 - (now() - t.start)) * 1000);
     const end = now();
     t.measured = await io.trigger({ do: "report" });
     await runSteps(h.cleanup, io, recorded).catch(() => {});
     const bars = Math.min(0.2, Number(/bars=([\d.]+)/.exec(t.measured)?.[1] ?? 0));
-    const t1 = Math.min(end, t.start + h.seconds);
+    const t1 = Math.min(end, t.start + len);
     return { highlight: h, t0: t.start, t1, works: judge(t.measured, t.start, t1), measured: t.measured, bars };
   } catch (e) {
     if (!(e instanceof StepError)) throw e;
@@ -208,8 +210,8 @@ export async function scanGame(a: { mcp: Mcp; api: ScanApi; gameId: string; game
   // Without the script list there is nothing to plan stories from: such a cache is asked about again.
   if (same?.scripts.length) return same;
   const pick = (await a.api({ step: "pick", gameId: a.gameId, index })) as { scripts?: string[]; searches?: string[]; highlights?: unknown[] } | null;
-  const keep = (list: unknown[], read: string[]) => {
-    const c = HighlightCacheSchema.parse({ fingerprint: print, highlights: list, used: old?.used ?? [], scripts: read.filter((p) => p.length <= 300).slice(0, 30) });
+  const keep = (list: unknown[], read: string[], fingerprint = print) => {
+    const c = HighlightCacheSchema.parse({ fingerprint, highlights: list, used: old?.used ?? [], scripts: read.filter((p) => p.length <= 300).slice(0, 30) });
     saveCache(a.gameId, c); up(1); return c;
   };
   if (pick?.highlights) { // scanned lately: the server still has the answer
@@ -228,8 +230,10 @@ export async function scanGame(a: { mcp: Mcp; api: ScanApi; gameId: string; game
   const sources = await readSources(a.mcp, [...pick.scripts, ...more], full);
   up(0.5);
   const found = (await a.api({ step: "highlights", gameId: a.gameId, index: { ...full, hits: [], scripts: [] }, sources })) as { highlights?: unknown[] } | null;
-  if (!found) return null;
-  return keep(found.highlights ?? [], sources.map((s) => s.path));
+  const read = sources.map((s) => s.path);
+  // A failed look keeps the scripts for stories, without a fingerprint: the next run asks again.
+  if (!found?.highlights) return keep(same?.highlights ?? [], read, "");
+  return keep(found.highlights, read);
 }
 
 /** Fills the cache with stories to film until it has `need`. Unused ones stay for the next batch. */
@@ -238,10 +242,11 @@ export async function planStories(a: { mcp: Mcp; api: ScanApi; gameId: string; g
   if (!c?.scripts.length || c.plans.length >= a.need) return;
   const index = await collectIndex(a.mcp, a.game.slice(0, 100));
   const sources = await readSources(a.mcp, c.scripts, index);
-  for (let n = 0; n < 3 && c.plans.length < a.need; n++) {
+  // The two spare stories are not worth another paid call.
+  for (let n = 0; n < 3 && c.plans.length < (n ? a.need - 2 : a.need); n++) {
     const r = (await a.api({
       step: "plan", gameId: a.gameId, index: { ...index, hits: [], scripts: [] }, sources, highlights: c.highlights.filter((h) => h.note !== "broken"),
-      count: Math.min(4, a.need - c.plans.length), avoid: c.plans.map((p) => p.premise),
+      count: Math.min(6, a.need - c.plans.length), avoid: c.plans.map((p) => p.premise),
     })) as { plans?: unknown[] } | null;
     const fresh = (r?.plans ?? []).flatMap((p) => { const x = StoryPlanSchema.safeParse(p); return x.success ? [x.data] : []; });
     if (!fresh.length) return;

@@ -47,7 +47,7 @@ export async function setBlocked(input: unknown): Promise<Result> {
   if (!p.success) return { ok: false, message: "Bad request" };
   const { userId, blocked } = p.data;
   return run(blocked ? "admin.block" : "admin.unblock", userId, {}, async (db) => {
-    const { error } = await db.from("profiles").update({ blocked_at: blocked ? new Date().toISOString() : null }).eq("id", userId);
+    const { error } = await db.from("profiles").update(blocked ? { blocked_at: new Date().toISOString() } : { blocked_at: null, upload_strikes: 0 }).eq("id", userId);
     return error?.message ?? null;
   });
 }

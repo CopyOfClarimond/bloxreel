@@ -1,18 +1,87 @@
 # Launch: what to buy and where the keys go
 
-Everything below is bought once by the business owner, then the keys go in with one helper:
+## Before the keys (only the owner can)
+
+1. Choose the final name and domain. Buy the domain.
+2. Buy or upgrade everything in the tables below. Set a monthly spend limit where you can.
+3. Add the domain in Resend and copy its DNS records (and a DMARC record) into the domain.
+4. Legal: a lawyer checks the Terms and Privacy pages, name/trademark search, permission for the Roblox bacon avatar, DMCA agent, contract.
+5. Paddle (see "Paddle setup"). Paddle only approves a live site that shows pricing, terms, refund and privacy pages with the company details. So the domain and company details go live first.
+6. Be ready to log in to Supabase, Vercel, Trigger.dev, GitHub and the domain registrar.
+7. Paste the keys:
 
 ```
+powershell -ExecutionPolicy Bypass -File scripts\paste-keys.ps1
 powershell -ExecutionPolicy Bypass -File scripts\paste-keys.ps1 -Launch
 ```
 
-It asks for each key in turn: click "copy" on the site, press Enter. Type `s` to skip one. Keys are never shown.
-Then send them to the live site (sends every filled key, replacing old ones, then redeploys):
+The first command is for the Supabase and storage keys (skip it if they are already in). The second is for the launch keys.
+Click "copy" on the site, press Enter. Type `s` to skip one. Keys are never shown. Then say "keys are in".
 
-```
-powershell -ExecutionPolicy Bypass -File scripts\sync-vercel.ps1
-```
-Then tell Claude "launch keys are in" and it wires the rest (webhooks, job settings, rebuild of the app).
+**The script does not ask for these:**
+
+| Value | What to do |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL`, `R2_BUCKET` | Put them in `apps/web/.env.local` by hand |
+| `HASH_PEPPER` | It may already be on Vercel. Never make a new one if so. If there is none, see `docs/SETUP.md` section 7 |
+| `ZERNIO_WEBHOOK_SECRET` | Claude makes it (step 6) |
+| `NEXT_PUBLIC_POSTHOG_HOST` | Only for an EU PostHog project (the default is US) |
+| Turnstile secret | The script asks for it, but it also goes into Supabase Auth |
+| Google client secret | Goes into Supabase Auth with the client ID. The ID alone gives a broken button |
+| Sentry | Make the project in the US region. An EU address loses browser errors |
+
+## After "keys are in" (Claude does this)
+
+"OK" means: ask the owner first. "Login" means: the owner logs in first.
+
+| # | Do | Good when |
+|---|---|---|
+| 1 | `node scripts/launch-check.mjs` | It says READY |
+| 2 | `npm ci`, then `npm run typecheck`, `npm test`, `npm run lint`, `npm run build` | All pass |
+| 3 | Login. `npx supabase login`, `npx supabase link --project-ref <ref>`, `npx supabase migration list` | The list shows |
+| 4 | Back up the database, then `npx supabase db push` (see "Migration markers") | Both lists match |
+| 5 | OK. Supabase: private bucket `videos` (200 MB file limit), Auth settings (see "Supabase mail") | A code reaches an address that is not the owner's |
+| 6 | OK. Make the Zernio webhook (`docs/SETUP.md` section 6, must be v2). Save the secret as `ZERNIO_WEBHOOK_SECRET`, do not show it | A secret comes back |
+| 7 | `node scripts/sync-trigger.mjs`. Login, then in `packages/jobs`: `$env:TRIGGER_PROJECT_REF="proj_..."; npx trigger.dev@latest deploy` | 17 tasks, 10 schedules, a `dispatch` run works, one `render-trial` finds fonts and music |
+| 8 | Login. `scripts\sync-vercel.ps1 -NoDeploy`. Add the domain in Vercel and set DNS (grey cloud) | No key failed, `https://<domain>` opens safely |
+| 9 | `gh variable set BLOXREEL_API --body https://<domain>` (**before** any push to main) | `gh variable list` shows it |
+| 10 | OK. Merge `launch/bug-sweep` into main and push. If nothing deploys: `scripts\sync-vercel.ps1` | The new site is live, no "Demo" badge |
+| 11 | Watch the installer build (`gh run watch`) | `/download/BloxReel-Setup.exe` works logged out, the app opens `https://<domain>/link` |
+| 12 | Only now: turn on CAPTCHA in Supabase Auth with the Turnstile secret | Sign-in still works |
+| 13 | Owner signs up. Run `update public.profiles set is_admin = true where email = '<owner>'` | `/admin` opens |
+| 14 | Full test: sign up, link PC, film, upload, recipe, render, connect a social account, approve, post | The video is posted, stats show. If upload to Supabase fails, move to R2 |
+| 15 | Owner pays one real purchase, Claude checks it, owner refunds it | Unused videos expire after the refund |
+| 16 | Kill switch is off, Sentry gets a test error, alert mail arrives | All yes |
+
+### Migration markers
+
+If files were pasted into the SQL Editor before, `db push` will run them again. First check which are already there. In file order:
+table `profiles`; table `app_settings`; column `profiles.zernio_profile_id`; index `posts_status_slot`; column `games.studied_at`; column `lessons.weight`; function `claim_ai_intro`; table `rate_hits`; column `profiles.email_token`; function `plan_now`; table `batches` is **gone**; trigger `block_signups` on `auth.users`; function `ai_left` with "pack" in its text; column `social_accounts.connected_at`.
+For each one present: `npx supabase migration repair --status applied <version>`, then push again. `20261220000000` deletes four tables, so back up first.
+
+### Supabase mail
+
+Sign-in codes are sent by Supabase, not by our app. In Supabase > Auth:
+
+- Site URL `https://<domain>`, redirect `https://<domain>/auth/callback`.
+- Custom SMTP: Resend (copy the host, port and user from Resend > SMTP, the password is the Resend API key).
+- Email template shows the code `{{ .Token }}` and the link.
+- Code: 6 digits, 10 minutes.
+
+### Check these four by hand
+
+The check script cannot see them:
+
+1. What is really on Vercel and Trigger.dev.
+2. The GitHub variable `BLOXREEL_API`.
+3. The Supabase dashboard settings.
+4. Which migrations are applied.
+
+### Also know
+
+- Storage: the Privacy page says clips are on Cloudflare R2. While they are on Supabase that is not true. Move to R2 or fix the sentence before opening. After a move, delete `STORAGE_S3_ENDPOINT` on Vercel and Trigger.dev by hand (the scripts never delete keys).
+- The installer is not signed yet. A manual run of the desktop workflow, from any branch, replaces the public installer.
+- The download link only works logged out if the GitHub repo is public. Otherwise host the file and set `DESKTOP_DOWNLOAD_URL`.
 
 ## Must have to open
 
@@ -21,7 +90,7 @@ Then tell Claude "launch keys are in" and it wires the rest (webhooks, job setti
 | **Domain** (Cloudflare Registrar or Namecheap) | ~$10/yr | Buy it and point it at the site on Vercel | `NEXT_PUBLIC_SITE_URL` |
 | **Resend** | free to 3k emails/mo, then $20/mo | Add the domain and copy the DNS records it shows into the domain. Without this, sign-in codes reach only the account owner | `RESEND_API_KEY`, `EMAIL_FROM` |
 | **Paddle live** | 5% + 50c per sale, no monthly | See "Paddle setup" below | `PADDLE_API_KEY`, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN`, `PADDLE_WEBHOOK_SECRET`, the 9 `PADDLE_PRICE_*` |
-| **Anthropic** (console.anthropic.com) | pay per use, plan for ~$0.17 per video (one real test on 2026-12-22; older estimate was 8c) | Add $20 credit and set a monthly spend limit in the console | `ANTHROPIC_API_KEY` |
+| **Anthropic** (console.anthropic.com) | pay per use, plan for ~$0.33 per video (measured 2026-12-22: $0.19 to write it, the rest to plan it from the game's code) | Add $20 credit and set a monthly spend limit in the console | `ANTHROPIC_API_KEY` |
 | **Higgsfield** (AI intros on Pro and Studio) | pay per use, ~$0.50–1.50 per AI intro | Make an API key and add balance. Without it, live Paddle sells only Starter and packs: Pro and Studio cannot be bought | `HIGGSFIELD_KEY`, `HIGGSFIELD_SECRET` |
 | **Zernio** paid plan | $1–6 per connected social account/mo | Buy the paid plan (posting for more than 2 accounts) and make an API key | `ZERNIO_API_KEY` |
 | **Trigger.dev** | check the site | Project > Production > API Keys: copy the secret key | `TRIGGER_SECRET_KEY` (starts `tr_prod_`) |
@@ -59,10 +128,3 @@ Then tell Claude "launch keys are in" and it wires the rest (webhooks, job setti
 |---|---|---|---|
 | **Google sign-in** (Google Cloud) | free | Make a client ID ("Continue with Google" button) | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` |
 | **Apple Developer account** | $99/yr | Join, to sign the Mac app | none to paste, Claude wires it into the app build |
-
-## What Claude does after the keys are in
-
-1. Webhooks: Paddle and Zernio.
-2. Job settings on Trigger.dev.
-3. Rebuild of the app.
-4. One real test payment (the owner pays it), checked and then refunded.

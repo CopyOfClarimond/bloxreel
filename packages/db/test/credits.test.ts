@@ -94,6 +94,25 @@ describe("credits", () => {
     await expect(reserve(await uuid())).rejects.toThrow(/blocked/);
   });
 
+  it("a refund after the month is over: only past plain reservation, on the running plan or its own 35 days, once", async () => {
+    const g = await newGame(db, u);
+    const make = async (status: string) => (await svc("insert into videos(user_id, game_id, type, status) values ($1,$2,'progression',$3) returning id", [u, g, status]))[0].id as string;
+    const refund = async (v: string) => (await svc("select refund_video($1) as r", [v]))[0].r;
+    await grant(3, "plan", "old", days(1));
+    const [unused, filmed, late] = [await make("reserved"), await make("uploading"), await make("uploading")];
+    for (const v of [unused, filmed, late]) await reserve(v);
+    await svc("update credit_ledger set expires_at = now() - interval '1 minute' where ref = 'old'");
+    expect(await refund(unused)).toBe(true);
+    expect(await balance()).toEqual({}); // no rolling over
+    expect(await refund(late)).toBe(true); // no running plan: its own grant
+    expect(await refund(late)).toBe(false);
+    expect(await balance()).toEqual({ referral: 1 });
+    await grant(2, "plan", "new", days(30));
+    expect(await refund(filmed)).toBe(true);
+    expect(await refund(filmed)).toBe(false);
+    expect(await balance()).toEqual({ plan: 3, referral: 1 });
+  });
+
   it("storage_used ignores failed videos", async () => {
     const g = await newGame(db, u);
     await svc("insert into videos(user_id, game_id, type, bytes, status) values ($1,$2,'progression',100,'ready'), ($1,$2,'progression',50,'failed')", [u, g]);

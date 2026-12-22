@@ -5,12 +5,14 @@ const env: Record<string, string | undefined> = {
   PADDLE_PRICE_CHEAP_MONTHLY: "pri_cm", PADDLE_PRICE_PRO_YEARLY: "pri_py", PADDLE_PRICE_STUDIO_MONTHLY: "pri_sm", PADDLE_PRICE_STUDIO_YEARLY: "pri_sy", PADDLE_PRICE_PACK10: "pri_p10", PADDLE_PRICE_PACK30: "pri_p30",
 };
 const enqueue = vi.hoisted(() => vi.fn());
+const alarm = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({ captureMessage: alarm }));
 vi.mock("@/lib/env", () => ({ serverEnv: () => env }));
 vi.mock("@/lib/server/hooks", () => ({ enqueue }));
 vi.mock("@paddle/paddle-node-sdk", () => ({ Paddle: class {}, Environment: {} }));
 import { addMonth, classifyPrice, processPaddleEvent, priceFor, type PaddleEvt } from "./paddle";
 
-type S = { seen: Set<string>; subUpdatedAt: string | null; subUser: string | null; profileByCustomer: string | null; grants: any[]; upserts: any[]; updates: any[]; revoked: string[]; hadGrant: boolean; failGrant: boolean; readError: boolean };
+type S = { seen: Set<string>; subUpdatedAt: string | null; subUser: string | null; profileByCustomer: string | null; grants: any[]; upserts: any[]; updates: any[]; revoked: string[]; hadGrant: boolean; failGrant: boolean; readError: boolean; otherSub?: boolean };
 const state = (o: Partial<S> = {}): S => ({ seen: new Set(), subUpdatedAt: null, subUser: null, profileByCustomer: null, grants: [], upserts: [], updates: [], revoked: [], hadGrant: true, failGrant: false, readError: false, ...o });
 
 function fake(s: S) {
@@ -37,6 +39,9 @@ function fake(s: S) {
         eq: (_k: string, v: string) => { last = v; return b; },
         like: (_k: string, v: string) => { s.revoked.push(v); return b; },
         is: () => b,
+        in: () => b,
+        neq: () => { if (s.otherSub) rows = [{ id: "other" }]; return b; },
+        limit: () => b,
         maybeSingle: async () => {
           if (s.readError) return { data: null, error: { message: "read failed" } };
           if (table === "billing_events") return { data: s.seen.has(last) ? { event_id: last, occurred_at: "2026-12-12T00:00:00Z" } : null };
@@ -195,4 +200,12 @@ describe("processPaddleEvent", () => {
   it("unrelated event types are ignored", async () => {
     expect(await processPaddleEvent(fake(state()), evt({ eventType: "customer.created" }))).toBe("ignored");
   });
+});
+
+it("a second live subscription raises an alarm", async () => {
+  const sub = (id: string) => evt({ eventId: id, eventType: "subscription.created", data: { id, status: "active", items: [{ price: { id: "pri_cm" } }] } });
+  await processPaddleEvent(fake(state()), sub("sub_1"));
+  expect(alarm).not.toHaveBeenCalled();
+  await processPaddleEvent(fake(state({ otherSub: true })), sub("sub_2"));
+  expect(alarm).toHaveBeenCalledOnce();
 });

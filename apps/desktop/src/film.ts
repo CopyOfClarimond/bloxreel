@@ -26,6 +26,7 @@ const ASK_GAP_S = 4;
 const HIGHLIGHT_AT_S = 16; // the Director shows the place first, then the highlight starts
 const POLL_MS = 350; // a button press waits for this, so it sets the pace of the play
 const CAP_LAG_S = 0.14; // the first frame is this much later than the answer to "start" (measured on 40 camera cuts, 2026-12-16)
+const STUDIO_CLOSED = "Studio was closed or the play test was stopped. Open your game and try again.";
 export const uuid = () => crypto.randomUUID();
 export const wait = (ms: number, signal: AbortSignal) => new Promise<void>((res, rej) => {
   if (signal.aborted) return rej(new Error("Cancelled."));
@@ -263,9 +264,10 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
       }
     };
     /** One planned shot. Null: it did not show what it was planned for. A story gets one repair: an AI call takes minutes. */
-    const filmShot = async (shot: PlannedShot, recorded: Map<string, HValue>, story: { repairs: number }, result?: string): Promise<Played | null> => {
+    const filmShot = async (shot: PlannedShot, recorded: Map<string, HValue>, story: { repairs: number; failed: boolean }, result?: string): Promise<Played | null> => {
       const p = await look(shot, await attempt(shot, recorded), result);
       if (p.works) return p;
+      story.failed ||= !!p.error;
       if (!story.repairs || dirT() >= maxS * 0.6) {
         void invoke("log_error", { msg: `highlight ${shot.id}: ${p.error ?? p.measured}` });
         return null;
@@ -276,21 +278,31 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
       await runSteps(shot.cleanup, io, recorded).catch(() => {});
       // The setup runs again (the repaired one): he may stand somewhere else by now.
       const again = await look(shot, await attempt({ ...shot, setup: fixed.setup, steps: fixed.steps, cleanup: fixed.cleanup }, recorded), result);
+      story.failed ||= !!again.error;
       return again.works ? again : null;
     };
     const filmStories = async () => {
       await io.trigger({ do: "hold", seconds: 60 });
       await wait(1500, signal); // the Director finishes its step
+      const over = () => !!reader.feed("").done; // the Director ended its run: nothing more to film
+      /** A step that fails because Studio is gone is not the plan's fault: it goes back, and no other is used up. */
+      const studioGone = async (plan: (typeof cache & object)["plans"][number]) => {
+        const there = await mcp("get_studio_state", { studio_id: studio }).then((r) => textOf(r).includes("Client"), () => false);
+        if (there) return;
+        cache!.plans.unshift(plan);
+        saveCache(gameId, cache!);
+        throw new Error(STUDIO_CLOSED);
+      };
       for (let video = 0; video < g; video++) {
-        while (!stories[video] && cache!.plans.length && dirT() < maxS * 0.85) {
+        while (!stories[video] && cache!.plans.length && dirT() < maxS * 0.85 && !over()) {
           const plan = cache!.plans.shift()!;
           saveCache(gameId, cache!);
           const recorded = new Map<string, HValue>();
           const filmed: boolean[] = [];
           const mine: typeof spans = [];
-          const story = { repairs: 1 };
+          const story = { repairs: 1, failed: false };
           try {
-            while (storyState(filmed, plan.shots.length) === "open") {
+            while (storyState(filmed, plan.shots.length) === "open" && !over()) {
               const shot = plan.shots[filmed.length]!;
               const p = await filmShot(shot, recorded, story, filmed.length === plan.shots.length - 1 ? plan.result : undefined);
               filmed.push(!!p);
@@ -303,7 +315,10 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
           } catch (e) {
             if (signal.aborted || errText(e) === DISK_FULL) throw e;
             void invoke("log_error", { msg: `story ${plan.id}: ${errText(e)}` });
+            if (!(e instanceof StepError)) await studioGone(plan);
           }
+          // a failed step comes back as a StepError, also when Studio is simply closed
+          if (story.failed && storyState(filmed, plan.shots.length) === "bad") await studioGone(plan);
           if (storyState(filmed, plan.shots.length) === "good") {
             spans.push(...mine);
             stories[video] = {
@@ -353,7 +368,7 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
     try {
       if (planned) {
         await pause(PLAN_START_S * 1000);
-        await filmStories().catch((e) => { if (signal.aborted || errText(e) === DISK_FULL) throw e; void invoke("log_error", { msg: `story: ${errText(e)}` }); });
+        await filmStories().catch((e) => { if (signal.aborted || [DISK_FULL, STUDIO_CLOSED].includes(errText(e))) throw e; void invoke("log_error", { msg: `story: ${errText(e)}` }); });
         endS = 0; // no free play: a video without a story is not made (pipeline.ts)
       }
       while (endS > 0) {
@@ -379,7 +394,7 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
       await stopCap();
     } catch (e) {
       // A late failure keeps the footage that is already on disk.
-      if (signal.aborted || errText(e) === DISK_FULL || !recs.length) throw e;
+      if (signal.aborted || [DISK_FULL, STUDIO_CLOSED].includes(errText(e)) || !recs.length) throw e;
       void invoke("log_error", { msg: `recording ended early: ${errText(e)}` });
       await stopCap().catch(() => {}); // does nothing unless a segment is still recording
     }

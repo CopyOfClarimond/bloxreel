@@ -7,7 +7,12 @@ import { enqueue, runBrain } from "@/lib/server/hooks";
 import { fallbackRecipe, fetchGameInfo, pickTrack, rankLessons, type MomentRow } from "@/lib/server/recipe";
 import { UUID_RE } from "@/lib/server/uploads";
 import { createAdminSupabase } from "@/lib/supabase/admin";
-import { FilmedPlanSchema, isPlanId, type MomentSignal } from "@bloxreel/shared";
+import { AI_CAPS_USD, FilmedPlanSchema, isPlanId, type MomentSignal } from "@bloxreel/shared";
+
+async function outOfAi(db: NonNullable<ReturnType<typeof createAdminSupabase>>, userId: string): Promise<boolean> {
+  const { data, error } = await db.rpc("ai_left", { p_user: userId, p_caps: AI_CAPS_USD });
+  return !error && data != null && Number(data) <= 0.02; // unknown = keep the refund
+}
 
 /** The story is written and criticised here: up to four AI calls, 240 s at most (packages/brain story.ts). */
 export const maxDuration = 300;
@@ -86,6 +91,7 @@ export const POST = desktopRoute({
     const stats = (body.facts?.stats ?? []).slice(0, 20);
 
     const recentPremises = (recent ?? []).map((r) => (r.recipe as { hookText?: string } | null)?.hookText).filter((h): h is string => !!h);
+    let noBudget = false;
     const planned = await runBrain("plan", {
       game: { name: gameName, genre: text("genre"), description: text("description"), mechanics: list("mechanics"), currencies: list("currencies"), rarityWords: list("rarityWords") },
       lessons: rankLessons(lessons ?? []),
@@ -96,12 +102,14 @@ export const POST = desktopRoute({
       facts: body.facts && { stats, seconds: body.facts.seconds },
       frames,
       storyPlan: body.plan,
-    }, userId, v.id).catch((e) => {
+    }, userId, v.id, () => { noBudget = true; }).catch((e) => {
+      if ((e as { kind?: string }).kind === "budget") noBudget = true;
       Sentry.captureException(e);
       return null; // brain down: plain fact edit instead of a 500
     });
-    // Filmed for a story: a plain fact edit of it is not worth a credit. The desktop refunds.
-    if (!planned && body.plan) return fail(422, "We could not make a good story from this recording. Your video credit is back, so please try again.");
+    // Filmed for a story: a plain fact edit of it is not worth a credit. The desktop refunds. Not when the month's AI money is the
+    // reason (the day's or the video's cap is not): then nobody gets a story this month, and the plain edit is what there is.
+    if (!planned && body.plan && !(noBudget && (await outOfAi(db, userId)))) return fail(422, "We could not make a good story from this recording. Your video credit is back, so please try again.");
     const recipe = planned ?? fallbackRecipe(moments, gameName, videoType, stats, recentPremises);
     // The server picks the track from the game's music vibe; the brain always says "auto".
     recipe.music.trackId = pickTrack((profile.contentSettings as { music?: string } | undefined)?.music);

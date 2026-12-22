@@ -103,12 +103,14 @@ describe("stories", () => {
     };
     await scanGame({ mcp, api, gameId: "s1", game: "G" });
     expect(loadCache("s1")!.scripts).toEqual(["A.Config"]);
-    await planStories({ mcp, api, gameId: "s1", game: "G", need: 3 });
-    expect(bodies.map((b) => [b.count, b.avoid])).toEqual([[3, []], [2, ["P1"]], [1, ["P1", "P2"]]]);
+    await planStories({ mcp, api, gameId: "s1", game: "G", need: 5 });
+    expect(bodies.map((b) => [b.count, b.avoid])).toEqual([[5, []], [4, ["P1"]], [3, ["P1", "P2"]]]);
     expect(loadCache("s1")!.plans.map((p) => p.id)).toEqual(["p1", "p2"]);
     await planStories({ mcp, api, gameId: "s1", game: "G", need: 2 });
+    n = 1;
+    await planStories({ mcp, api, gameId: "s1", game: "G", need: 4 }); // 3 of 4: one call, the spare is not chased
     await planStories({ mcp, api, gameId: "none", game: "G", need: 2 });
-    expect(bodies).toHaveLength(3);
+    expect(bodies).toHaveLength(4);
   });
 });
 
@@ -177,4 +179,23 @@ it("a view the last shot left open is left, or played to its end", async () => {
   expect(await run({ press: "Leave" })).toEqual(["Leave"]);
   expect(await run({ plays: 2 })).toEqual(["Leave", "Exit", "Close", "play", "play"]);
   expect(await run({})).toHaveLength(8); // never for ever
+});
+
+it("a failed highlight look keeps the scripts and is asked again", async () => {
+  const steps: string[] = [];
+  const mcp = async (tool: string, a: Record<string, unknown>) => tool === "script_read" ? "     1→return {}" : a.instance_type === "LuaSourceContainer" ? JSON.stringify([{ fullPath: "A.Config" }]) : tool === "script_grep" ? "" : "[]";
+  const api = async (b: any) => { steps.push(b.step); return b.step === "pick" ? { scripts: ["A.Config"], searches: [] } : {}; };
+  expect((await scanGame({ mcp, api, gameId: "f1", game: "G" }))!.scripts).toEqual(["A.Config"]);
+  await scanGame({ mcp, api, gameId: "f1", game: "G" });
+  expect(steps).toEqual(["pick", "highlights", "pick", "highlights"]);
+});
+
+it("a shot lasts as long as its play and wait steps, at most 30 s", async () => {
+  const run = async (seconds: number) => {
+    let t = 0;
+    const io = { trigger: async () => "ok", press: async () => {}, wait: async (ms: number) => void (t += ms / 1000), play: async (s: number) => void (t += s) };
+    return (await playHighlight(H("x", null, { steps: [{ do: "play", seconds }, { do: "wait", seconds: Math.min(seconds, 5) }, { do: "wait", seconds: seconds > 20 ? 20 : 0 }] }), io, new Map(), () => t)).t1;
+  };
+  expect(await run(5)).toBe(10);
+  expect(await run(25)).toBe(30);
 });

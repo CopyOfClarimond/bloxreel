@@ -11,7 +11,7 @@ const h = vi.hoisted(() => ({
   brain: vi.fn(async (): Promise<unknown> => null),
   info: vi.fn(async (): Promise<unknown> => null),
   game: null as any,
-  rpc: vi.fn(async () => ({ error: null })),
+  rpc: vi.fn(async (): Promise<{ error: null; data?: number }> => ({ error: null })),
   video: null as any,
   moments: [] as any[],
   writes: [] as { table: string; patch: any }[],
@@ -91,6 +91,20 @@ describe("POST /api/videos/recipe", () => {
     expect(h.writes).toEqual([]);
     expect(h.enqueue).not.toHaveBeenCalled();
     expect((await POST(req({ videoId: V }))).status).toBe(200);
+  });
+  it("a plan with the month's AI money gone gets the plain edit; a day or video cap keeps the 422", async () => {
+    const plan = { premise: "p", goal: "g", problem: "o", result: "r", facts: [], shots: [] };
+    const refused = async (...a: any[]) => { a[4](); return null; };
+    h.brain.mockImplementation(refused);
+    h.rpc.mockResolvedValueOnce({ error: null, data: 5 });
+    expect((await POST(req({ videoId: V, plan }))).status).toBe(422);
+    h.brain.mockRejectedValueOnce(Object.assign(new Error("used up"), { kind: "budget" }));
+    h.rpc.mockResolvedValueOnce({ error: null, data: 5 });
+    expect((await POST(req({ videoId: V, plan }))).status).toBe(422);
+    h.rpc.mockResolvedValueOnce({ error: null, data: 0.01 });
+    expect((await POST(req({ videoId: V, plan }))).status).toBe(200);
+    expect(h.rpc).toHaveBeenLastCalledWith("ai_left", expect.objectContaining({ p_user: "u" }));
+    expect(h.writes.find((w) => w.table === "videos")!.patch.recipe).toBeTruthy();
   });
   it("uses the brain's recipe and gives it notes, frames in order and facts", async () => {
     const C2 = "33333333-3333-4333-8333-333333333333";

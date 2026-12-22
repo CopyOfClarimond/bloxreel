@@ -32,6 +32,11 @@ export const POST = route({
 
     const { data: p } = await db.from("profiles").select("paddle_customer_id, blocked_at, deleted_at").eq("id", userId).maybeSingle();
     if (!p || p.blocked_at || p.deleted_at) return fail(403, "Forbidden");
+    if ("plan" in body) {
+      const { data: live, error } = await db.from("subscriptions").select("id").eq("user_id", userId).in("status", ["active", "past_due", "paused"]).limit(1);
+      if (error) return unavailable();
+      if (live.length) return fail(409, "You already have a plan. Change it on the Billing page.");
+    }
     await db.from("profiles").update({ adult_confirmed_at: new Date().toISOString() }).eq("id", userId).is("adult_confirmed_at", null);
 
     const txn = await paddle.transactions.create({

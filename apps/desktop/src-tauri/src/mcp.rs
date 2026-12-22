@@ -99,10 +99,13 @@ fn exec_ok(t: &Templates, args: &Value) -> bool {
     let text = |k: &str| o.and_then(|o| o.get(k)).and_then(Value::as_str);
     let code = text("code");
     let step = code.is_some_and(|c| template_ok(c, &t.trigger, "STEP", "STEP"));
-    // A highlight step may also run on the Server of the play session.
+    // On the Server of the play session: the server steps, and teleport (streaming maps). One kind= only: the last one wins in Luau.
+    let server = code.and_then(|c| c.lines().find(|l| l.starts_with("STEP = {"))).is_some_and(|l| {
+        l.matches("kind=").count() == 1 && ["fire_client", "fire_bindable", "set_attribute", "teleport"].iter().any(|k| l.starts_with(&format!("STEP = {{kind=\"{k}\"")))
+    });
     text("studio_id").is_some() && match text("datamodel_type") {
         Some("Client") => step || code.is_some_and(|c| luau_allowed(t, c)),
-        Some("Server") => step,
+        Some("Server") => step && server,
         _ => false,
     }
 }
@@ -445,6 +448,7 @@ fn step_line(step: &Value) -> Result<(&'static str, String), String> {
             ("Client", format!("kind=\"fire_server\",path={},args={{{}}}", lua_str(&path("remote")?), args()?))
         }
         "fire_bindable" => {
+            if step.get("args").is_some_and(any_denied) { return Err("argument refused".into()); }
             let dm = match step.get("side").and_then(Value::as_str) { Some("server") => "Server", Some("client") => "Client", _ => return Err("bad side".into()) };
             (dm, format!("kind=\"fire_bindable\",path={},args={{{}}}", lua_str(&path("event")?), args()?))
         }
@@ -490,7 +494,18 @@ fn trigger_code(t: &Templates, step: &Value) -> Result<(&'static str, String), S
 pub async fn trigger_run(st: State<'_, McpState>, studio_id: String, step: Value) -> Result<String, String> {
     let t = st.templates.as_ref().map_err(|e| format!("director unavailable: {e}"))?;
     let (dm, code) = trigger_code(t, &step)?;
-    let r = call_inner(&st, "execute_luau", json!({ "code": code, "datamodel_type": dm, "studio_id": studio_id })).await?;
+    let answer = run_step(&st, &code, dm, &studio_id).await?;
+    // Streaming maps: the client does not have a far place yet, the server does.
+    if step["do"] == "teleport" && answer.trim() == "error: no such place" {
+        let answer = run_step(&st, &code, "Server", &studio_id).await?;
+        tokio::time::sleep(Duration::from_secs(1)).await; // the area loads
+        return Ok(answer);
+    }
+    Ok(answer)
+}
+
+async fn run_step(st: &McpState, code: &str, dm: &str, studio_id: &str) -> Result<String, String> {
+    let r = call_inner(st, "execute_luau", json!({ "code": code, "datamodel_type": dm, "studio_id": studio_id })).await?;
     Ok(r["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("\n"))
 }
 
@@ -532,6 +547,7 @@ mod tests {
             json!({ "do": "teleport", "to": "ServerStorage.DataStore" }),
             json!({ "do": "fire_client", "remote": "A.B", "args": [{ "$": "function" }] }),
             json!({ "do": "press", "text": "Buy Robux" }),
+            json!({ "do": "fire_bindable", "event": "A.B", "side": "server", "args": ["PurchaseItem"] }),
             json!({ "do": "hold", "seconds": 999 }),
             json!({ "do": "prompt" }),
             json!({ "do": "prompt", "text": "Buy Robux" }),
@@ -606,6 +622,8 @@ mod tests {
         ] {
             let (dm, code) = trigger_code(&t, &s).unwrap();
             guards(&t, &code, dm, "STEP");
+            // Of the client steps only teleport may also run on the server.
+            assert_eq!(exec_ok(&t, &args(&code, "Server")), dm == "Server" || s["do"] == "teleport", "{s}");
         }
     }
     #[test]

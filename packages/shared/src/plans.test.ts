@@ -10,8 +10,9 @@ it("is the owner's table", () => {
   expect(row("aiVideosPerMonth")).toEqual([0, 3, 6]);
   expect(row("maxGames")).toEqual([2, 3, Infinity]);
   expect(row("socialSets")).toEqual([1, 1, 2]);
-  expect(row("aiCapUsd")).toEqual([3, 8, 16]);
-  expect(FREE).toEqual({ videos: 3, maxGames: 1 });
+  expect(row("aiCapUsd")).toEqual([12, 22, 42]);
+  expect(FREE).toEqual({ videos: 3, maxGames: 1, storageGb: 2 });
+  expect(row("storageGb")).toEqual([5, 10, 20]);
   expect(AI_CAPS_USD.free).toBe(2);
 });
 

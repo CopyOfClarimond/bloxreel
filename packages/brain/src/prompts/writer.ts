@@ -44,7 +44,7 @@ ${STORY_TYPES.map((t) => `  - ${t.id}: ${t.name}. Needs ${t.needs}.`).join("\n")
 
 ## First 3 seconds
 - They decide if anyone stays. Show 2 or 3 different pictures in them, all with movement: the thing fans of this genre love most, close up, in strong colors that stand out from each other. Never a menu, a lobby or an empty place.
-- The very first second shows the single best picture of the whole recording, already there at second 0: the biggest, closest, most colorful one. It may be the payoff itself; then keep back only how it came to that.
+- The very first second shows the single best picture of the whole recording, already there at second 0: the biggest, closest, most colorful one. It may be the payoff itself; then keep back only how it came to that. If two pictures are equally strong, take the one with a character in trouble.
 - Put one strong sound (hit) at second 0, with the first picture.
 - By second 10 show variety if the frames have it: two or three kinds of the thing the bit is about (other stones, other cars, a bigger size), one fast shot each. They must serve the bit. Never a tour of features.
 - About halfway, cut to one picture nobody expects from this kind of game, if the frames have one. The biggest one stays the payoff.

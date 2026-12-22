@@ -131,6 +131,10 @@ export class FakeDb implements Db {
   async deleteTrash(id: number) { this.trash = this.trash.filter((t) => t.id !== id); }
   async grantYearlyCredits() { return 0; }
   async addUploadStrike() { return ++this.strikes; }
+  async clearUploadStrikes() { this.strikes = 0; }
+  deletedSubs: { userId: string; subId: string }[] = [];
+  async listDeletedSubs() { return this.deletedSubs; }
+  async markSubCanceled(subId: string) { this.deletedSubs = this.deletedSubs.filter((s) => s.subId !== subId); }
   async listClipKeys() { return this.clips; }
   async listStuckVideos() { return this.stuck; }
   async listOldRawClips() { return this.oldClips; }
@@ -152,7 +156,12 @@ export class FakeDb implements Db {
   async listUnpaidTrialVideos() { return this.unpaidTrials; }
   async listWinBackCandidates() { return this.winBack; }
   async getKillSwitch() { return this.kill; }
-  async setKillSwitch(v: KillSwitch) { this.kill = v; }
+  killReason = "";
+  killAt = 0;
+  async setKillSwitch(v: KillSwitch, reason: string) { this.kill = v; this.killReason = reason; this.killAt = this.now(); }
+  async clearSpendStop(before: number) {
+    if (this.kill === "batches" && this.killReason.startsWith("daily AI spend ") && this.killAt < before) this.kill = "none";
+  }
 }
 
 export class FakeAdapter implements PlatformAdapter {
@@ -194,6 +203,7 @@ export function makeDeps(over: Partial<Deps> = {}) {
     platforms: { tiktok: adapter, youtube: new FakeAdapter("youtube"), instagram: new FakeAdapter("instagram") },
     deleteSocialProfile: async () => {},
     zernioAccounts: { list: async () => [], remove: async () => {} },
+    cancelSubscription: async () => {},
     sendEmail: async (template, to, data, unsubToken) => { sent.push({ template, to, data, unsubToken }); },
     brain: { writePostCopy: async () => {} },
     logger: { info() {}, warn() {}, error() {} },

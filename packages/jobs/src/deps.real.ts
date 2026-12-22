@@ -245,6 +245,9 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
     async addUploadStrike(userId) {
       return Number(must(await s.rpc("add_upload_strike", { p_user: userId }), "add_upload_strike"));
     },
+    async clearUploadStrikes(userId) {
+      ok(await s.from("profiles").update({ upload_strikes: 0 }).eq("id", userId), "clearUploadStrikes");
+    },
     async listClipKeys(videoId) {
       const r = await s.from("moments").select("id, clip_key").eq("video_id", videoId);
       return must(r, "listClipKeys").map((m) => ({ clipId: m.id as string, key: m.clip_key as string }));
@@ -294,6 +297,14 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
       // Cascades from auth.users through profiles to every user table; trial_claims and billing_events stay.
       const r = await s.auth.admin.deleteUser(userId);
       if (r.error) throw new Error(`hardDeleteUser: ${r.error.message}`);
+    },
+
+    async listDeletedSubs() {
+      const rows = await allRows((f, t) => s.from("subscriptions").select("user_id, paddle_subscription_id, profiles!inner(deleted_at)").in("status", ["active", "past_due", "paused"]).not("profiles.deleted_at", "is", null).order("id").range(f, t), "listDeletedSubs");
+      return rows.map((r) => ({ userId: r.user_id as string, subId: r.paddle_subscription_id as string }));
+    },
+    async markSubCanceled(subId) {
+      ok(await s.from("subscriptions").update({ status: "canceled" }).eq("paddle_subscription_id", subId), "markSubCanceled");
     },
 
     async listRenewingSubs(fromMs, toMs) {
@@ -401,6 +412,13 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
       ok(await s.from("app_settings").upsert({ key: "kill_switch", value: v, reason, updated_at: iso(now()) }), "setKillSwitch");
       await s.from("audit_log").insert({ user_id: null, action: "kill_switch_set", meta: { value: v, reason } });
     },
+    async clearSpendStop(beforeMs) {
+      // The reason says who set it: the spend check writes "daily AI spend ...", the admin page "admin <id>". One write, so a person's
+      // change in between wins.
+      const rows = must(await s.from("app_settings").update({ value: "none", reason: "spend stop ended", updated_at: iso(now()) })
+        .eq("key", "kill_switch").eq("value", "batches").like("reason", "daily AI spend %").lt("updated_at", iso(beforeMs)).select("key"), "clearSpendStop");
+      if (rows.length) await s.from("audit_log").insert({ user_id: null, action: "kill_switch_set", meta: { value: "none", reason: "spend stop ended" } });
+    },
   };
 }
 
@@ -494,6 +512,29 @@ export function editorAssets(trackId: string, dirs = [process.env.EDITOR_ASSETS_
   return { fontPath: join(dir, "fonts", "font.ttf"), musicPath: existsSync(music) ? music : undefined, sfxDir: join(dir, "sfx") };
 }
 
+// ---------- Paddle ----------
+// Plain REST: jobs need this one call, not the SDK. PADDLE_API_KEY and PADDLE_ENV must be set in Trigger.dev too.
+export async function cancelSubscription(subId: string): Promise<void> {
+  const env = need("PADDLE_ENV"); // guessing the sandbox would call a live subscription "not there"
+  const base = env === "production" ? "https://api.paddle.com" : "https://sandbox-api.paddle.com";
+  const key = need("PADDLE_API_KEY");
+  const call = async (method: string, path: string, body?: object) => {
+    const r = await fetch(`${base}/subscriptions/${encodeURIComponent(subId)}${path}`, {
+      method, headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(30_000),
+    });
+    // Gone at the live API = nothing to charge. In the sandbox it may just be the wrong environment.
+    if (r.status === 404 && env === "production") return { data: { status: "canceled", scheduled_change: null } };
+    if (!r.ok) throw new Error(`paddle ${method} subscription: ${r.status}`);
+    return (await r.json()) as { data: { status: string; scheduled_change: object | null } };
+  };
+  const { data } = await call("GET", "");
+  if (data.status === "canceled") return;
+  // Paddle keeps one planned change. A paused one is cancelled directly (developer.paddle.com, cancel a subscription), so a failed
+  // cancel leaves its resume date alone.
+  if (data.scheduled_change && data.status !== "paused") await call("PATCH", "", { scheduled_change: null });
+  await call("POST", "/cancel", { effective_from: "immediately" });
+}
+
 // ---------- Platforms (Zernio), mail, brain ----------
 // Without ZERNIO_API_KEY the adapters are never called: config.postingEnabled is false and the logic skips posting.
 export const zernioConfigured = () => !!process.env.ZERNIO_API_KEY;
@@ -578,7 +619,7 @@ export function realDeps(): Deps {
     postingEnabled: zernioConfigured(),
   };
   return {
-    db: makeDb(s), storage: makeStorage(), media: makeMedia(), platforms: makePlatforms(), deleteSocialProfile, zernioAccounts,
+    db: makeDb(s), storage: makeStorage(), media: makeMedia(), platforms: makePlatforms(), deleteSocialProfile, zernioAccounts, cancelSubscription,
     sendEmail: makeSendEmail(), brain: makeBrain(s), logger, config, now: Date.now,
   };
 }

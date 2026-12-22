@@ -38,7 +38,7 @@ export function toTemplateProps(template: string, data: D, site: string, now = D
         dashboardUrl: app(),
       };
     case "spend_alert":
-      return { spentUsd: num(data.spendUsd), limitUsd: num(data.alertUsd), dashboardUrl: `${site}/admin` };
+      return { spentUsd: num(data.spendUsd), limitUsd: num(data.alertUsd), stopped: data.killSwitchSet === true, dashboardUrl: `${site}/admin` };
     case "payment_failed":
       return { updateCardUrl: app("/billing") };
     case "account_deleted":

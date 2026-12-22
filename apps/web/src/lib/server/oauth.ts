@@ -81,7 +81,7 @@ export async function syncAccounts(db: Db, zc: ZernioClient, userId: string, pro
   const { data, error } = await db
     .from("social_accounts")
     .upsert(
-      keep.map(({ a, set }) => ({ user_id: userId, platform: a.platform, platform_user_id: a.platformUserId, zernio_account_id: a.id, handle: a.username.slice(0, 100) || null, status: "active", set_no: set })),
+      keep.map(({ a, set }) => ({ user_id: userId, platform: a.platform, platform_user_id: a.platformUserId, zernio_account_id: a.id, handle: a.username.slice(0, 100) || null, status: "active", set_no: set, connected_at: new Date().toISOString() })),
       { onConflict: "user_id,platform,platform_user_id" },
     )
     .select("id, platform, set_no");

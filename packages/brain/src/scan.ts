@@ -1,6 +1,6 @@
 import { CAMERA_HINTS, DENY, HighlightSchema, type Highlight } from "@bloxreel/shared";
 import { z } from "zod";
-import { call, DEFAULT_MODEL, DIRECTOR_MODEL, obj, str, strArr } from "./call";
+import { call, DIRECTOR_MODEL, obj, str, strArr, WRITER_MODEL } from "./call";
 import { HIGHLIGHTS_SYSTEM, PICK_SYSTEM, REPAIR_SYSTEM, SEE_SYSTEM } from "./prompts/scan";
 import type { BrainConfig } from "./types";
 
@@ -67,7 +67,7 @@ export const sourcesText = (sources: ScanSource[]) => {
 export async function pickScripts(cfg: BrainConfig, index: ScanIndex): Promise<{ scripts: string[]; searches: string[] }> {
   const known = new Set(index.scripts.map((s) => s.path));
   const out = await call(cfg, {
-    name: "scanPick", system: PICK_SYSTEM, model: DEFAULT_MODEL,
+    name: "scanPick", system: PICK_SYSTEM, model: WRITER_MODEL,
     content: `${wrap(indexText(index))}\n\nPick the scripts to read.`,
     jsonSchema: obj({ scripts: strArr, searches: strArr }), schema: z.object({ scripts: z.array(z.string()), searches: z.array(z.string()) }), maxTokens: 6000, effort: "medium", timeoutMs: 120_000,
   });
@@ -88,7 +88,7 @@ export async function findHighlights(cfg: BrainConfig, index: ScanIndex, sources
   const deadline = Date.now() + 270_000;
   for (const last of [false, true]) {
     if (last && deadline - Date.now() < 60_000) break;
-    const out = await call(cfg, { name: "scanHighlights", system: HIGHLIGHTS_SYSTEM, model: DEFAULT_MODEL, messages, jsonSchema, schema, maxTokens: 20_000, effort: "high", timeoutMs: deadline - Date.now() });
+    const out = await call(cfg, { name: "scanHighlights", system: HIGHLIGHTS_SYSTEM, model: WRITER_MODEL, messages, jsonSchema, schema, maxTokens: 20_000, effort: "high", timeoutMs: deadline - Date.now() });
     const read = out.highlights.slice(0, 8).map(readHighlight);
     good = read.flatMap((r) => ("ok" in r ? [r.ok] : []));
     const bad = read.flatMap((r, i) => ("error" in r ? [`highlight ${i + 1}: ${r.error}`] : []));
@@ -118,7 +118,7 @@ export type RepairInput = { highlight: Highlight; measured: string; errors: stri
 /** Step 3: did it really play? If not, one corrected version. */
 export async function repairHighlight(cfg: BrainConfig, a: RepairInput): Promise<{ works: boolean; reason: string; highlight: Highlight }> {
   const out = await call(cfg, {
-    name: "scanRepair", system: REPAIR_SYSTEM, model: DEFAULT_MODEL,
+    name: "scanRepair", system: REPAIR_SYSTEM, model: WRITER_MODEL,
     content: [
       { type: "text", text: `Highlight:\n${JSON.stringify(a.highlight)}\n\nMeasured: ${a.measured}\n\n${wrap(`Console errors:\n${a.errors.slice(0, 10).map((e) => e.slice(0, 300)).join("\n") || "none"}\n\n${sourcesText(a.sources.slice(0, 8))}`)}\n\nStills, in order:` },
       ...a.stills.slice(0, SCAN_LIMITS.stills).map((data) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } })),

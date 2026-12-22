@@ -178,7 +178,7 @@ export function planEdit(recipe: Recipe, clips: Record<string, ClipInfo>, assets
   const sep = assets.sfxDir?.includes("\\") ? "\\" : "/"; // Windows \\?\ paths take no forward slash
   return {
     totalS, segments, assets, counters, musicFromS,
-    hook: block(recipe.hookText, { size: 122, maxLines: 3, accent: GOLD, startS: 0, endS: hookEnd, gapS: 0.05, top: () => HOOK_Y }),
+    hook: block(recipe.hookText, { size: 122, maxLines: 3, accent: GOLD, startS: 0, endS: hookEnd, gapS: 0, top: () => HOOK_Y }),
     lines: lines.map(({ words, startS, endS }) => ({ words, startS, endS })),
     nameTag: showTag ? block(name, { size: 88, maxLines: 2, color: GOLD, startS: tagStart, endS: totalS + 1, gapS: 0, top: (h) => (tagLow ? LOW_TAG_BOTTOM - 88 * (0.25 + STROKE) - h : PREMISE_Y) }) : undefined,
     flashes: effects.filter((e) => e.id === "boom" || e.id === "hit").map((e) => e.atS),
