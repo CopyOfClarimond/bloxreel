@@ -16,7 +16,7 @@ export const ShotSchema = z
     startS: z.number().min(0),
     endS: z.number(),
     speed: z.union([z.literal(0.5), z.literal(1), z.literal(1.5), z.literal(2), z.literal(3)]).default(1),
-    /** fill = 9:16 crop around the focus point (the normal one); wide = 4:5 crop over a blurred copy, only when a sign or menu does not fit. */
+    /** fill = 9:16 crop around the focus point (the normal one); wide = square crop over a blurred copy, only when a sign or menu does not fit. */
     frame: z.enum(["fill", "wide"]),
     focus: z.object({ x: unit, y: unit, zoom: z.number().min(1).max(1.6) }).optional(),
     freezeEndS: unit.optional(),

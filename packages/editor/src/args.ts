@@ -43,7 +43,7 @@ function videoChain(seg: Segment, i: number, W: number, H: number, still: boolea
   const head = `[${i}:v]setpts=(PTS-STARTPTS)/${seg.speed},fps=${FPS}`;
   if (!seg.backdrop) return [`${head},${frameTo(seg, W, H, still)},${tail}`];
   const small = Math.round(W / 20) * 2, smallH = Math.round((small * 16) / 18) * 2;
-  const fh = Math.round((W * 5) / 8) * 2, edge = Math.max(2, Math.round((W * 6) / 1080));
+  const fh = W, edge = Math.max(2, Math.round((W * 6) / 1080));
   return [
     `${head},split[b${i}][f${i}]`,
     `[b${i}]${crop(seg.backdrop)},scale=${small}:${smallH},gblur=sigma=5,scale=${W}:${H}:flags=bicubic,setsar=1,format=yuv420p,lutyuv=y=16+(val-16)*0.5[bg${i}]`,

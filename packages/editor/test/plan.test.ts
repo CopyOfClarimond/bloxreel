@@ -13,9 +13,9 @@ describe("planEdit", () => {
     expect(p.segments.map((s) => [s.startS, s.durS])).toEqual([[0, 4], [4, 4], [8, 7]]);
     expect(p.totalS).toBe(15);
   });
-  it("crops 4:5 for wide and 9:16 around the focus for fill, inside the picture", () => {
+  it("crops a square for wide and 9:16 around the focus for fill, inside the picture", () => {
     const [w, f] = plan().segments;
-    expect(w!.crop.w / w!.crop.h).toBeCloseTo(0.8, 2);
+    expect(w!.crop.w / w!.crop.h).toBeCloseTo(1, 2);
     expect(w!.backdrop).toBeDefined();
     expect(f!.crop.w / f!.crop.h).toBeCloseTo(9 / 16, 2);
     expect(f!.crop.x + f!.crop.w).toBeLessThanOrEqual(1920);

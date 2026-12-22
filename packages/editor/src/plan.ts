@@ -42,7 +42,7 @@ function check(shot: Shot, i: number, clip: ClipInfo | undefined): ClipInfo {
 }
 function segment(shot: Shot, clip: ClipInfo, startS: number, hits: Segment["hits"]): Segment {
   const { x, y, zoom } = shot.focus ?? { x: 0.5, y: 0.5, zoom: 1 };
-  const crop = cropAround(clip, shot.frame === "wide" ? 4 / 5 : 9 / 16, x, y);
+  const crop = cropAround(clip, shot.frame === "wide" ? 1 : 9 / 16, x, y);
   return {
     clipId: shot.clipId, path: clip.path, hasAudio: clip.hasAudio !== false,
     inS: shot.startS, outS: shot.endS, speed: shot.speed, startS,
