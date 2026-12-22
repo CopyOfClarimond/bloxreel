@@ -36,9 +36,8 @@ function fake(judge: () => object[] = () => []) {
     if (has.events) watches++;
     if (has.events) out = { events: [{ atS: 10, kind: "action", strength: 0.8, text: "cuts the roll" }] };
     else if (has.noStory) {
-      const ev = /(m\d+\.e1) at/.exec(asked)![1]!;
       const shot = (moment: string) => ({ moment, startS: 0, endS: 2, speed: 1, frame: "fill", focusX: 0.5, focusY: 0.5, zoom: 1, freezeEndS: 0 });
-      const line = (text: string, atS: number, role: string) => ({ text, atS, durS: 2, role, evidence: [ev] });
+      const line = (text: string, atS: number, role: string) => ({ text, atS, durS: 2, role, evidence: ["p1"] });
       stories.push(asked);
       out = {
         noStory: false, missing: "", format: "progression", story: { goal: "cut", obstacle: "slow", result: "done" },
