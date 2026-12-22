@@ -179,6 +179,19 @@ describe.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)("runWeek", () =>
     expect(stateOf(out).first.draft).toBeUndefined();
   }, 600_000);
 
+  it("cuts a video again from its saved recipe without asking Claude", async () => {
+    const out = mkdtempSync(join(tmpdir(), "weekly-"));
+    try {
+      await run(out, fake(() => bad("footage")), { count: 1 });
+      const f = fake();
+      await run(out, f, { rerender: "first" });
+      const s = JSON.parse(readFileSync(join(out, "test-week", "batch.json"), "utf8")).videos.first;
+      expect(f.asks).toEqual([]);
+      expect([s.status, s.byHand, existsSync(s.file), existsSync(join(out, "test-week", "01-first.needs-a-look.mp4"))]).toEqual(["done", true, true, false]);
+      await expect(run(out, f, { rerender: "second" })).rejects.toThrow(/no saved recipe/);
+    } finally { rmSync(out, { recursive: true, force: true }); }
+  }, 120_000);
+
   it("loads a state file from before the cost stop", async () => {
     const out = join(tmp, "h");
     mkdirSync(join(out, "test-week"), { recursive: true });

@@ -133,7 +133,7 @@ export default {
 
     // The critic (top hat): the look the game gives him, one attribute on a seated guest. A great burger pays x4 (Economy.Star.CriticMult).
     { id: "T13", before: [freeCam, waitSeat, clearSeat, client(`P.Character:PivotTo(CFrame.lookAt(Vector3.new(11.3,4.5,99.8),Vector3.new(15.3,4.5,96))) cam(function(t) local k=math.min(t/5,1) return CFrame.lookAt(Vector3.new(5+k*3,7-k*0.6,92.5+k*0.6),Vector3.new(14.2,6.2,96.4)) end) task.wait(0.5)`)],
-      steps: [{ wait: 1.2 }, server(`for _,p in plot().Customers:GetChildren() do if p:GetAttribute("Seat")==1 and p:GetAttribute("Floor")==1 then p:SetAttribute("Critic",true) end end`), client(`ev("big_effect",0.8,"the food critic is at the table, he pays x4 but only for a great burger")`), { wait: 7 }] },
+      steps: [{ wait: 1.2 }, server(`for _,p in plot().Customers:GetChildren() do if p:GetAttribute("Seat")==1 and p:GetAttribute("Floor")==1 then p:SetAttribute("Critic",true) end end`), client(`ev("big_effect",0.8,"the food critic is at the table, he pays x4 but only for a Great or Perfect burger")`), { wait: 7 }] },
     { id: "T14", ...burger("bacon", "the critic's bacon burger", 17) },
     { id: "T21", ...reveal("Normal", 9021, [9, 2.6, 0.05, 11.3, 99.8], 9, "big_effect", 0.9, "the critic gets the hand-made bacon burger", 6) },
   ],

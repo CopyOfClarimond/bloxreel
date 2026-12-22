@@ -56,6 +56,8 @@ type VideoState = {
   attemptCosts?: { step: Step; usd: number; partial?: boolean; owner?: boolean }[];
   /** A story that was paid for but has no finished video yet. */
   draft?: { key: string; recipe: Recipe };
+  /** The recipe or post text was changed by hand and cut again: finished by a person, not passed by the judge. */
+  byHand?: boolean;
   recipe?: Recipe; problems?: Problem[]; attempts?: number; tookS?: number; usd: number; error?: string;
 };
 type State = { videos: Record<string, VideoState> };
@@ -91,7 +93,7 @@ function report(week: Week, state: State, root: string, log: (m: string) => void
   for (const v of week.videos) {
     const s = state.videos[v.id];
     const spent = (s?.attemptCosts ?? []).map((a) => `${a.step} $${a.usd.toFixed(2)}${a.owner ? " (owner redo)" : ""}`).join(", ");
-    log(`  ${v.id}: ${s?.status ?? "not made yet"}${s?.status === "done" ? `, ${s.file}` : s?.error ? `, ${s.error}` : ""}${spent ? ` | ${spent}` : ""}`);
+    log(`  ${v.id}: ${s?.status ?? "not made yet"}${s?.status === "done" ? `${s.byHand ? " (fixed by hand)" : ""}, ${s.file}` : s?.error ? `, ${s.error}` : ""}${spent ? ` | ${spent}` : ""}`);
   }
   try { log(execFileSync(process.execPath, [join(root, "scripts", "video-cost.mjs"), "report", week.batch], { encoding: "utf8" }).trimEnd()); }
   catch (e) { log(`COST REPORT FAILED: ${(e as Error).message}`); }
@@ -106,13 +108,15 @@ function report(week: Week, state: State, root: string, log: (m: string) => void
   log(`Forecast (not a measurement): $${(each * 7).toFixed(2)} a week (x7), $${(each * 30).toFixed(2)} a month (x30).`);
 }
 
-export async function runWeek(o: { week: Week; root: string; outDir?: string; count?: number; redo?: string; ownerRedo?: boolean; note?: string; client?: BrainClient | ((onRun: OnRun) => BrainClient); log?: (m: string) => void }) {
+export async function runWeek(o: { week: Week; root: string; outDir?: string; count?: number; redo?: string; ownerRedo?: boolean; rerender?: string; note?: string; client?: BrainClient | ((onRun: OnRun) => BrainClient); log?: (m: string) => void }) {
   const { week, root } = o;
   const log = o.log ?? ((m: string) => console.log(m));
   const outDir = o.outDir ?? defaultOut(), dir = join(outDir, week.batch);
   if (o.redo && !week.videos.some((v) => v.id === o.redo)) throw new Error(`There is no video "${o.redo}" in this week file.`);
+  if (o.rerender && !week.videos.some((v) => v.id === o.rerender)) throw new Error(`There is no video "${o.rerender}" in this week file.`);
   mkdirSync(dir, { recursive: true });
   const state = loadState(dir);
+  if (o.rerender && !state.videos[o.rerender]?.recipe) throw new Error(`"${o.rerender}" has no saved recipe yet.`);
   const save = () => {
     writeFileSync(join(dir, "batch.json.tmp"), JSON.stringify(state, null, 2));
     renameSync(join(dir, "batch.json.tmp"), join(dir, "batch.json"));
@@ -186,11 +190,30 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
       clips.push({ id: `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`, input, path: out, durationS: p.durationS, width: p.width, height: p.height, fps: p.fps, hasAudio: p.acodec !== "", log: events });
     }
 
+    const number = `${String(week.videos.indexOf(video) + 1).padStart(2, "0")}-${video.id}`;
+    const lookFile = join(dir, `${number}.needs-a-look`);
+    const edit = async (r: Recipe, out: string) => {
+      const assets = join(root, "assets");
+      const plan = planEdit(r, Object.fromEntries(clips.map((c) => [c.id, c])), { fontPath: join(assets, "fonts", "font.ttf"), musicPath: join(assets, "music", `${video.music}.mp3`), sfxDir: join(assets, "sfx") });
+      await render(plan, out, "master");
+      const valid = await validateOutput(out);
+      if (!valid.ok) throw new Error(`The rendered video is not valid: ${valid.problems.join(", ")}`);
+    };
+    if (o.rerender) {
+      const out = join(work, "render.mp4");
+      await edit(s.recipe!, out);
+      s.file = join(dir, `${number}.mp4`);
+      renameSync(out, s.file);
+      writeFileSync(join(dir, `${number}.txt`), s.captions ? captionText(s.captions) : "");
+      for (const ext of ["mp4", "txt"]) rmSync(`${lookFile}.${ext}`, { force: true });
+      Object.assign(s, { status: "done", byHand: true, premise: s.recipe!.hookText, lines: s.recipe!.lines, lengthS: s.recipe!.lengthS });
+      delete s.error;
+      return;
+    }
+
     const key = JSON.stringify(video.sources) + sidecars;
     const draftKey = JSON.stringify([key, video.brief, o.note]);
     let reuse = !o.redo && s.draft?.key === draftKey ? s.draft.recipe : undefined;
-    const number = `${String(week.videos.indexOf(video) + 1).padStart(2, "0")}-${video.id}`;
-    const lookFile = join(dir, `${number}.needs-a-look`);
     const spentOut = () => `stopped at the $${STOP_USD} limit, spent $${spentOf(video.id).toFixed(2)}${before ? ` in this owner redo, $${s.usd.toFixed(2)} in all` : ""}`;
     if (spentOf(video.id) + typical(reuse ? "captions" : "full") > STOP_USD) {
       s.status = "failed";
@@ -278,11 +301,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
           // e. The edit.
           rendered = join(work, `render-${attempt}.mp4`);
           try {
-            const assets = join(root, "assets");
-            const plan = planEdit(recipe, Object.fromEntries(clips.map((c) => [c.id, c])), { fontPath: join(assets, "fonts", "font.ttf"), musicPath: join(assets, "music", `${video.music}.mp3`), sfxDir: join(assets, "sfx") });
-            await render(plan, rendered, "master");
-            const valid = await validateOutput(rendered);
-            if (!valid.ok) throw new Error(`The rendered video is not valid: ${valid.problems.join(", ")}`);
+            await edit(recipe, rendered);
           } catch (e) {
             if (reused) delete s.draft; // or every rerun would fail on the same saved story
             throw e;
@@ -322,6 +341,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
       if (stopped) s.error = spentOut();
       return;
     }
+    delete s.byHand;
     Object.assign(s, { premise: best.recipe.hookText, lines: best.recipe.lines, captions: best.captions, lengthS: best.recipe.lengthS, recipe: best.recipe, problems: best.problems });
     const out = passed ? join(dir, number) : lookFile;
     s.file = `${out}.mp4`;
@@ -341,7 +361,8 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
     }
   }
 
-  const todo = o.redo ? week.videos.filter((v) => v.id === o.redo) : week.videos.filter((v) => !["done", "look"].includes(state.videos[v.id]?.status ?? "")).slice(0, o.count);
+  const one = o.redo ?? o.rerender;
+  const todo = one ? week.videos.filter((v) => v.id === one) : week.videos.filter((v) => !["done", "look"].includes(state.videos[v.id]?.status ?? "")).slice(0, o.count);
   const failed: string[] = [], look: string[] = [];
   let stop = "";
   for (const video of todo) {
@@ -377,7 +398,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
 
 export async function main(argv: string[], root: string): Promise<number> {
   try {
-    let file = "", count: number | undefined, redo: string | undefined, note: string | undefined, only = false, ownerRedo = false;
+    let file = "", count: number | undefined, redo: string | undefined, note: string | undefined, rerender: string | undefined, only = false, ownerRedo = false;
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i]!;
       const value = () => { const v = argv[++i]; if (v === undefined) throw new Error(`${a} needs a value.`); return v; };
@@ -385,13 +406,14 @@ export async function main(argv: string[], root: string): Promise<number> {
         count = Number(value());
         if (!Number.isInteger(count) || count < 1) throw new Error("--count needs a whole number of 1 or more.");
       } else if (a === "--redo") redo = value();
+      else if (a === "--rerender") rerender = value(); // no AI: cuts again from the recipe and post text in batch.json
       else if (a === "--owner-redo") ownerRedo = true;
       else if (a === "--note") note = value();
       else if (a === "--report") only = true;
       else if (a.startsWith("--") || file) throw new Error(`Unknown option: ${a}`);
       else file = a;
     }
-    if (!file) throw new Error("Usage: npm run weekly -- <week.json> [--count N] [--redo id [--owner-redo]] [--note \"text\"] [--report]");
+    if (!file) throw new Error("Usage: npm run weekly -- <week.json> [--count N] [--redo id [--owner-redo]] [--rerender id] [--note \"text\"] [--report]");
     // npm run starts in the repo root: a relative path means relative to where the user typed the command.
     const path = resolve(process.env.INIT_CWD ?? process.cwd(), file);
     if (!existsSync(path)) throw new Error(`Week file not found: ${path}`);
@@ -400,7 +422,7 @@ export async function main(argv: string[], root: string): Promise<number> {
       report(week, loadState(join(defaultOut(), week.batch)), root, (m) => console.log(m));
       return 0;
     }
-    return (await runWeek({ week, root, count, redo, ownerRedo, note })).failed.length ? 1 : 0;
+    return (await runWeek({ week, root, count, redo, ownerRedo, rerender, note })).failed.length ? 1 : 0;
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
     return 1;
