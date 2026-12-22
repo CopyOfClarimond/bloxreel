@@ -81,7 +81,8 @@ function snapToBeat(shots: Shot[], clips: Record<string, ClipInfo>, trackId: str
   });
   if (after < 12.2 && after < before) return same; // too short for a valid video: rather off the beat
   const at = (t: number) => {
-    const k = Math.max(1, marks.findIndex((m) => m[0] >= t));
+    const found = marks.findIndex((m) => m[0] >= t);
+    const k = found < 0 ? marks.length - 1 : Math.max(1, found); // past the last shot = the end, not the first shot
     const [a0, b0] = marks[k - 1]!, [a1, b1] = marks[k] ?? marks[marks.length - 1]!;
     return a1 > a0 ? b0 + ((Math.min(t, a1) - a0) / (a1 - a0)) * (b1 - b0) : b0;
   };

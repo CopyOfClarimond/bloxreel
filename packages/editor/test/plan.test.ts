@@ -60,6 +60,12 @@ describe("planEdit", () => {
     expect(plan().nameTag).toBeDefined();
     expect(plan({ hookText: "Test Game" }).nameTag).toBeUndefined();
   });
+  it("keeps the closing line when it ends a hair after the last shot", () => {
+    const shot = (startS: number, endS: number) => ({ clipId: "a", startS, endS, speed: 1 as const, frame: "fill" as const });
+    const p = plan({ music: { trackId: "hype-2", energy: "high" }, shots: [shot(0, 4.1), shot(0, 3.8), shot(1, 4.1), shot(0, 5)], lines: [{ text: "Done now", atS: 15.5, durS: 1.6, role: "result", evidence: [] }] }, { musicPath: "m.mp3" });
+    expect(p.lines).toHaveLength(1);
+    expect(p.lines[0]!.endS).toBeCloseTo(p.totalS, 1);
+  });
   it("snaps cuts to the beat and keeps texts on their picture", () => {
     const r = { music: { trackId: "hype-2", energy: "high" as const } }; // 120 bpm
     const shot = (startS: number, endS: number) => ({ clipId: "a", startS, endS, speed: 1 as const, frame: "fill" as const });
