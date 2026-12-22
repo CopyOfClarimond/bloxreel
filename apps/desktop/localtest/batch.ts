@@ -1,7 +1,7 @@
 // A week of videos from recordings already on this computer: npm run weekly -- week.json
 // Claude runs through the Claude Code installed here; finished videos and the state land in <videos>/BloxReel/<batch>/.
 import { execFile, execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -41,11 +41,21 @@ export function parseWeek(json: string): Week {
 }
 
 type LogEvent = Omit<WatchedEvent, "kind"> & { kind: z.infer<typeof Sidecar>["events"][number]["kind"] };
-type Problem = { atS: number; what: string; fix: string; blocking: boolean };
+type Problem = Awaited<ReturnType<typeof judgeVideo>>["problems"][number];
+type Step = "full" | "story" | "captions";
+/** Hard stop: AI money per video, over all attempts and all runs. */
+const STOP_USD = 0.25;
+const TYPICAL: Record<Step, number> = { full: 0.17, story: 0.07, captions: 0.015 };
+const STOPPED = `the $${STOP_USD} stop for this video is reached`;
+type OnRun = NonNullable<NonNullable<Parameters<typeof cliClient>[0]>["onRun"]>;
 type VideoState = {
-  status?: "done" | "failed"; file?: string; premise?: string; lines?: Recipe["lines"]; captions?: CaptionSet; lengthS?: number;
+  status?: "done" | "failed" | "look"; file?: string; premise?: string; lines?: Recipe["lines"]; captions?: CaptionSet; lengthS?: number;
   /** Events per source, kept so a rerun does not pay for watching again. */
   watched?: { key: string; clips: LogEvent[][] };
+  /** partial = cut short or without its story call: left out of the averages. */
+  attemptCosts?: { step: Step; usd: number; partial?: boolean }[];
+  /** A story that was paid for but has no finished video yet. */
+  draft?: { key: string; recipe: Recipe };
   recipe?: Recipe; problems?: Problem[]; attempts?: number; tookS?: number; usd: number; error?: string;
 };
 type State = { videos: Record<string, VideoState> };
@@ -72,21 +82,31 @@ function captionText(c: CaptionSet): string {
   return `YouTube title: ${c.youtube.title}\nYouTube description: ${c.youtube.description}\n\nTikTok: ${c.tiktok.caption}\n\nInstagram: ${c.instagram.caption}\n\nHashtags: ${c.hashtags.map((h) => `#${h}`).join(" ")}\n`;
 }
 
+const attemptsOf = (state: State, step: Step) => Object.values(state.videos).flatMap((v) => v.attemptCosts ?? []).filter((a) => a.step === step && !a.partial).map((a) => a.usd);
+const mean = (l: number[]) => l.reduce((n, x) => n + x, 0) / l.length;
+
 /** The closing part: status per video, the cost ledger, Claude's own total and a forecast. */
 function report(week: Week, state: State, root: string, log: (m: string) => void) {
   log(`\n${week.batch}`);
   for (const v of week.videos) {
     const s = state.videos[v.id];
-    log(`  ${v.id}: ${s?.status ?? "not made yet"}${s?.status === "done" ? `, ${s.file}` : s?.error ? `, ${s.error}` : ""}`);
+    const spent = (s?.attemptCosts ?? []).map((a) => `${a.step} $${a.usd.toFixed(2)}`).join(", ");
+    log(`  ${v.id}: ${s?.status ?? "not made yet"}${s?.status === "done" ? `, ${s.file}` : s?.error ? `, ${s.error}` : ""}${spent ? ` | ${spent}` : ""}`);
   }
   try { log(execFileSync(process.execPath, [join(root, "scripts", "video-cost.mjs"), "report", week.batch], { encoding: "utf8" }).trimEnd()); }
   catch (e) { log(`COST REPORT FAILED: ${(e as Error).message}`); }
   const all = Object.values(state.videos), total = all.reduce((n, s) => n + s.usd, 0), done = all.filter((s) => s.status === "done").length;
+  const per = (step: Step) => { const l = attemptsOf(state, step); return `${l.length ? `$${mean(l).toFixed(4)}` : "-"} (${l.length})`; };
   log(`Claude's own total: $${total.toFixed(4)}`);
-  if (done) log(`Forecast (not a measurement): $${(total / done).toFixed(4)} per finished video, $${((total / done) * 7).toFixed(2)} a week (x7), $${((total / done) * 30).toFixed(2)} a month (x30).`);
+  log(`Per attempt: full ${per("full")}, story fix ${per("story")}, captions fix ${per("captions")}`);
+  log(`Videos that need a look: ${all.filter((s) => s.status === "look").length}`);
+  if (!done) return;
+  const each = total / done;
+  log(`Per finished video, failed attempts and unfinished videos included: $${each.toFixed(4)}`);
+  log(`Forecast (not a measurement): $${(each * 7).toFixed(2)} a week (x7), $${(each * 30).toFixed(2)} a month (x30).`);
 }
 
-export async function runWeek(o: { week: Week; root: string; outDir?: string; count?: number; redo?: string; note?: string; client?: BrainClient; log?: (m: string) => void }) {
+export async function runWeek(o: { week: Week; root: string; outDir?: string; count?: number; redo?: string; note?: string; client?: BrainClient | ((onRun: OnRun) => BrainClient); log?: (m: string) => void }) {
   const { week, root } = o;
   const log = o.log ?? ((m: string) => console.log(m));
   const outDir = o.outDir ?? defaultOut(), dir = join(outDir, week.batch);
@@ -100,15 +120,31 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
   const seenFile = join(outDir, ".used-stories.json");
   const premises: string[] = (() => { try { const j: unknown = JSON.parse(readFileSync(seenFile, "utf8")); return Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []; } catch { return []; } })();
 
-  let current = "";
-  const client = o.client ?? cliClient({
-    onRun: ({ session, usd }) => {
-      try { execFileSync(process.execPath, [join(root, "scripts", "video-cost.mjs"), "log", week.batch, current, session], { stdio: "pipe" }); }
-      catch (e) { log(`COST NOT LOGGED for ${current}, session ${session}: ${(e as Error).message}`); }
-      state.videos[current]!.usd += usd ?? 0;
-      save();
+  const typical = (step: Step) => { const l = attemptsOf(state, step); return l.length ? mean(l) : TYPICAL[step]; };
+  if (o.redo) {
+    const spent = state.videos[o.redo]?.usd ?? 0;
+    if (spent + typical("full") > STOP_USD) throw new Error(`"${o.redo}" has already spent $${spent.toFixed(2)}; ${STOPPED}, so it cannot be redone.`);
+  }
+
+  let current = "", guess = 0;
+  const onRun: OnRun = ({ session, usd }) => {
+    try { execFileSync(process.execPath, [join(root, "scripts", "video-cost.mjs"), "log", week.batch, current, session], { stdio: "pipe" }); }
+    catch (e) { log(`COST NOT LOGGED for ${current}, session ${session}: ${(e as Error).message}`); }
+    state.videos[current]!.usd += usd ?? guess; // a killed call reports no price: count the guess, never nothing
+    save();
+  };
+  const base = typeof o.client === "function" ? o.client(onRun) : o.client ?? cliClient({ onRun });
+  const client: BrainClient = {
+    messages: {
+      async create(p, opts) {
+        // A guess at this call's price, so the stop holds inside an attempt too.
+        const est = p.model !== WRITER_MODEL ? 0.012 : p.messages.length > 1 ? 0.05 : 0.08;
+        if (state.videos[current]!.usd + est > STOP_USD) throw new BrainError("budget", STOPPED);
+        guess = est;
+        return base.messages.create(p, opts);
+      },
     },
-  });
+  };
   const cfg = { client, model: WRITER_MODEL, log };
 
   async function make(video: WeekVideo, s: VideoState) {
@@ -140,89 +176,167 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
       await ffmpeg([...input, "-vf", `crop=iw:2*floor(ih*${keep.toFixed(4)}/2):0:2*floor(ih*${top.toFixed(4)}/2),scale=-2:'min(1080,ih)',fps=30`,
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out]);
       const p = await probe(out);
-      clips.push({ id: randomUUID(), input, path: out, durationS: p.durationS, width: p.width, height: p.height, fps: p.fps, hasAudio: p.acodec !== "", log: events });
+      // Stable over reruns, so a saved story still points at its clips.
+      const h = createHash("sha256").update(`${video.id} ${n}`).digest("hex");
+      clips.push({ id: `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`, input, path: out, durationS: p.durationS, width: p.width, height: p.height, fps: p.fps, hasAudio: p.acodec !== "", log: events });
     }
 
-    // b. What happens, read from the uncropped picture: the game's own on-screen text is the evidence.
     const key = JSON.stringify(video.sources) + sidecars;
-    if (s.watched?.key !== key) {
-      const watched: LogEvent[][] = [];
-      for (const c of clips) {
-        if (c.log) { watched.push(c.log); continue; }
-        const frames = await stills(c.input, join(work, "watch"), Math.max(0.5, c.durationS / 60), 640);
-        watched.push(await watchFootage(cfg, { game: week.game, durationS: c.durationS, frames }));
-      }
-      s.watched = { key, clips: watched };
+    const draftKey = JSON.stringify([key, video.brief, o.note]);
+    let reuse = !o.redo && s.draft?.key === draftKey ? s.draft.recipe : undefined;
+    const number = `${String(week.videos.indexOf(video) + 1).padStart(2, "0")}-${video.id}`;
+    const lookFile = join(dir, `${number}.needs-a-look`);
+    const spentOut = () => `stopped at the $${STOP_USD} limit, spent $${s.usd.toFixed(2)}`;
+    if (s.usd + typical(reuse ? "captions" : "full") > STOP_USD) {
+      s.status = "failed";
+      s.error = spentOut();
+      return;
+    }
+
+    let pending: { step: Step; from: number; partial: boolean } | undefined = { step: "full", from: s.usd, partial: !!reuse };
+    const close = (cut: boolean) => {
+      if (!pending) return;
+      (s.attemptCosts ??= []).push({ step: pending.step, usd: s.usd - pending.from, ...(cut || pending.partial ? { partial: true } : {}) });
+      pending = undefined;
       save();
-    }
-
-    // c. Moments, on one clock with a gap between the clips.
-    let total = 0;
-    const timed = clips.map((c, k) => ({ id: c.id, durS: c.durationS, startT: clips.slice(0, k).reduce((n, x) => n + x.durationS + 5, 0) }));
-    const events = s.watched.clips.flatMap((list, k) => list.map((e) => ({ t: timed[k]!.startT + e.atS, kind: e.kind, strength: e.strength, detail: e.text })));
-    for (const c of clips) total += c.durationS;
-    const moments: MomentCandidate[] = buildMoments(events, timed, { max: 12, min: 8 })
-      .map((m) => ({ id: randomUUID(), clipId: m.clipId, startS: m.startS, endS: m.endS, signals: m.signals as MomentSignal[], score: m.score, note: m.note }));
-    const frames: { momentId: string; jpegs: string[] }[] = [];
-    for (const m of moments) {
-      const c = clips.find((x) => x.id === m.clipId)!, jpegs: string[] = [];
-      for (const at of [0.15, 0.5, 0.85]) {
-        const jpg = join(work, "still.jpg");
-        rmSync(jpg, { force: true });
-        await ffmpeg(["-ss", String(Math.max(0, Math.min(m.startS + (m.endS - m.startS) * at, c.durationS - 0.2))), "-i", c.path, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "6", jpg]);
-        jpegs.push(readFileSync(jpg).toString("base64"));
+    };
+    /** The version to keep: the one with the fewest blocking problems, the first on a tie. */
+    let best: { blocking: number; file: string; recipe: Recipe; captions?: CaptionSet; problems: Problem[] } | undefined;
+    let passed = false, stopped = false, whole = false;
+    try {
+      // b. What happens, read from the uncropped picture: the game's own on-screen text is the evidence.
+      if (s.watched?.key !== key) {
+        const watched: LogEvent[][] = [];
+        for (const c of clips) {
+          if (c.log) { watched.push(c.log); continue; }
+          const frames = await stills(c.input, join(work, "watch"), Math.max(0.5, c.durationS / 60), 640);
+          watched.push(await watchFootage(cfg, { game: week.game, durationS: c.durationS, frames }));
+        }
+        s.watched = { key, clips: watched };
+        save();
       }
-      frames.push({ momentId: m.id, jpegs });
-    }
 
-    const lesson = (text: string): Lesson => ({ text, evidence: "review of the last version", weight: 1 });
-    const noted = [...(video.brief ? [{ ...lesson(video.brief), evidence: "the plan for this video" }] : []), ...(o.note ? [lesson(o.note)] : [])];
-    let lessons = noted;
-    const rendered = join(work, "render.mp4");
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      s.attempts = attempt;
-      // d. The story.
+      // c. Moments, on one clock with a gap between the clips.
+      let total = 0;
+      const timed = clips.map((c, k) => ({ id: c.id, durS: c.durationS, startT: clips.slice(0, k).reduce((n, x) => n + x.durationS + 5, 0) }));
+      const events = s.watched.clips.flatMap((list, k) => list.map((e) => ({ t: timed[k]!.startT + e.atS, kind: e.kind, strength: e.strength, detail: e.text })));
+      for (const c of clips) total += c.durationS;
+      const moments: MomentCandidate[] = buildMoments(events, timed, { max: 12, min: 8 })
+        .map((m) => ({ id: randomUUID(), clipId: m.clipId, startS: m.startS, endS: m.endS, signals: m.signals as MomentSignal[], score: m.score, note: m.note }));
+      const frames: { momentId: string; jpegs: string[] }[] = [];
+      for (const m of moments) {
+        const c = clips.find((x) => x.id === m.clipId)!, jpegs: string[] = [];
+        for (const at of [0.15, 0.5, 0.85]) {
+          const jpg = join(work, "still.jpg");
+          rmSync(jpg, { force: true });
+          await ffmpeg(["-ss", String(Math.max(0, Math.min(m.startS + (m.endS - m.startS) * at, c.durationS - 0.2))), "-i", c.path, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "6", jpg]);
+          jpegs.push(readFileSync(jpg).toString("base64"));
+        }
+        frames.push({ momentId: m.id, jpegs });
+      }
+
+      const lesson = (text: string): Lesson => ({ text, evidence: "review of the last version", weight: 1 });
+      const noted = [...(video.brief ? [{ ...lesson(video.brief), evidence: "the plan for this video" }] : []), ...(o.note ? [lesson(o.note)] : [])];
       const brain = createBrain(cfg);
-      const recipe = await brain.planStory({
-        game: week.game, lessons, recentPremises: premises.slice(-20), plan: "cheap", videoType: "gameplay_highlight",
-        moments, facts: { stats: [], seconds: total }, frames,
-      });
-      if (!recipe) { s.error = "no story"; save(); continue; }
-      // e. The edit.
-      recipe.music.trackId = video.music;
-      const assets = join(root, "assets");
-      const plan = planEdit(recipe, Object.fromEntries(clips.map((c) => [c.id, c])), { fontPath: join(assets, "fonts", "font.ttf"), musicPath: join(assets, "music", `${video.music}.mp3`), sfxDir: join(assets, "sfx") });
-      await render(plan, rendered, "master");
-      const valid = await validateOutput(rendered);
-      if (!valid.ok) throw new Error(`The rendered video is not valid: ${valid.problems.join(", ")}`);
-      // f. Post text, then the check of the finished video.
-      const captions = await brain.writeCaptions({ game: week.game, recipe });
-      const verdict = await judgeVideo(cfg, {
-        game: week.game, premise: recipe.hookText, lines: recipe.lines, captions: captionText(captions),
-        // Half a second in: the hook pops in word by word, so the very first frame looks like it has no text.
+      let step: Step = "full", problems: Problem[] = [];
+      let thread: NonNullable<Parameters<typeof brain.planStory>[1]>["thread"] = [];
+      let recipe: Recipe | undefined, captions: CaptionSet | undefined, rendered = "";
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        if (attempt > 1) {
+          close(false);
+          if (s.usd + typical(step) > STOP_USD) { stopped = true; break; }
+          pending = { step, from: s.usd, partial: false };
+        }
+        s.attempts = attempt;
+        const fix = problems.map((p) => `${p.what} -> ${p.fix}`);
+        if (step === "captions") {
+          captions = await brain.writeCaptions({ game: week.game, recipe: recipe!, fix: problems.filter((p) => p.step === "captions").map((p) => `${p.what} -> ${p.fix}`) });
+        } else {
+          // d. The story: the saved one, a revision of the last draft, or a new one.
+          const reused = reuse;
+          reuse = undefined;
+          const revise = step === "story";
+          const story = reused ?? await brain.planStory({
+            game: week.game, lessons: revise ? noted : [...noted, ...fix.map(lesson)], recentPremises: premises.slice(-20), plan: "cheap", videoType: "gameplay_highlight",
+            moments, facts: { stats: [], seconds: total }, frames,
+          }, {
+            thread,
+            problems: revise ? { final: JSON.stringify({ premise: recipe!.hookText, lines: recipe!.lines.map(({ text, atS }) => ({ text, atS })) }), list: fix } : undefined,
+            // The brief is a lesson: never "experiment" against the plan.
+            rand: () => 1,
+          });
+          if (!story) { s.error = "no story"; step = "full"; thread = []; continue; }
+          recipe = story;
+          recipe.music.trackId = video.music;
+          s.draft = { key: draftKey, recipe };
+          save();
+          // e. The edit.
+          rendered = join(work, `render-${attempt}.mp4`);
+          try {
+            const assets = join(root, "assets");
+            const plan = planEdit(recipe, Object.fromEntries(clips.map((c) => [c.id, c])), { fontPath: join(assets, "fonts", "font.ttf"), musicPath: join(assets, "music", `${video.music}.mp3`), sfxDir: join(assets, "sfx") });
+            await render(plan, rendered, "master");
+            const valid = await validateOutput(rendered);
+            if (!valid.ok) throw new Error(`The rendered video is not valid: ${valid.problems.join(", ")}`);
+          } catch (e) {
+            if (reused) delete s.draft; // or every rerun would fail on the same saved story
+            throw e;
+          }
+          best ??= { blocking: Infinity, file: rendered, recipe, problems: [] };
+          // f. Post text.
+          captions = await brain.writeCaptions({ game: week.game, recipe });
+        }
+        // The check of the finished video.
+        const verdict = await judgeVideo(cfg, {
+          game: week.game, premise: recipe!.hookText, lines: recipe!.lines, captions: captionText(captions),
+          facts: [...week.game.mechanics, ...new Set(events.map((e) => e.detail))],
+          // Half a second in: the hook pops in word by word, so the very first frame looks like it has no text.
           frames: (await stills(["-ss", "0.5", "-i", rendered], join(work, "judge"), 1, 360)).map((f) => ({ ...f, atS: f.atS + 0.5 })),
-      });
-      Object.assign(s, { premise: recipe.hookText, lines: recipe.lines, captions, lengthS: recipe.lengthS, recipe, problems: verdict.problems });
-      if (verdict.pass) {
-        const base = `${String(week.videos.indexOf(video) + 1).padStart(2, "0")}-${video.id}`;
-        s.file = join(dir, `${base}.mp4`);
-        renameSync(rendered, s.file);
-        writeFileSync(join(dir, `${base}.txt`), captionText(captions));
-        s.status = "done";
-        delete s.error;
-        premises.push(recipe.hookText);
-        try { writeFileSync(seenFile, JSON.stringify(premises.slice(-50))); } catch { /* only a memory aid */ }
-        return;
+        });
+        const blocking = verdict.problems.filter((p) => p.blocking);
+        if (verdict.pass || blocking.length < best!.blocking) best = { blocking: blocking.length, file: rendered, recipe: recipe!, captions, problems: verdict.problems };
+        if ((passed = verdict.pass)) break;
+        if (blocking.some((p) => p.step === "footage")) break;
+        problems = verdict.problems;
+        // Without the writer's conversation (a saved story) a new story is a full attempt.
+        step = blocking.every((p) => p.step === "captions") ? "captions" : thread!.length ? "story" : "full";
       }
-      s.error = `did not pass the check: ${verdict.problems.filter((p) => p.blocking).map((p) => p.what).join(", ")}`;
-      lessons = [...noted, ...verdict.problems.map((p) => lesson(`${p.what} -> ${p.fix}`))];
-      save();
+      whole = true;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (e instanceof BrainError && e.kind === "budget") stopped = true;
+      else if (!best || best.blocking === Infinity || (e instanceof BrainError && (isLoginError(msg) || isLimitError(msg)))) throw e;
+      else log(`${video.id}: the retry failed: ${msg}`);
+    } finally {
+      close(!whole);
     }
-    s.status = "failed";
+
+    if (!best) {
+      s.status = "failed";
+      if (stopped) s.error = spentOut();
+      return;
+    }
+    Object.assign(s, { premise: best.recipe.hookText, lines: best.recipe.lines, captions: best.captions, lengthS: best.recipe.lengthS, recipe: best.recipe, problems: best.problems });
+    const out = passed ? join(dir, number) : lookFile;
+    s.file = `${out}.mp4`;
+    renameSync(best.file, s.file);
+    writeFileSync(`${out}.txt`, best.captions ? captionText(best.captions) : "");
+    delete s.draft;
+    if (passed) {
+      s.status = "done";
+      delete s.error;
+      for (const ext of ["mp4", "txt"]) rmSync(`${lookFile}.${ext}`, { force: true });
+      premises.push(best.recipe.hookText);
+      try { writeFileSync(seenFile, JSON.stringify(premises.slice(-50))); } catch { /* only a memory aid */ }
+    } else {
+      s.status = "look";
+      const why = best.blocking === Infinity ? "not checked" : best.problems.filter((p) => p.blocking).map((p) => p.what).join(", ");
+      s.error = `needs a look: ${why}${stopped ? ` (${spentOut()})` : ""}`;
+    }
   }
 
-  const todo = o.redo ? week.videos.filter((v) => v.id === o.redo) : week.videos.filter((v) => state.videos[v.id]?.status !== "done").slice(0, o.count);
-  const failed: string[] = [];
+  const todo = o.redo ? week.videos.filter((v) => v.id === o.redo) : week.videos.filter((v) => !["done", "look"].includes(state.videos[v.id]?.status ?? "")).slice(0, o.count);
+  const failed: string[] = [], look: string[] = [];
   let stop = "";
   for (const video of todo) {
     current = video.id;
@@ -231,7 +345,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
     log(`Making ${video.id}...`);
     try {
       await make(video, s);
-      if (s.status === "done") rmSync(join(dir, "work", video.id), { recursive: true, force: true });
+      if (s.status === "done" || s.status === "look") rmSync(join(dir, "work", video.id), { recursive: true, force: true });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (e instanceof BrainError && (isLoginError(msg) || isLimitError(msg))) {
@@ -242,16 +356,17 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
       }
     }
     s.tookS = Math.round((Date.now() - t0) / 1000);
-    const rendered = join(dir, "work", video.id, "render.mp4");
+    const rendered = join(dir, "work", video.id, "render-1.mp4");
     if (s.status === "failed" && existsSync(rendered)) renameSync(rendered, join(dir, "work", video.id, "rejected.mp4"));
     save();
     if (stop) break;
     if (s.status === "failed") failed.push(video.id);
-    log(`${video.id}: ${s.status} (${s.tookS} s)${s.status === "failed" ? `: ${s.error}` : ""}`);
+    if (s.status === "look") look.push(video.id);
+    log(`${video.id}: ${s.status} (${s.tookS} s)${s.status === "done" ? "" : `: ${s.error}`}`);
   }
   report(week, state, root, log);
   if (stop) throw new Error(stop);
-  return { failed };
+  return { failed, look };
 }
 
 export async function main(argv: string[], root: string): Promise<number> {

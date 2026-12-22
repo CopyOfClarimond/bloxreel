@@ -118,6 +118,14 @@ describe("planStory", () => {
     expect([f.calls[0].model, f.calls[0].output_config.effort, f.calls[1].model, f.calls[1].output_config.effort]).toEqual(["claude-sonnet-5-6", "low", "claude-haiku-5-5", "high"]);
     expect(f.calls.flatMap((c: any) => c.system.map((b: any) => b.cache_control.ttl))).toEqual(["1h", "1h", "1h"]);
   });
+  it("revises the last draft in the same thread with one writer and one critic call", async () => {
+    const f = fake(good, pass, good, pass), thread: any[] = [];
+    await planStory(f.cfg, input, { thread });
+    expect(await planStory(f.cfg, input, { thread, problems: { final: "One win", list: ["cut off -> move the shot"] } })).not.toBeNull();
+    expect(f.calls).toHaveLength(4);
+    expect(f.calls[2].messages).toHaveLength(f.calls[0].messages.length + 2);
+    expect(f.calls[2].messages[2].content).toContain("cut off -> move the shot");
+  });
   it("prompts are byte-stable across games and every system block is cached", async () => {
     const f = fake(good, pass, good, pass);
     await planStory(f.cfg, input);

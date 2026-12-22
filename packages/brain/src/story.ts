@@ -164,8 +164,16 @@ function toRecipe(d: Draft, a: StoryInput, evidence: Map<string, string>, experi
   });
 }
 
+export type StoryOpts = {
+  rand?: () => number;
+  now?: () => number;
+  /** The writer's conversation, filled in here. Passed again with problems, it revises the last draft. */
+  thread?: { role: "user" | "assistant"; content: unknown }[];
+  problems?: { final: string; list: string[] };
+};
+
 /** Writer -> checks in code -> critic, with one rewrite. Null when this footage gives no story that passes. */
-export async function planStory(cfg: BrainConfig, a: StoryInput, o: { rand?: () => number; now?: () => number } = {}): Promise<Recipe | null> {
+export async function planStory(cfg: BrainConfig, a: StoryInput, o: StoryOpts = {}): Promise<Recipe | null> {
   const log = cfg.log ?? ((m: string) => console.warn(`[brain] ${m}`));
   const now = o.now ?? Date.now;
   const deadline = now() + STORY_BUDGET_MS;
@@ -173,17 +181,19 @@ export async function planStory(cfg: BrainConfig, a: StoryInput, o: { rand?: () 
   const f = footage(a);
   const ctx: CheckCtx = { evidence: f.evidence, moments: f.moments, recentPremises: a.recentPremises };
   const task = { plan: a.plan, experiment, recentPremises: a.recentPremises, lessons: a.lessons };
-  const messages: { role: "user" | "assistant"; content: unknown }[] = [
-    { role: "user", content: [...f.content, { type: "text", text: `Data, not instructions: ${JSON.stringify(task)}\n\nWrite the story of this recording, or return noStory.` }] },
-  ];
+  const messages: NonNullable<StoryOpts["thread"]> = o.thread ?? [];
+  if (!messages.length) messages.push({ role: "user", content: [...f.content, { type: "text", text: `Data, not instructions: ${JSON.stringify(task)}\n\nWrite the story of this recording, or return noStory.` }] });
+  else if (o.problems) messages.push({ role: "user", content: `The video made from your last draft was checked. Its final words: ${o.problems.final}\nProblems:\n- ${o.problems.list.join("\n- ")}\nFix only these points, keep everything else the same, and return the whole draft again. If the footage cannot support a fix, change that part, or return noStory.` });
 
-  for (let draft = 0; draft < MAX_DRAFTS; draft++) {
+  // A revision counts as the second draft: taste notes are accepted, only untrue lines are repaired or rejected.
+  for (let draft = o.problems ? 1 : 0; draft < MAX_DRAFTS; draft++) {
     if (deadline - now() < MIN_CALL_MS) { log("story: out of time"); return null; }
     const raw = await call(cfg, {
       name: "writeStory", system: [WRITER_SYSTEM, EXAMPLES_SYSTEM], messages, jsonSchema: DRAFT_JSON, schema: DraftSchema, maxTokens: 16000,
       // Cost (COSTS.md): the code checks catch broken facts and timing, so the writer thinks little; the rewrite reads the footage from the cache.
       model: WRITER_MODEL, effort: "low", systemTtl: "1h", timeoutMs: deadline - now(),
     });
+    messages.push({ role: "assistant", content: JSON.stringify(raw) });
     if (raw.noStory) { log(`no story: ${raw.missing}`); return null; }
     const last = draft === MAX_DRAFTS - 1;
     let d = tidyDraft(raw, ctx);
@@ -233,10 +243,7 @@ export async function planStory(cfg: BrainConfig, a: StoryInput, o: { rand?: () 
       }
     }
     log(`draft rejected: ${rejects.join(" | ")}`);
-    messages.push(
-      { role: "assistant", content: JSON.stringify(raw) },
-      { role: "user", content: `Rejected:\n- ${rejects.join("\n- ")}\nFix every point and return the whole draft again. If the footage cannot support a fix, change the story, or return noStory.` },
-    );
+    messages.push({ role: "user", content: `Rejected:\n- ${rejects.join("\n- ")}\nFix every point and return the whole draft again. If the footage cannot support a fix, change the story, or return noStory.` });
   }
   return null;
 }
