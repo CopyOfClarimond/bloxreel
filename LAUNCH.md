@@ -79,7 +79,8 @@ The check script cannot see them:
 
 ### Also know
 
-- Storage: the Privacy page says clips are on Cloudflare R2. While they are on Supabase that is not true. Move to R2 or fix the sentence before opening. After a move, delete `STORAGE_S3_ENDPOINT` on Vercel and Trigger.dev by hand (the scripts never delete keys).
+- Storage: clips can stay on Supabase or move to Cloudflare R2; the Privacy page covers both. After a move, delete `STORAGE_S3_ENDPOINT` on Vercel and Trigger.dev by hand (the scripts never delete keys).
+- TikTok: ask Zernio in writing whether posting without a tap per video (autopilot) is allowed. Until they say yes, tell customers to approve TikTok videos themselves.
 - The installer is not signed yet. A manual run of the desktop workflow, from any branch, replaces the public installer.
 - The download link only works logged out if the GitHub repo is public. Otherwise host the file and set `DESKTOP_DOWNLOAD_URL`.
 

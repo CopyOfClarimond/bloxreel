@@ -11,9 +11,9 @@ export const metadata: Metadata = {
 
 // Keep in step with the code: retention = packages/jobs/src/logic/lifecycle.ts, deletion = app/api/account/delete/route.ts.
 const SERVICES: [string, string][] = [
-  ["Supabase", "our database and sign-in: your email, games, videos list, stats and settings."],
+  ["Supabase", "our database, sign-in and file storage: your email, games, videos list, stats and settings, and your clips and videos unless they are stored with Cloudflare."],
   ["Vercel", "runs this website. Like any web host it sees your IP address and browser details."],
-  ["Cloudflare", "stores your clips and videos (R2) and checks that sign-ins come from people, not bots (Turnstile)."],
+  ["Cloudflare", "stores clips and videos (R2) and checks that sign-ins come from people, not bots (Turnstile)."],
   ["Trigger.dev", "runs our background jobs: checking videos, making the free videos, posting on schedule, collecting stats and sending emails."],
   ["Anthropic (Claude)", "the AI that steers the filming, plans the edit, writes titles and captions and studies your stats. See section 4."],
   ["Higgsfield", "makes AI video intros. Used only for videos with an AI intro on the Pro and Studio plans."],
@@ -29,7 +29,7 @@ const SERVICES: [string, string][] = [
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="December 16, 2026">
+    <LegalPage title="Privacy Policy" updated="December 22, 2026">
       <h2>1. Who we are</h2>
       <p>
         This policy covers {whoWeAre}: the website, the dashboard and the desktop app. We decide how your data is used, which makes us the
