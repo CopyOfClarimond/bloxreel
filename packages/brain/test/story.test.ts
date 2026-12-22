@@ -112,6 +112,13 @@ it("wording and number helpers", () => {
 });
 
 describe("planStory", () => {
+  it("an untrue note nobody sees does not sink the second draft", async () => {
+    const note = { ...pass, pass: false, rejects: [{ rule: 1, line: 'story.goal: "a stone"', fix: "say it otherwise" }] };
+    const f = fake(good, note, good, note);
+    expect(await planStory(f.cfg, input)).not.toBeNull();
+    expect(f.calls).toHaveLength(4);
+  });
+
   it("writer then critic; result is a valid recipe with real clip ids and readable evidence", async () => {
     const f = fake(good, pass);
     const r = (await planStory(f.cfg, input))!;

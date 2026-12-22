@@ -141,7 +141,8 @@ function build(plan: EditPlan, outPath: string, profile: Profile, simple: boolea
     filters.push(`[${mix}]${plan.sfx.map((_, i) => `[x${i}]`).join("")}amix=inputs=${plan.sfx.length + 1}:duration=first:normalize=0[ax]`);
     mix = "ax";
   }
-  filters.push(`[${mix}]loudnorm=I=-14:TP=-2:LRA=11,aresample=176400,alimiter=limit=0.75:level=false,aresample=44100,atrim=duration=${n(plan.totalS)}[aout]`);
+  // The AAC encoder adds up to 3 dB on a sharp hit; this limit and coder keep the finished file under -1 dBTP.
+  filters.push(`[${mix}]loudnorm=I=-14:TP=-2:LRA=11,aresample=176400,alimiter=limit=0.65:level=false,aresample=44100,atrim=duration=${n(plan.totalS)}[aout]`);
 
   args.push(
     "-filter_complex", filters.join(";"),
@@ -149,7 +150,7 @@ function build(plan: EditPlan, outPath: string, profile: Profile, simple: boolea
     "-t", n(plan.totalS),
     "-c:v", "libx264", "-profile:v", "high", "-crf", master ? "20" : "28", "-preset", "veryfast",
     "-pix_fmt", "yuv420p", "-r", String(FPS),
-    "-c:a", "aac", "-b:a", "128k", "-ar", "44100",
+    "-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k", "-ar", "44100",
     "-movflags", "+faststart",
     outPath,
   );

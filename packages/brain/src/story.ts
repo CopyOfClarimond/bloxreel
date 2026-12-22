@@ -223,7 +223,8 @@ export async function planStory(cfg: BrainConfig, a: StoryInput, o: StoryOpts = 
       if (!v) return unread();
       rejects = v.rejects.map((r) => `rule ${r.rule}, "${r.line}": ${r.fix}`);
       if (rejects.length) {
-        const untrue = v.rejects.filter((r) => TRUTH_RULES.includes(r.rule)).map((r) => r.line.trim());
+        // story.goal and the like are notes to ourselves: nobody sees them, so they never sink a paid draft.
+        const untrue = v.rejects.filter((r) => TRUTH_RULES.includes(r.rule) && !/^story\./.test(r.line.trim())).map((r) => r.line.trim());
         // Second opinion used up: an imperfect story beats the edit without AI, but never an untrue one.
         if (draft > 0 && !untrue.length) { log(`accepted with notes: ${rejects.join(" | ")}`); rejects = []; }
         else if (last || draft > 0) {
