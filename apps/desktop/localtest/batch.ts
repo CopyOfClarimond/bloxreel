@@ -26,6 +26,8 @@ const WeekSchema = z.object({
   batch: NAME, game: GameProfileSchema, footageDir: z.string().min(1),
   /** The game's own music can be heard in the recordings: their sound is left out, because our track must be the only music. <take>.sounds.wav beside a take (its effects without the music) is used instead. */
   gameMusic: z.boolean().optional(),
+  /** The recordings show the game's own camera (first-person cooking): their shots are cut wide. */
+  gameCamera: z.boolean().optional(),
   /** What the owner said about earlier weeks. The story writer gets every note. */
   ownerNotes: z.array(z.string().min(1).max(400)).max(8).optional(),
   videos: z.array(z.object({
@@ -255,7 +257,9 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
       const timed = clips.map((c, k) => ({ id: c.id, durS: c.durationS, startT: clips.slice(0, k).reduce((n, x) => n + x.durationS + 5, 0) }));
       const events = s.watched.clips.flatMap((list, k) => list.map((e) => ({ t: timed[k]!.startT + e.atS, kind: e.kind, strength: e.strength, detail: e.text })));
       for (const c of clips) total += c.durationS;
-      const moments: MomentCandidate[] = buildMoments(events, timed, { max: 12, min: 8 })
+      // Marks the game's own camera, as the app does while filming: those shots stay wide.
+      const shots = week.gameCamera ? timed.map((c) => ({ t: c.startT, name: "game", hud: false })) : undefined;
+      const moments: MomentCandidate[] = buildMoments(events, timed, { max: 12, min: 8, shots })
         .map((m) => ({ id: randomUUID(), clipId: m.clipId, startS: m.startS, endS: m.endS, signals: m.signals as MomentSignal[], score: m.score, note: m.note }));
       const frames: { momentId: string; jpegs: string[] }[] = [];
       for (const m of moments) {

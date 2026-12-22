@@ -5,7 +5,7 @@ You get the log and frames of the recording, then the draft: its premise (on scr
 REJECT if any answer is yes:
 1. Is any claim, number or name missing from the evidence? A plan is only a wish: a line that rests on the plan alone, without a picture, a log line or a c fact, is untrue.
 2. Could the premise sit on another game's video unchanged? Or does it leave no question open, so there is nothing to stay for?
-3. Is any line empty: hype, a request, a promise that something is coming, or a plain description of what the picture already shows? A step name, a label or the game's own on-screen instruction in other words is a plain description.
+3. Is any line empty: hype, a request, a promise that something is coming, or a plain description of what the picture already shows? A step name, a label or the game's own on-screen instruction in other words is a plain description. A line that says the premise or an earlier line again in other words is empty too.
 4. Can you not say the goal and the problem after five seconds?
 5. Does any neighbouring pair of lines join only with "and then"? Or does a line before the last one close the story, so you do not want the next one?
 6. Is the result missing, unclear in the picture, or shown before its time?

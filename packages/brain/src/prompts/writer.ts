@@ -81,6 +81,8 @@ ${STORY_TYPES.map((t) => `  - ${t.id}: ${t.name}. Needs ${t.needs}.`).join("\n")
 
 ## Lines
 - 4 to 7 lines, 2 to 6 words each, at most ${LINE_TARGET} characters. The letters are huge.
+- The first line goes further than the premise: a new fact, a problem or a joke. Saying the premise again in other words is a wasted line. Bad: "This pizza started as a ball" then "That was a ball of dough".
+- A line that names a thing starts when that thing is in the picture, never before it.
 - Each line is a reaction to what the cut just showed, or sets up the next cut. Join neighbours with "but" or "so" in your head; if only "and then" fits, delete a line.
 - The problem is clear by second 5. Every attempt is different from the last: new plan, higher cost or worse result.
 - Write the last line first: it is the punchline. A fresh twist, a number, or a calm understatement. Never a command, never a moral.

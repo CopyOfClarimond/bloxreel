@@ -211,6 +211,12 @@ export async function planStory(cfg: BrainConfig, a: StoryInput, o: StoryOpts = 
   };
   // The latest draft the critic found true and ended: better than nothing when a rewrite cannot be had.
   let best: { d: Draft; rejects: { rule: number; line: string }[] } | undefined;
+  /** Lines were dropped and too few jokes are left: worth one more draft, with this one kept in hand. */
+  const thin = (d: Draft, last: boolean) => {
+    if (last || d.lines.length >= 4) return false;
+    best = { d, rejects: [] };
+    return true;
+  };
   const kept = () => (best ? toRecipe(dropDescribing(best.d, best.rejects), a, f.evidence, experiment) : null);
 
   // A revision counts as the second draft: taste notes are accepted, only untrue lines are repaired or rejected.
@@ -227,7 +233,7 @@ export async function planStory(cfg: BrainConfig, a: StoryInput, o: StoryOpts = 
     });
     if (!raw) return kept();
     messages.push({ role: "assistant", content: JSON.stringify(raw) });
-    if (raw.noStory) { log(`no story: ${raw.missing}`); return null; }
+    if (raw.noStory) { log(`no story: ${raw.missing}`); return kept(); }
     const last = draft === MAX_DRAFTS - 1;
     let d = tidyDraft(raw, ctx);
     let rejects = checkDraft(d, ctx);
@@ -266,11 +272,10 @@ export async function planStory(cfg: BrainConfig, a: StoryInput, o: StoryOpts = 
         else if (draft > 0 && !untrue.length) {
           const saved = dropDescribing(d, v.rejects);
           if (saved === d) log(`accepted with notes: ${rejects.join(" | ")}`);
-          d = saved;
-          rejects = [];
+          if (saved === d || !thin(saved, last)) { d = saved; rejects = []; }
         } else if (last || draft > 0) {
           const saved = untrue.every((t) => /^counter/i.test(t) || d.lines.some((l) => t.includes(l.text) && l.role !== "result")) ? salvage(d, ctx, untrue) : null;
-          if (saved) { log(`dropped untrue lines: ${untrue.join(" | ")}`); d = saved; rejects = []; }
+          if (saved) { log(`dropped untrue lines: ${untrue.join(" | ")}`); if (!thin(saved, last)) { d = saved; rejects = []; } }
         }
       }
       // A draft that breaks no rule is done: a guess at when people swipe is not worth half the price of a video again.

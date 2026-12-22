@@ -213,6 +213,13 @@ describe("planStory", () => {
     const last = { ...pass, pass: false, rejects: [{ rule: 3, line: good.lines[3]!.text, fix: "say something" }] };
     expect((await planStory(fake(good, last, good, last).cfg, input))!.lines).toHaveLength(4); // the result line stays
   });
+  it("too few lines left after dropping one buys one more draft, and the kept one is the fallback", async () => {
+    const no = { ...pass, pass: false, rejects: [{ rule: 1, line: "It sinks.", fix: "say what the log shows" }] };
+    const f = fake(good, no, good, no, good, pass);
+    expect((await planStory(f.cfg, input))!.lines).toHaveLength(4);
+    expect(f.calls).toHaveLength(6);
+    expect((await planStory(fake(good, no, good, no, { ...good, noStory: true }).cfg, input))!.lines).toHaveLength(3);
+  });
   it("repairs a line that is too short to read or not proven instead of losing the story", () => {
     const d = { ...good, lines: good.lines.map((l, i) => (i === 1 ? { ...l, text: "He got 987 of them today." } : l)), };
     const four = { ...d, lines: [d.lines[0]!, d.lines[1]!, d.lines[2]!, d.lines[3]!] };
