@@ -50,10 +50,26 @@ Bacon hair there, body whole, no Studio bars, no menu over the food, nothing fro
 - Wide versions: "yeah these look better, especially these ones": One dragon roll. All by hand. / His shop has 1 floor / This pizza is a full shift / This burger costs $9,300,000.
 - "the rest are meh, no need to recreate them but study from them": golden-giant, truck-order, food-critic.
 - Sound: "there is background music and the game and the video both. keep one of them."
-- Why the four worked is being researched. No new stories before that result is here.
+- Why the four worked: see the research below. No new stories until the owner has picked ideas.
 
 ## Rules for every later week
 - One music only: our own track. The game's music is off while filming (`noGameMusic` in food-tower-takes.mjs), its sound effects stay on. It is this client's volume in Play only. Never use the game's sound picker or its SoundPick remote: that writes to the real game.
 - After filming, check one quiet take for music before cutting. A recording that has the game's music in it needs `"gameMusic": true` in the week file: its sound is then left out, or replaced by `<take>.sounds.wav` (effects without music) when that file is there. Takes filmed with the music off must not have that line.
 - Copy `ownerNotes` into the next week file: the story writer gets them.
 - Week 1 was filmed with the music on. The clean effects of T4c, T6, T9 and T16 were rebuilt from the game's own sound files at the seconds measured in the recording (`detect.py` and `rebuild.py`, beside the footage).
+
+## To test, weakly proven: 10 rules from the research (2026-12-22)
+Source: `C:\Users\Itay Berko\Desktop\game3\docs\research\video-interest-2026-12-22.md` (before/after examples, sources, new ideas, what to measure). It rests on seven videos and one person's taste. These rules are notes only, not planner code: rules in code belong to the app's story-first filming.
+1. The main thing changes every 2 s and is never the same for over 3 s. Camera moves do not count. (guess)
+2. Open a question and hide the answer: the result is in no frame before the last 4 s. (medium; he liked 07 with the result shown first, so test both)
+3. One thing goes wrong or turns at 50-80%. (medium)
+4. Each line adds a joke, a number or a problem. If nothing is lost without it, rewrite it. (guess)
+5. First line: at most 7 words, complete in frame 1. (weak)
+6. Start and end differ hugely: the plan says "from X to Y". (guess)
+7. We see a face by 3 s and at the turn. In first-person cooking, the guest at the end is enough. (examples only)
+8. Stop within 1.5 s of the payoff, on a picture that leads into frame 1. (weak)
+9. One music, game effects in front: about 6 dB above the music, which drops at the turn. (one music is the owner's rule; the rest is to test)
+10. Captions never cover food, face or action. (marked a guess there, but the owner's wide-shot feedback already asks for it for food)
+
+Change one rule per pair of videos, and trust a rule after about 5 pairs agree.
+Conflict to settle: the research's idea 1 (dirty plates) is a dishwashing story, which was ruled out earlier. Ask the owner before using it.
