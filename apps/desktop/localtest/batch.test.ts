@@ -147,6 +147,10 @@ describe.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)("runWeek", () =>
     expect(stateOf(out).first.error).toMatch(/stopped at the \$0\.25 limit, spent \$0\.19/);
     expect(existsSync(join(out, "test-week", "02-second.mp4"))).toBe(true);
     await expect(run(out, f, { client, redo: "first" })).rejects.toThrow(/cannot be redone/);
+    // Only the owner's own redo gets a fresh $0.25, and it says so.
+    const said: string[] = [];
+    await run(out, f, { client, redo: "first", ownerRedo: true, log: (m: string) => said.push(m) });
+    expect(said.join("\n")).toMatch(/OWNER REDO of first[\s\S]*\(owner redo\)/);
   }, 600_000);
 
   it("rewrites only the captions when only they are wrong, and never retries a footage problem", async () => {

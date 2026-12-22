@@ -30,11 +30,12 @@ repeat task.wait(0.2) until h:FindFirstChildWhichIsA("Accessory") or P.Character
 assert(P.Character:FindFirstChildWhichIsA("Accessory"),"the bacon hair did not load")
 return "bacon ok"`);
 
-// The game's menus, chips and hints are off; the cook views draw their food in the world, not on these.
+// The game's menus, chips, hints and the floating signs and price cards in the world are off: the phone picture would cut them.
+// Boards painted on buildings (SurfaceGui) stay: look at them on the first take before filming the rest.
 const cleanScreen = client(`
 game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.All,false)
-local function off(g) if g:IsA("ScreenGui") then g.Enabled=false g:GetPropertyChangedSignal("Enabled"):Connect(function() if g.Enabled and not workspace:GetAttribute("BR_Hud") then g.Enabled=false end end) end end
-for _,g in P.PlayerGui:GetChildren() do off(g) end P.PlayerGui.ChildAdded:Connect(function(g) task.defer(off,g) end)
+local function off(g) if g:IsA("ScreenGui") or g:IsA("BillboardGui") then g.Enabled=false g:GetPropertyChangedSignal("Enabled"):Connect(function() if g.Enabled and not workspace:GetAttribute("BR_Hud") then g.Enabled=false end end) end end
+for _,root in {P.PlayerGui,workspace} do for _,g in root:GetDescendants() do off(g) end root.DescendantAdded:Connect(function(g) task.defer(off,g) end) end
 return "clean"`);
 
 // Measured events: what the game itself says it did, so the story writer never guesses.
@@ -76,7 +77,7 @@ export default {
   takes: [
     // Video 3, "one burger": the empty shop first, before anything is bought.
     { id: "T6", ...burger("classic", "the $10 classic burger", 22) },
-    { id: "T7", steps: [client(`local c=counter() ev("number_jump",0.6,"first customer pays for the burger") `), orbit(14, 6, 0.08), { wait: 10 }], after: [freeCam] },
+    { id: "T7", steps: [client(`P:GetAttributeChangedSignal("Served"):Once(function() ev("number_jump",0.6,"the first customer gets the burger and pays") end)`), orbit(14, 6, 0.08), { wait: 10 }], after: [freeCam] },
 
     // Video 1, "golden giant".
     { id: "T1", before: [clearCounter], steps: [orbit(9, 3, 0.1), { wait: 1 }, onCounter("Normal", 9001), client(`ev("action",0.4,"a normal burger lands on the counter")`), { wait: 6 }] },
@@ -85,7 +86,7 @@ export default {
 
     // Video 3, the tower grows: one camera on the street, floors 2 to 8.
     { id: "T8", before: [client(`local at=plot():GetPivot().Position local d=(workspace.CurrentCamera.CFrame.Position-at)*Vector3.new(1,0,1) d=d.Magnitude>1 and d.Unit or Vector3.zAxis cam(function(t) return CFrame.lookAt(at+d*95+Vector3.new(0,12+t*2.2,0),at+Vector3.new(0,20+t*2.6,0)) end)`)],
-      steps: [client(`for n=2,8 do admin("floor") task.wait(3.6) ev("big_effect",0.6+n*0.05,"floor "..n.." lands on the tower") end`, 60), { wait: 4 }], after: [freeCam] },
+      steps: [client(`local con=P:GetAttributeChangedSignal("Floors"):Connect(function() local n=P:GetAttribute("Floors") ev("big_effect",math.min(1,0.55+n*0.05),"floor "..n.." lands on the tower") end) for _=2,8 do admin("floor") task.wait(3.6) end con:Disconnect() assert(P:GetAttribute("Floors")==8,"the tower does not have 8 floors")`, 60), { wait: 4 }], after: [freeCam] },
 
     // Video 7: the same two hands, the last recipe.
     { id: "T15", ...burger("classic", "the $10 classic burger", 14) },
@@ -93,7 +94,7 @@ export default {
 
     // Video 5, the truck. Two hand-made burgers.
     { id: "T11", before: [flags({ TestRecipe: null, TestTruck: "classic+bacon,cheese" }), clearCounter],
-      steps: [client(`admin("truck") local t=os.clock() repeat task.wait(0.1) until P:GetAttribute("TruckState")=="offer" or os.clock()-t>20 ev("big_effect",0.7,"the food truck pulls up") task.wait(7) Net.fire("TruckAnswer","accept") ev("action",0.5,"order accepted: 2 burgers by hand") task.wait(2)`, 60)] },
+      steps: [client(`admin("truck") local t=os.clock() repeat task.wait(0.1) until P:GetAttribute("TruckState")=="offer" or os.clock()-t>20 assert(P:GetAttribute("TruckState")=="offer","the truck did not come") ev("big_effect",0.7,"the food truck pulls up") task.wait(7) Net.fire("TruckAnswer","accept") task.wait(0.5) assert(P:GetAttribute("TruckState")=="run","the order was not accepted") ev("action",0.5,"order accepted: 2 burgers by hand") task.wait(2)`, 60)] },
     { id: "T12", steps: [
       client(`_G.BRTruck=P:GetAttributeChangedSignal("TruckHave"):Connect(function() local n=P:GetAttribute("TruckHave") if n and n>0 then ev("number_jump",0.8,"burger "..n.." of 2 is on the truck") end end)`),
       enter("PromptHost_Bun"), { keys: [{ key: "E", every: 0.6 }], secs: 38 }], after: [leave, flags({ TestTruck: null })] },
@@ -103,7 +104,7 @@ export default {
 local who local t=os.clock()
 repeat task.wait(0.2) for _,d in workspace:GetDescendants() do if d:GetAttribute("Critic") then who=d break end end until who or os.clock()-t>80
 assert(who,"the critic did not come")
-ev("big_effect",0.8,"the food critic sits down")
+ev("big_effect",0.8,"the food critic sits down, a great burger pays x4")
 cam(function(s) local p=who:GetPivot() return CFrame.lookAt((p*CFrame.new(3-s*0.2,2.5,-9+s*0.35)).Position,p.Position+Vector3.new(0,1.5,0)) end)
 task.wait(8)`, 110)], after: [freeCam] },
     { id: "T14", steps: [logCook("the critic's burger"), enter("PromptHost_Bun"), { keys: [{ key: "E", every: 0.7 }], secs: 24 }], after: [leave] },

@@ -61,7 +61,7 @@ const JUDGE_JSON = obj({ problems: { type: "array", items: obj({ atS: num, what:
 const JudgeSchema = z.object({ problems: z.array(z.object({ atS: z.number(), what: z.string(), fix: z.string(), blocking: z.boolean(), step: z.enum(STEPS) })) });
 
 /** The quality gate on the finished video (FORMATS.md section 8). */
-export async function judgeVideo(cfg: BrainConfig, a: { game: GameProfile; premise: string; lines: { text: string; atS: number }[]; captions: string; /** Known true: the game profile and the recording's own log. */ facts: string[]; frames: Still[] }) {
+export async function judgeVideo(cfg: BrainConfig, a: { game: GameProfile; premise: string; lines: { text: string; atS: number }[]; captions: string; /** Known true: what the filming log measured. */ facts: string[]; frames: Still[] }) {
   const { problems } = await call(cfg, {
     name: "judgeVideo", system: JUDGE_SYSTEM, model: DIRECTOR_MODEL, effort: "high", maxTokens: 6000, jsonSchema: JUDGE_JSON, schema: JudgeSchema,
     content: [

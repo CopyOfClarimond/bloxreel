@@ -53,7 +53,7 @@ type VideoState = {
   /** Events per source, kept so a rerun does not pay for watching again. */
   watched?: { key: string; clips: LogEvent[][] };
   /** partial = cut short or without its story call: left out of the averages. */
-  attemptCosts?: { step: Step; usd: number; partial?: boolean }[];
+  attemptCosts?: { step: Step; usd: number; partial?: boolean; owner?: boolean }[];
   /** A story that was paid for but has no finished video yet. */
   draft?: { key: string; recipe: Recipe };
   recipe?: Recipe; problems?: Problem[]; attempts?: number; tookS?: number; usd: number; error?: string;
@@ -90,7 +90,7 @@ function report(week: Week, state: State, root: string, log: (m: string) => void
   log(`\n${week.batch}`);
   for (const v of week.videos) {
     const s = state.videos[v.id];
-    const spent = (s?.attemptCosts ?? []).map((a) => `${a.step} $${a.usd.toFixed(2)}`).join(", ");
+    const spent = (s?.attemptCosts ?? []).map((a) => `${a.step} $${a.usd.toFixed(2)}${a.owner ? " (owner redo)" : ""}`).join(", ");
     log(`  ${v.id}: ${s?.status ?? "not made yet"}${s?.status === "done" ? `, ${s.file}` : s?.error ? `, ${s.error}` : ""}${spent ? ` | ${spent}` : ""}`);
   }
   try { log(execFileSync(process.execPath, [join(root, "scripts", "video-cost.mjs"), "report", week.batch], { encoding: "utf8" }).trimEnd()); }
@@ -106,7 +106,7 @@ function report(week: Week, state: State, root: string, log: (m: string) => void
   log(`Forecast (not a measurement): $${(each * 7).toFixed(2)} a week (x7), $${(each * 30).toFixed(2)} a month (x30).`);
 }
 
-export async function runWeek(o: { week: Week; root: string; outDir?: string; count?: number; redo?: string; note?: string; client?: BrainClient | ((onRun: OnRun) => BrainClient); log?: (m: string) => void }) {
+export async function runWeek(o: { week: Week; root: string; outDir?: string; count?: number; redo?: string; ownerRedo?: boolean; note?: string; client?: BrainClient | ((onRun: OnRun) => BrainClient); log?: (m: string) => void }) {
   const { week, root } = o;
   const log = o.log ?? ((m: string) => console.log(m));
   const outDir = o.outDir ?? defaultOut(), dir = join(outDir, week.batch);
@@ -121,8 +121,13 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
   const premises: string[] = (() => { try { const j: unknown = JSON.parse(readFileSync(seenFile, "utf8")); return Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []; } catch { return []; } })();
 
   const typical = (step: Step) => { const l = attemptsOf(state, step); return l.length ? mean(l) : TYPICAL[step]; };
+  if (o.ownerRedo && !o.redo) throw new Error("--owner-redo needs --redo <id>.");
+  // A redo the owner asked for himself gets its own $0.25, for this run only; any other redo stays inside the first one.
+  const before = o.ownerRedo ? state.videos[o.redo!]?.usd ?? 0 : 0;
+  const spentOf = (id: string) => (state.videos[id]?.usd ?? 0) - before;
+  if (o.ownerRedo) log(`OWNER REDO of ${o.redo}: a fresh $${STOP_USD} on top of the $${before.toFixed(2)} already spent. Only for a redo the owner asked for himself.`);
   if (o.redo) {
-    const spent = state.videos[o.redo]?.usd ?? 0;
+    const spent = spentOf(o.redo);
     if (spent + typical("full") > STOP_USD) throw new Error(`"${o.redo}" has already spent $${spent.toFixed(2)}; ${STOPPED}, so it cannot be redone.`);
   }
 
@@ -139,7 +144,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
       async create(p, opts) {
         // A guess at this call's price, so the stop holds inside an attempt too.
         const est = p.model !== WRITER_MODEL ? 0.012 : p.messages.length > 1 ? 0.05 : 0.08;
-        if (state.videos[current]!.usd + est > STOP_USD) throw new BrainError("budget", STOPPED);
+        if (spentOf(current) + est > STOP_USD) throw new BrainError("budget", STOPPED);
         guess = est;
         return base.messages.create(p, opts);
       },
@@ -186,8 +191,8 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
     let reuse = !o.redo && s.draft?.key === draftKey ? s.draft.recipe : undefined;
     const number = `${String(week.videos.indexOf(video) + 1).padStart(2, "0")}-${video.id}`;
     const lookFile = join(dir, `${number}.needs-a-look`);
-    const spentOut = () => `stopped at the $${STOP_USD} limit, spent $${s.usd.toFixed(2)}`;
-    if (s.usd + typical(reuse ? "captions" : "full") > STOP_USD) {
+    const spentOut = () => `stopped at the $${STOP_USD} limit, spent $${spentOf(video.id).toFixed(2)}${before ? ` in this owner redo, $${s.usd.toFixed(2)} in all` : ""}`;
+    if (spentOf(video.id) + typical(reuse ? "captions" : "full") > STOP_USD) {
       s.status = "failed";
       s.error = spentOut();
       return;
@@ -196,7 +201,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
     let pending: { step: Step; from: number; partial: boolean } | undefined = { step: "full", from: s.usd, partial: !!reuse };
     const close = (cut: boolean) => {
       if (!pending) return;
-      (s.attemptCosts ??= []).push({ step: pending.step, usd: s.usd - pending.from, ...(cut || pending.partial ? { partial: true } : {}) });
+      (s.attemptCosts ??= []).push({ step: pending.step, usd: s.usd - pending.from, ...(o.ownerRedo ? { owner: true } : {}), ...(cut || pending.partial ? { partial: true } : {}) });
       pending = undefined;
       save();
     };
@@ -244,7 +249,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
       for (let attempt = 1; attempt <= 2; attempt++) {
         if (attempt > 1) {
           close(false);
-          if (s.usd + typical(step) > STOP_USD) { stopped = true; break; }
+          if (spentOf(video.id) + typical(step) > STOP_USD) { stopped = true; break; }
           pending = { step, from: s.usd, partial: false };
         }
         s.attempts = attempt;
@@ -289,7 +294,8 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
         // The check of the finished video.
         const verdict = await judgeVideo(cfg, {
           game: week.game, premise: recipe!.hookText, lines: recipe!.lines, captions: captionText(captions),
-          facts: [...week.game.mechanics, ...new Set(events.map((e) => e.detail))],
+          // Only what the filming log measured: never the story, the brief or what Haiku guessed from pictures.
+          facts: [...new Set(clips.flatMap((c) => c.log?.map((e) => e.text) ?? []))],
           // Half a second in: the hook pops in word by word, so the very first frame looks like it has no text.
           frames: (await stills(["-ss", "0.5", "-i", rendered], join(work, "judge"), 1, 360)).map((f) => ({ ...f, atS: f.atS + 0.5 })),
         });
@@ -371,7 +377,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
 
 export async function main(argv: string[], root: string): Promise<number> {
   try {
-    let file = "", count: number | undefined, redo: string | undefined, note: string | undefined, only = false;
+    let file = "", count: number | undefined, redo: string | undefined, note: string | undefined, only = false, ownerRedo = false;
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i]!;
       const value = () => { const v = argv[++i]; if (v === undefined) throw new Error(`${a} needs a value.`); return v; };
@@ -379,12 +385,13 @@ export async function main(argv: string[], root: string): Promise<number> {
         count = Number(value());
         if (!Number.isInteger(count) || count < 1) throw new Error("--count needs a whole number of 1 or more.");
       } else if (a === "--redo") redo = value();
+      else if (a === "--owner-redo") ownerRedo = true;
       else if (a === "--note") note = value();
       else if (a === "--report") only = true;
       else if (a.startsWith("--") || file) throw new Error(`Unknown option: ${a}`);
       else file = a;
     }
-    if (!file) throw new Error("Usage: npm run weekly -- <week.json> [--count N] [--redo id] [--note \"text\"] [--report]");
+    if (!file) throw new Error("Usage: npm run weekly -- <week.json> [--count N] [--redo id [--owner-redo]] [--note \"text\"] [--report]");
     // npm run starts in the repo root: a relative path means relative to where the user typed the command.
     const path = resolve(process.env.INIT_CWD ?? process.cwd(), file);
     if (!existsSync(path)) throw new Error(`Week file not found: ${path}`);
@@ -393,7 +400,7 @@ export async function main(argv: string[], root: string): Promise<number> {
       report(week, loadState(join(defaultOut(), week.batch)), root, (m) => console.log(m));
       return 0;
     }
-    return (await runWeek({ week, root, count, redo, note })).failed.length ? 1 : 0;
+    return (await runWeek({ week, root, count, redo, ownerRedo, note })).failed.length ? 1 : 0;
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
     return 1;
