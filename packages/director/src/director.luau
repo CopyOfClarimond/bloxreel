@@ -1380,7 +1380,7 @@ do
 		-- If the game drives the camera itself (a throw, a cutscene), leave it alone: that is its own best angle.
 		if cam.CameraType ~= Enum.CameraType.Custom then
 			if not gameCam and root then
-				gameCam = true
+				gameCam, _G.BLOXREEL_GAMECAMAT = true, now()
 				-- games hide the body right before their own view starts: undo our making it visible, or his head covers the picture
 				for d, was in pairs(now() - revealedAt < 1 and revealed or {}) do
 					if d.Parent then
@@ -2250,7 +2250,7 @@ local guideFails = 0
 local guideRest = -99 -- after three useless visits do other things for a while
 -- The game holds him in place (cooking, fishing, a seat): play it by tapping, and leave when nothing moves any more.
 -- One table and a block: a script may have 200 top-level locals at most.
-local locks = { sum = nil, t = 0 }
+local locks = { sum = nil, t = 0, station = -99 } -- station: until when a station of a planned shot is played
 do
 	local WAY_OUT = toSet({ "leave", "exit", "back", "done" })
 	function locks.shut()
@@ -2274,7 +2274,7 @@ do
 		end
 		setHud(true)
 		local gui = getGui()
-		if gui and now() - locks.t > 20 then
+		if gui and now() - locks.t > 20 and now() > locks.station then
 			for _, d in ipairs(gui:GetDescendants()) do
 				if d:IsA("GuiButton") and WAY_OUT[buttonText(d)] and isShown(d) then
 					locks.t = now()
@@ -2490,8 +2490,8 @@ task.spawn(function()
 			task.wait(0.3)
 		else
 			notReadySince = nil
-			-- the game's own view is open (a station, a minigame): play it at once, no walks or looks around
-			if gameCam and _G.BLOXREEL_NORMALCAM and ALLOWED.press and not held() then
+			-- a planned shot opened a station: play it at once, no walks or looks around
+			if gameCam and now() < locks.station and not held() then
 				busy = true
 				locks.play()
 				busy = false
@@ -2500,15 +2500,17 @@ task.spawn(function()
 			end
 			locks.sum = nil
 			ensureTool()
+			local wasHeld = held()
 			while running and held() do
 				stopMove()
 				setHud(not _G.BLOXREEL_LOOK)
 				busy = true
 				task.wait(0.1)
 			end
-			if gameCam and _G.BLOXREEL_NORMALCAM and ALLOWED.press then
+			if wasHeld and gameCam and now() - (_G.BLOXREEL_GAMECAMAT or -99) < 20 and _G.BLOXREEL_NORMALCAM and ALLOWED.press then
+				locks.station = now() + 60
 				busy = false
-				continue -- a station opened during the hold
+				continue
 			end
 			local ov = takeOverride()
 			-- the game shows the way: its guide wins over a walk the AI asks for

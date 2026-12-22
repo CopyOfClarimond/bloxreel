@@ -210,7 +210,7 @@ it("a shot lasts as long as its play and wait steps, at most 50 s", async () => 
     return (await playHighlight(H("x", null, { steps: [{ do: "play", seconds }, { do: "wait", seconds: Math.min(seconds, 5) }, { do: "wait", seconds: seconds > 20 ? 20 : 0 }] }), io, new Map(), () => t)).t1;
   };
   expect(await run(5)).toBe(10);
-  expect(await run(40)).toBe(58); // 50, and what starting it took
+  expect(await run(40)).toBe(65); // a play is kept to its end
 });
 
 it("a station whose view does not open is started once more, then given up", async () => {

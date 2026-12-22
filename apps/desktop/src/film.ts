@@ -202,11 +202,12 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
       play: async (seconds) => {
         await io.trigger({ do: "hold", seconds: 0 });
         // The game closed its own view: that was the end of it.
-        for (let left = seconds, open = false; left > 0; left -= 2) {
-          await pause(Math.min(2, left) * 1000);
+        const end = dirT() + seconds;
+        for (let open = false, shut = 0; dirT() < end && shut < 2;) {
+          await pause(Math.min(2, Math.max(0.1, end - dirT())) * 1000);
           const now = (await io.trigger({ do: "hold", seconds: 0 })) === "ok game view";
-          if (open && !now) break;
-          open = now;
+          open ||= now;
+          shut = open && !now ? shut + 1 : 0;
         }
         await io.trigger({ do: "hold", seconds: 60 });
       },
@@ -332,10 +333,11 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
           const mine: typeof spans = [];
           const story = { repairs: 1, failed: false };
           let ended = false;
+          const skipped = new Set<number>();
           try {
             while (storyState(filmed, plan.shots.length) === "open" && !over()) {
               const shot = plan.shots[filmed.length]!;
-              if (ended) { filmed.push(true); continue; } // the finished thing is already in the long take
+              if (ended) { filmed.push(true); skipped.add(filmed.length - 1); continue; } // the finished thing is already in the long take
               const p = await filmShot(shot, recorded, story, filmed.length === plan.shots.length - 1 ? plan.result : undefined);
               filmed.push(!!p);
               onProgress((video + filmed.length / plan.shots.length) / g);
@@ -366,7 +368,7 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
             saveCache(gameId, cache!);
             stories[video] = {
               premise: plan.premise, goal: plan.goal, problem: plan.problem, result: plan.result, turn: plan.turn, facts: plan.facts.map((f) => f.text),
-              shots: plan.shots.map((s, i) => ({ what: `${s.title}: ${s.whatTheViewerSees}`.slice(0, 120), filmed: filmed[i]! })),
+              shots: plan.shots.map((s, i) => ({ what: `${s.title}: ${s.whatTheViewerSees}`.slice(0, 120), filmed: filmed[i]! && !skipped.has(i) })),
             };
           }
           void invoke("log_error", { msg: `story ${plan.id}: filmed ${filmed.filter(Boolean).length} of ${plan.shots.length} shots` });

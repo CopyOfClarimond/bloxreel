@@ -199,7 +199,7 @@ export async function playHighlight(h: Highlight, io: Io, recorded: Map<string, 
     t.measured = await io.trigger({ do: "report" });
     await runSteps(h.cleanup, io, recorded).catch(() => {});
     const bars = Math.min(0.2, Number(/bars=([\d.]+)/.exec(t.measured)?.[1] ?? 0));
-    const t1 = plays >= 0 ? Math.min(acted, t.start + len + 8) : Math.min(end, t.start + len);
+    const t1 = plays >= 0 ? acted : Math.min(end, t.start + len);
     return { highlight: h, t0: t.start, t1, works: judge(t.measured, t.start, t1), measured: t.measured, bars };
   } catch (e) {
     if (!(e instanceof StepError)) throw e;
