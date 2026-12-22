@@ -262,6 +262,18 @@ it("an ending that is not seen is repaired and filmed again", async () => {
   clean(t.w);
 });
 
+it("a long take that ends on the finished thing: the last shot is not filmed any more", async () => {
+  const [a, b, c] = abc("a");
+  const t = storyWorld([[a!, { ...b!, steps: [{ do: "play", seconds: 20 } as any] }, c!]], undefined, 0, {}, () => ({ shown: true, best: 6, why: "" }));
+  expect(await make(t.w)).toMatchObject({ stage: "done" });
+  expect(t.looks).toHaveLength(1);
+  expect(t.looks[0].stills).toHaveLength(8);
+  expect(t.notes.some((n) => n.includes("PLANNED The result: r"))).toBe(true);
+  expect(t.notes.some((n) => n.includes("PLANNED a3"))).toBe(false);
+  expect(t.w.errors).toContain("story p1: filmed 3 of 3 shots");
+  clean(t.w);
+});
+
 it("an ending that is not seen twice: the next plan", async () => {
   const t = storyWorld([abc("old"), abc("new")], undefined, 0, {}, () => (t.looks.length < 3 ? empty : { shown: true, why: "" }));
   expect(await make(t.w)).toMatchObject({ stage: "done" });

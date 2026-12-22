@@ -151,6 +151,18 @@ export async function leaveGameView(io: Io): Promise<void> {
   for (let n = 0; n < 5; n++) { await io.play(8); if (!(await open())) return; } // no way out yet: played to its end
 }
 
+/** Starts a station and waits for the game's own view; one more try, or he only walks around on camera. */
+async function openGameView(start: Step[], io: Io, recorded: Map<string, HValue>): Promise<void> {
+  for (let n = 0; n < 2; n++) {
+    await runSteps(start, io, recorded);
+    for (let k = 0; k < 6; k++) {
+      if ((await io.trigger({ do: "hold", seconds: 60 })) === "ok game view") return;
+      await io.wait(500);
+    }
+  }
+  throw new StepError("the game's own view did not open");
+}
+
 export type Played = { highlight: Highlight; t0: number; t1: number; works: boolean; measured: string; bars: number; error?: string };
 /** Did the game react? Either its own camera took over, or many new things appeared. */
 export function worked(measured: string): boolean {
@@ -171,18 +183,23 @@ export function storyState(filmed: boolean[], total: number): "open" | "good" | 
 export async function playHighlight(h: Highlight, io: Io, recorded: Map<string, HValue>, now: () => number, judge: (measured: string, t0: number, t1: number) => boolean = worked): Promise<Played> {
   const t = { start: now(), measured: "" };
   // steps that wait or play longer than h.seconds say must not be cut off
-  const len = Math.min(30, Math.max(h.seconds, h.steps.reduce((n, s) => n + (s.do === "play" || s.do === "wait" ? s.seconds : 0), 0)));
+  const len = Math.min(50, Math.max(h.seconds, h.steps.reduce((n, s) => n + (s.do === "play" || s.do === "wait" ? s.seconds : 0), 0)));
   try {
     await io.trigger({ do: "hold", seconds: Math.min(60, len + 8) });
-    await io.trigger({ do: "watch", seconds: Math.min(40, len + 1) });
+    await io.trigger({ do: "watch", seconds: Math.min(60, len + 8) });
     t.start = now();
-    await runSteps(h.steps, io, recorded);
-    await io.wait(Math.max(1, len + 1.4 - (now() - t.start)) * 1000);
+    const plays = h.steps.findIndex((s) => s.do === "play");
+    const opens = plays > 0 && "expect" in h && h.expect === "camera";
+    if (opens) await openGameView(h.steps.slice(0, plays), io, recorded);
+    await runSteps(opens ? h.steps.slice(plays) : h.steps, io, recorded);
+    // a play ends by itself when the game closes its view
+    const acted = now();
+    await io.wait(plays >= 0 ? 1400 : Math.max(1, len + 1.4 - (now() - t.start)) * 1000);
     const end = now();
     t.measured = await io.trigger({ do: "report" });
     await runSteps(h.cleanup, io, recorded).catch(() => {});
     const bars = Math.min(0.2, Number(/bars=([\d.]+)/.exec(t.measured)?.[1] ?? 0));
-    const t1 = Math.min(end, t.start + len);
+    const t1 = plays >= 0 ? Math.min(acted, t.start + len + 8) : Math.min(end, t.start + len);
     return { highlight: h, t0: t.start, t1, works: judge(t.measured, t.start, t1), measured: t.measured, bars };
   } catch (e) {
     if (!(e instanceof StepError)) throw e;

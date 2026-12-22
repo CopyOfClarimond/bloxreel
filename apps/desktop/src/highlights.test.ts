@@ -199,12 +199,27 @@ it("a failed highlight look keeps the scripts and is asked again", async () => {
   expect(steps).toEqual(["pick", "highlights", "pick", "highlights"]);
 });
 
-it("a shot lasts as long as its play and wait steps, at most 30 s", async () => {
+it("a shot lasts as long as its play and wait steps, at most 50 s", async () => {
   const run = async (seconds: number) => {
     let t = 0;
     const io = { trigger: async () => "ok", press: async () => {}, wait: async (ms: number) => void (t += ms / 1000), play: async (s: number) => void (t += s) };
     return (await playHighlight(H("x", null, { steps: [{ do: "play", seconds }, { do: "wait", seconds: Math.min(seconds, 5) }, { do: "wait", seconds: seconds > 20 ? 20 : 0 }] }), io, new Map(), () => t)).t1;
   };
   expect(await run(5)).toBe(10);
-  expect(await run(25)).toBe(30);
+  expect(await run(40)).toBe(58); // 50, and what starting it took
+});
+
+it("a station whose view does not open is started once more, then given up", async () => {
+  const run = async (opensAt: number) => {
+    const did: string[] = [];
+    const io = {
+      trigger: async (s: any) => { if (s.do === "prompt") did.push("prompt"); return s.do === "hold" && did.filter((d) => d === "prompt").length >= opensAt ? "ok game view" : "ok"; },
+      press: async () => {}, wait: async () => {}, play: async () => void did.push("play"),
+    };
+    const p = await playHighlight({ ...H("x", null, { steps: [{ do: "prompt", text: "Cook" }, { do: "play", seconds: 5 }] }), expect: "camera" } as any, io, new Map(), () => 0);
+    return [did.join(" "), p.error];
+  };
+  expect(await run(1)).toEqual(["prompt play", undefined]);
+  expect(await run(2)).toEqual(["prompt prompt play", undefined]);
+  expect(await run(3)).toEqual(["prompt prompt", "the game's own view did not open"]);
 });

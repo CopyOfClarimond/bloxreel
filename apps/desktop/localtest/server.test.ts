@@ -48,10 +48,10 @@ test("scan: the pretend Claude reads the game, and no Claude means no highlights
   expect(lines.join("\n")).not.toContain("secretSource");
   answers.push({ stories: [] });
   expect(await call("/api/games/scan", { step: "plan", ...b, sources: [], highlights: [], count: 1, avoid: [] }, deviceToken)).toEqual({ plans: [] });
-  answers.push({ shown: true, why: "" }, { shown: false, why: "an empty lot" });
+  answers.push({ shown: true, best: 1, why: "" }, { shown: false, best: 0, why: "an empty lot" });
   const see = { step: "see", gameId: "G", videoId: b.videoId, what: "a tower", result: "eight floors", stills: ["/9j/AAAA"] };
-  expect(await call("/api/games/scan", see, deviceToken)).toEqual({ shown: true, why: "" });
-  expect(await call("/api/games/scan", see, deviceToken)).toEqual({ shown: false, why: "an empty lot" });
+  expect(await call("/api/games/scan", see, deviceToken)).toEqual({ shown: true, best: 1, why: "" });
+  expect(await call("/api/games/scan", see, deviceToken)).toEqual({ shown: false, best: 0, why: "an empty lot" });
   expect(lines.join("\n")).toContain("the ending is visible (");
   expect(lines.join("\n")).toContain("the ending is not visible: an empty lot (");
   t.close();

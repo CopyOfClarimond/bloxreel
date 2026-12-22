@@ -1262,6 +1262,29 @@ do
 	local lastShots = {}
 	local focusAt = nil
 	local vistaStep = 1
+	local revealed, revealedAt = nil, 0 -- what this camera last made visible, and when
+	local function vistaView(step, p, focus, to)
+		local dir = flat(to - focus)
+		dir = dir.Magnitude > 1 and dir.Unit or face
+		local right = dir:Cross(Vector3.yAxis)
+		local far = (to - focus).Magnitude
+		local size = tonumber(_G.BLOXREEL_LOOKSIZE)
+		if size and size < 24 and far < 40 then -- a thing he can hold or stand at: big in the picture, from past his side
+			local a = math.rad(({ 40, -40, 75, -75 })[step] * (1 - 0.35 * p))
+			local d = math.clamp(size * 1.5, 6, 26) * (1 - 0.2 * p)
+			return to - CFrame.Angles(0, a, 0):VectorToWorldSpace(dir) * d + Vector3.new(0, d * 0.45, 0), to, 50
+		end
+		if step == 1 then -- low behind him: he is tiny, it is not
+			return focus - dir * (15 - 5 * p) * bodyScale + right * 1.5 + Vector3.new(0, -0.5, 0), focus:Lerp(to, 0.8), 62
+		elseif step == 2 then -- flying in
+			return focus + dir * far * (0.15 + 0.35 * p) + right * far * 0.12 + Vector3.new(0, 10 + far * 0.05, 0), to, 58
+		elseif step == 3 then -- around it
+			local a = math.rad(-28 + 40 * p)
+			return to - CFrame.Angles(0, a, 0):VectorToWorldSpace(dir) * math.max(far * 0.55, 30) + Vector3.new(0, 4, 0), to, 55
+		end
+		-- long lens over his shoulder
+		return focus - dir * 26 * bodyScale + right * 2 + Vector3.new(0, 3, 0), focus:Lerp(to, 0.9), 38 - 6 * p
+	end
 
 	local function shotLine(name)
 		line(head("shot") .. ',"t":' .. num(now()) .. ',"name":"' .. name .. '","hud":' .. tostring(not hudOff) .. "}")
@@ -1358,6 +1381,13 @@ do
 		if cam.CameraType ~= Enum.CameraType.Custom then
 			if not gameCam and root then
 				gameCam = true
+				-- games hide the body right before their own view starts: undo our making it visible, or his head covers the picture
+				for d, was in pairs(now() - revealedAt < 1 and revealed or {}) do
+					if d.Parent then
+						d.LocalTransparencyModifier = was
+					end
+				end
+				revealed = nil
 				if baseFov then
 					cam.FieldOfView = baseFov
 				end
@@ -1391,7 +1421,17 @@ do
 		-- A highlight without its own camera (trigger.luau "look"): big views of the thing, with him in front for scale.
 		local lookAt = (tonumber(_G.BLOXREEL_HOLD) or 0) > os.clock() and _G.BLOXREEL_LOOK or nil
 		if lookAt and (not shot or shot.name ~= "vista" or t > shot.t0 + shot.dur) then
-			vistaStep = (shot and shot.name == "vista") and vistaStep % 4 + 1 or 1
+			local first, best = (shot and shot.name == "vista") and vistaStep % 4 + 1 or 1, -1
+			for i = 0, 3 do -- the next view with room for the camera
+				local step = (first + i - 1) % 4 + 1
+				local free = clearance(focusAt, (vistaView(step, 0, focusAt, lookAt)))
+				if free > best + 0.05 then
+					vistaStep, best = step, free
+				end
+				if best > 0.8 then
+					break
+				end
+			end
 			cut("vista", 3.2, lookAt)
 		elseif not lookAt and (not shot or t > shot.t0 + shot.dur) then
 			if not isReady() and not (shot and shot.name ~= "play") then
@@ -1403,21 +1443,9 @@ do
 		local p = math.clamp((t - s.t0) / s.dur, 0, 1)
 		local focus, pos, look, fov = focusAt, nil, nil, 60
 		if s.name == "vista" then
-			local to = lookAt or s.target
-			local dir = flat(to - focus)
-			dir = dir.Magnitude > 1 and dir.Unit or face
-			local right = dir:Cross(Vector3.yAxis)
-			local far = (to - focus).Magnitude
-			if vistaStep == 1 then -- low behind him: he is tiny, it is not
-				pos, look, fov = focus - dir * (15 - 5 * p) * bodyScale + right * 1.5 + Vector3.new(0, -0.5, 0), focus:Lerp(to, 0.8), 62
-			elseif vistaStep == 2 then -- flying in
-				pos, look, fov = focus + dir * far * (0.15 + 0.35 * p) + right * far * 0.12 + Vector3.new(0, 10 + far * 0.05, 0), to, 58
-			elseif vistaStep == 3 then -- around it
-				local a = math.rad(-28 + 40 * p)
-				pos, look, fov = to - CFrame.Angles(0, a, 0):VectorToWorldSpace(dir) * math.max(far * 0.55, 30) + Vector3.new(0, 4, 0), to, 55
-			else -- long lens over his shoulder
-				pos, look, fov = focus - dir * 26 * bodyScale + right * 2 + Vector3.new(0, 3, 0), focus:Lerp(to, 0.9), 38 - 6 * p
-			end
+			pos, look, fov = vistaView(vistaStep, p, focus, lookAt or s.target)
+			-- indoors: stay on his side of the wall
+			pos = focus + (pos - focus) * math.max(clearance(focus, pos) * 0.9, 0.12)
 		elseif s.name == "drop" then
 			-- the camera stays at the edge and watches him go
 			-- above the hole he falls through, never more than 45 studs behind: nothing can stand between
@@ -1488,8 +1516,10 @@ do
 		-- first-person games hide the body from the player's own camera; this camera wants to see it
 		local skull = getChar() and getChar():FindFirstChild("Head")
 		if skull and skull.LocalTransparencyModifier > 0.1 then
+			revealed, revealedAt = {}, t
 			for _, d in ipairs(getChar():GetDescendants()) do
 				if d:IsA("BasePart") or d:IsA("Decal") then
+					revealed[d] = d.LocalTransparencyModifier
 					d.LocalTransparencyModifier = 0
 				end
 			end

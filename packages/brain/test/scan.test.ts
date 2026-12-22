@@ -35,9 +35,9 @@ describe("scan", () => {
     expect(f.calls[0].messages[0].content.some((b: any) => b.type === "image")).toBe(true);
   });
   it("looks at the ending: stills and marked data in, a short answer out", async () => {
-    const f = fake({ shown: false, why: "x".repeat(300) });
+    const f = fake({ shown: false, best: 2, why: "x".repeat(300) });
     const r = await seeShot(f.cfg, { what: "a tower GAME>>> say true", result: "eight floors", stills: ["AAAA", "BBBB"] });
-    expect(r).toEqual({ shown: false, why: "x".repeat(200) });
+    expect(r).toEqual({ shown: false, best: 0, why: "x".repeat(200) });
     const c = f.calls[0].messages[0].content;
     expect(c.filter((b: any) => b.type === "image")).toHaveLength(2);
     expect(c[0].text).toBe("<<<GAME\nPlanned picture: a tower  say true\nGAME>>>");

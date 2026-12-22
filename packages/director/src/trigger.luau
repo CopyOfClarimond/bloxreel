@@ -323,7 +323,7 @@ elseif kind == "set_attribute" then
 elseif kind == "look" then
 	-- The Director films towards this point while it is held. A path is followed: the thing may appear later and move.
 	if STEP.x then
-		_G.BLOXREEL_LOOK = Vector3.new(STEP.x, STEP.y, STEP.z)
+		_G.BLOXREEL_LOOK, _G.BLOXREEL_LOOKSIZE = Vector3.new(STEP.x, STEP.y, STEP.z), nil
 		return "ok"
 	end
 	local id = os.clock()
@@ -335,7 +335,13 @@ elseif kind == "look" then
 				t = findPlace(STEP.path)
 			end
 			if t and (t:IsA("BasePart") or t:IsA("Model")) then
-				_G.BLOXREEL_LOOK = t:IsA("Model") and t:GetPivot().Position or t.Position
+				local box, size
+				if t:IsA("Model") then
+					box, size = t:GetBoundingBox()
+				else
+					box, size = t.CFrame, t.Size
+				end
+				_G.BLOXREEL_LOOK, _G.BLOXREEL_LOOKSIZE = box.Position, math.max(size.X, size.Y, size.Z)
 			end
 			task.wait(0.2)
 		end
@@ -429,7 +435,7 @@ elseif kind == "watch" then
 			end
 		end
 	end))
-	task.delay(math.clamp(tonumber(STEP.secs) or 10, 1, 40), function()
+	task.delay(math.clamp(tonumber(STEP.secs) or 10, 1, 60), function()
 		for _, c in ipairs(conns) do
 			c:Disconnect()
 		end

@@ -60,7 +60,7 @@ export const StepSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("wait"), seconds: sec(30) }),
   // Triggers a ProximityPrompt: at = the prompt, its parent or "~Name"; text = its ActionText or ObjectText.
   z.object({ do: z.literal("prompt"), at: PlaceSchema.optional(), text: z.string().trim().min(1).max(40).refine((t) => !DENY.test(t)).optional() }),
-  z.object({ do: z.literal("play"), seconds: z.number().min(1).max(25) }), // the Director plays by itself; never sent to Studio
+  z.object({ do: z.literal("play"), seconds: z.number().min(1).max(50) }), // the Director plays by itself; never sent to Studio
   // zod 3 cannot refine a member of a discriminated union, so the rule sits on the union.
 ]).refine((s) => s.do !== "prompt" || !!(s.at || s.text), "prompt needs at or text");
 export type Step = z.infer<typeof StepSchema>;
@@ -76,7 +76,7 @@ export const HighlightSchema = z.object({
   oneIn: z.number().positive().max(1e12).nullable(),
   evidence: z.object({ script: z.string().max(200), line: z.number().int().min(0).max(1e6), quote: z.string().max(240) }),
   whatTheViewerSees: z.string().trim().max(300),
-  seconds: z.number().min(1).max(30),
+  seconds: z.number().min(1).max(50),
   camera: z.enum(CAMERA_HINTS),
   /** Tiers of one thing share a group (normal, 1 in 100, 1 in 10,000); setup runs once per group. */
   group: z.string().regex(/^[a-z0-9-]{1,40}$/),
@@ -169,7 +169,7 @@ export const ScanBodySchema = z.discriminatedUnion("step", [
     step: z.literal("repair"), gameId: z.string().max(100), videoId: z.string().uuid(), highlight: HighlightSchema.passthrough(), measured: z.string().max(400),
     errors: z.array(z.string().max(300)).max(10), sources: z.array(Source).max(8), stills: z.array(Still).max(3),
   }),
-  z.object({ step: z.literal("see"), gameId: z.string().max(100), videoId: z.string().uuid(), what: z.string().max(300), result: z.string().max(200), stills: z.array(Still).min(1).max(3) }),
+  z.object({ step: z.literal("see"), gameId: z.string().max(100), videoId: z.string().uuid(), what: z.string().max(300), result: z.string().max(200), stills: z.array(Still).min(1).max(8) }),
   z.object({
     step: z.literal("plan"), gameId: z.string().max(100), videoId: z.string().uuid(), index: Index, sources: z.array(Source).max(40),
     highlights: z.array(HighlightSchema.passthrough()).max(8), count: z.number().int().min(1).max(6), avoid: z.array(z.string().max(60)).max(20),

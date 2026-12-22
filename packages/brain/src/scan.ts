@@ -40,7 +40,7 @@ export function readHighlight(raw: unknown): { ok: Highlight } | { error: string
     ...h, setup: steps(h.setupJson ?? h.setup), steps: steps(h.stepsJson ?? h.steps), cleanup: steps(h.cleanupJson ?? h.cleanup),
     oneIn: Number(h.oneIn) > 1 ? Number(h.oneIn) : null, id: slug(h.id, "highlight"), group: slug(h.group, slug(h.id, "highlight")), title: clip("title", 60), gameName: clip("gameName", 40) ?? "",
     whyExciting: clip("whyExciting", 300), whatTheViewerSees: clip("whatTheViewerSees", 300), normal: clip("normal", 200) ?? "",
-    evidence: { ...ev, quote: String(ev.quote ?? "").slice(0, 240) }, seconds: Math.min(30, Math.max(1, Number(h.seconds) || 8)),
+    evidence: { ...ev, quote: String(ev.quote ?? "").slice(0, 240) }, seconds: Math.min(50, Math.max(1, Number(h.seconds) || 8)),
   });
   if (!p.success) return { error: p.error.issues.slice(0, 4).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
   if (DENY.test(`${p.data.title} ${p.data.gameName}`)) return { error: "about something we never touch" };
@@ -100,18 +100,18 @@ export async function findHighlights(cfg: BrainConfig, index: ScanIndex, sources
 }
 
 export type SeeInput = { what: string; result: string; stills: string[] };
-/** Can a viewer see the finished thing in the last shot? Asked while Studio still runs, so it can be filmed again. */
-export async function seeShot(cfg: BrainConfig, a: SeeInput): Promise<{ shown: boolean; why: string }> {
+/** Can a viewer see the finished thing, and in which still (1 = the first, 0 = none)? Asked while Studio still runs, so it can be filmed again. */
+export async function seeShot(cfg: BrainConfig, a: SeeInput): Promise<{ shown: boolean; best: number; why: string }> {
   const out = await call(cfg, {
     name: "scanSee", system: SEE_SYSTEM, model: DIRECTOR_MODEL,
     content: [
       { type: "text", text: wrap(`Planned picture: ${a.what}`) },
       { type: "text", text: wrap(`Result of the story: ${a.result}`) },
-      ...a.stills.slice(0, SCAN_LIMITS.stills).map((data) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } })),
+      ...a.stills.slice(0, 8).map((data) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } })),
     ],
-    jsonSchema: obj({ shown: { type: "boolean" }, why: str }), schema: z.object({ shown: z.boolean(), why: z.string() }), maxTokens: 2000, effort: "low", timeoutMs: 75_000,
+    jsonSchema: obj({ shown: { type: "boolean" }, best: { type: "integer" }, why: str }), schema: z.object({ shown: z.boolean(), best: z.number().int(), why: z.string() }), maxTokens: 2000, effort: "low", timeoutMs: 75_000,
   });
-  return { shown: out.shown, why: out.why.slice(0, 200) };
+  return { shown: out.shown, best: out.shown ? Math.min(a.stills.length, Math.max(1, out.best)) : 0, why: out.why.slice(0, 200) };
 }
 
 export type RepairInput = { highlight: Highlight; measured: string; errors: string[]; sources: ScanSource[]; stills: string[] };

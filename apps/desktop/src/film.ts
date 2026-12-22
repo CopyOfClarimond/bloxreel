@@ -20,6 +20,7 @@ const PER_VIDEO_S = 45, GROUP_BASE_S = 60, MAX_GROUP_S = 420;
 const MAX_PLAN_S = 900; // planned stories: setups and repairs take time
 const PLAN_START_S = 20; // free play first: many games hide things until a new player did their first step
 const HOLD_RENEW_MS = 40_000;
+const LONG_TAKE_S = 12; // from here a shot is a whole process
 const SEG_S = 30; // one capture segment
 const EARLY_S = 75; // may stop here once there are enough strong moments
 const ASK_GAP_S = 4;
@@ -200,7 +201,13 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
       wait: pause,
       play: async (seconds) => {
         await io.trigger({ do: "hold", seconds: 0 });
-        await pause(seconds * 1000);
+        // The game closed its own view: that was the end of it.
+        for (let left = seconds, open = false; left > 0; left -= 2) {
+          await pause(Math.min(2, left) * 1000);
+          const now = (await io.trigger({ do: "hold", seconds: 0 })) === "ok game view";
+          if (open && !now) break;
+          open = now;
+        }
         await io.trigger({ do: "hold", seconds: 60 });
       },
     };
@@ -216,7 +223,11 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
       await io.trigger({ do: "hold", seconds: 60 });
       await stopCap();
       await leaveGameView(io);
-      try { await runSteps(shot.setup, io, recorded); } catch (e) {
+      // Waits at the very start of a setup are for the game's own intro: over by now, except in the first shot.
+      const first = shot.setup.findIndex((s) => s.do !== "wait"), lead = shot.setup.slice(0, first < 0 ? undefined : first);
+      const intro = lead.reduce((n, s) => n + (s.do === "wait" ? s.seconds : 0), 0);
+      const setup = intro >= 10 && dirT() > intro ? shot.setup.slice(lead.length) : shot.setup;
+      try { await runSteps(setup, io, recorded); } catch (e) {
         if (!(e instanceof StepError)) throw e;
         return { highlight: shot, t0: dirT(), t1: dirT(), works: false, measured: "", bars: 0, error: `setup: ${e.message}` };
       }
@@ -237,13 +248,10 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
       }
       return result;
     };
-    /** The ending is looked at while Studio still runs. Two tries; an ending nobody could check does not count. */
-    const look = async (shot: PlannedShot, p: Played, result: string | undefined): Promise<Played> => {
-      const r = recs.at(-1);
-      if (result === undefined || !p.works || !r) return p;
-      try {
+    /** Is the finished thing in the last recording, looked at these parts of the shot? Two tries. */
+    const see = async (shot: PlannedShot, p: Played, result: string, r: (typeof recs)[number], ats: number[]) => {
         const dir = await invoke<string>("work_dir"), paths: string[] = [];
-        for (const [n, at] of [0.4, 0.7, 0.95].entries()) {
+        for (const [n, at] of ats.entries()) {
           const jpg = `${dir}/clips/${uuid()}-${n + 1}.jpg`;
           files.push(jpg);
           const s = Math.max(0, Math.min(p.t0 + (p.t1 - p.t0) * at - r.startT, r.durS - 0.2));
@@ -251,16 +259,38 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
           paths.push(jpg);
         }
         const stills = await invoke<string[]>("read_jpegs", { paths });
-        let v = null as { shown?: boolean; why?: string } | null;
+        let v = null as { shown?: boolean; best?: number; why?: string } | null;
         for (let n = 0; n < 2 && v?.shown === undefined; n++) {
           v = (await holding(scan.api({ step: "see", gameId, what: shot.whatTheViewerSees, result, stills }).catch(() => null))) as typeof v;
           signal.throwIfAborted();
         }
+        return v;
+    };
+    /** The ending is looked at while Studio still runs; an ending nobody could check does not count. */
+    const look = async (shot: PlannedShot, p: Played, result: string | undefined): Promise<Played> => {
+      const r = recs.at(-1);
+      if (result === undefined || !p.works || !r) return p;
+      try {
+        const v = await see(shot, p, result, r, [0.4, 0.7, 0.95]);
         return v?.shown ? p : { ...p, works: false, measured: `the picture does not show it: ${v?.why ?? "nobody could check"}` };
       } catch (e) {
         if (signal.aborted) throw e;
         void invoke("log_error", { msg: `look: ${errText(e)}` });
         return { ...p, works: false, measured: "the ending could not be checked" };
+      }
+    };
+    /** A long take of a making process ends on the finished thing itself. When (Director clock), or null. */
+    const endingIn = async (shot: PlannedShot, p: Played, result: string): Promise<number | null> => {
+      const r = recs.at(-1);
+      if (!r || p.t1 - p.t0 < LONG_TAKE_S) return null;
+      const ats = [0.44, 0.52, 0.6, 0.68, 0.76, 0.84, 0.92, 0.98];
+      try {
+        const v = await see(shot, p, result, r, ats);
+        return v?.shown ? p.t0 + (p.t1 - p.t0) * ats[(v.best || ats.length) - 1]! : null;
+      } catch (e) {
+        if (signal.aborted) throw e;
+        void invoke("log_error", { msg: `look: ${errText(e)}` });
+        return null;
       }
     };
     /** One planned shot. Null: it did not show what it was planned for. A story gets one repair: an AI call takes minutes. */
@@ -301,14 +331,25 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
           const filmed: boolean[] = [];
           const mine: typeof spans = [];
           const story = { repairs: 1, failed: false };
+          let ended = false;
           try {
             while (storyState(filmed, plan.shots.length) === "open" && !over()) {
               const shot = plan.shots[filmed.length]!;
+              if (ended) { filmed.push(true); continue; } // the finished thing is already in the long take
               const p = await filmShot(shot, recorded, story, filmed.length === plan.shots.length - 1 ? plan.result : undefined);
               filmed.push(!!p);
               onProgress((video + filmed.length / plan.shots.length) / g);
               if (!p) continue;
               const label = shot.oneIn ? spanLabel(shot) : `PLANNED ${shot.title}: ${shot.whatTheViewerSees}`.replace(/;/g, ",").slice(0, 110);
+              const end = shot.camera === "game" && filmed.length < plan.shots.length ? await endingIn(shot, p, plan.result) : null;
+              if (end !== null) {
+                // The result is its own moment. What comes after it is the next round: not used.
+                const from = Math.max(p.t0 + 2, end - 1.5);
+                mine.push({ t0: p.t0, t1: from, label, bars: p.bars, video, events: true, score: 0.9 });
+                mine.push({ t0: from, t1: Math.max(from + 2, Math.min(p.t1, end + 2)), label: `PLANNED The result: ${plan.result}`.replace(/;/g, ",").slice(0, 110), bars: p.bars, video, events: true, score: 1 });
+                ended = true;
+                continue;
+              }
               // at least 2 s, or buildMoments drops it
               mine.push({ t0: p.t0, t1: Math.max(p.t1, p.t0 + 2), label, bars: p.bars, video, events: true, score: shot.oneIn || filmed.length === plan.shots.length ? 1 : 0.9 });
             }

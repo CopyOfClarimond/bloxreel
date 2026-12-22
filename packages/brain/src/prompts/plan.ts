@@ -29,12 +29,13 @@ ${DATA_RULE}
 - Every number in premise, goal, problem or result must be in a fact.
 
 ## Shots
-- 3 to 6 per story, in the order they happen. The LAST shot is the result: the story is thrown away if that one cannot be filmed, so make it the most reliable one.
+- 3 to 6 per story, in the order they happen. The LAST shot is the result: the story is thrown away if that one cannot be filmed, so make it the most reliable one. When it is a "look", look at the thing itself (the burger, not the counter or the room it is in).
 - Together they show at least three clearly different pictures: the person or place, the work, the result.
 - Every shot carries the story. Take it away: if the story still works, it was filler ("he works in the shop", "things wait on the counter"). Leave it out.
 - The thing the story is about must itself be in the picture, big and finished. A banner, a spotlight or a popup about a golden burger is not a golden burger. If you can only start the banner, choose another story.
 - "title": what is seen, 2 to 6 words. "whatTheViewerSees": one sentence, only what the code really shows.
-- "seconds": 3 to 25. A whole making process gets as long as it really takes, up to 25 (the edit speeds it up): the shot must not stop before the thing is finished. A look at a thing gets 3 to 5.
+- "seconds": 3 to 50. A whole making process gets as long as it really takes, up to 50 (the edit speeds it up): the shot must not stop before the thing is finished. Count its steps in the code: about 4 seconds each plus the animations, and add 5. The app stops by itself when the game closes the view. A look at a thing gets 3 to 5.
+- A making process is ONE shot from the first step to the finished thing. The app looks for the finished thing near its end first, and only films the last shot when it is not there.
 - "setup": gets him there before the camera runs (teleport, set_attribute, wait). "steps": what happens on camera. "cleanup": leaves the station or closes what was opened, so the next shot can start.
 - "expect": "camera" when the game's own camera takes over (a cooking view, a cutscene), "change" when things appear or change, "none" when it is only a look at something that already stands there.
 - "camera": "game" if the game moves the camera itself, else hero, wide, follow or top; then use a "look" step so our camera knows what to film.

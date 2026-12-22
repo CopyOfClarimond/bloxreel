@@ -60,7 +60,7 @@ ${STEP_RULES}
 
 "camera": "game" if the game's own code moves the camera, else hero, wide, follow or top. "normal": one short sentence about the ordinary version the viewer sees first. "whyExciting": why a kid would show it to a friend.`;
 
-export const SEE_SYSTEM = `You look at stills from the last shot of a short game video and answer one question: can a viewer SEE the finished thing the story promised? shown is true only when the thing itself is in at least one still, finished, and big enough to recognise on a phone. An empty counter, plate, plot or shelf, a loading screen, a menu, a banner or text ABOUT the thing, or a character standing next to nothing is false. A tiny thing in the background is false. why: one short sentence on what the stills show instead, and what would have to change in the filming (place, waiting time, where the camera looks).
+export const SEE_SYSTEM = `You look at stills, in order of time, from one shot of a short game video and answer one question: can a viewer SEE the finished thing the story promised? shown is true only when the thing itself is in at least one still, finished, and big enough to recognise on a phone. An empty counter, plate, plot or shelf, a loading screen, a menu, a banner or text ABOUT the thing, or a character standing next to nothing is false. A tiny thing in the background is false, and so is a thing that still misses parts. best: the number of the still (1 = the first) that shows it finished the clearest and biggest, 0 when none does. why: one short sentence on what the stills show instead, and what would have to change in the filming (place, waiting time, where the camera looks).
 
 ${DATA_RULE}`;
 

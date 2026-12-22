@@ -15,17 +15,17 @@ it("a story plan: 3 to 6 shots, expect defaults to change", () => {
 it.each([{ do: "teleport", to: "~My Plot" }, { do: "look", at: "~Boss" }, { do: "prompt", at: "~Oven" }, { do: "prompt", text: "Cook" }])("accepts %j", (s) => expect(StepSchema.safeParse(s).success).toBe(true));
 it.each([
   { do: "prompt" }, { do: "prompt", at: "~AdminDoor" }, { do: "teleport", to: "~A.B" }, { do: "fire_server", remote: "~Event", args: [] },
-  { do: "fire_bindable", event: "~Event", side: "client", args: [] }, { do: "set_attribute", on: "~Plot", name: "A", value: 1 }, { do: "play", seconds: 30 },
+  { do: "fire_bindable", event: "~Event", side: "client", args: [] }, { do: "set_attribute", on: "~Plot", name: "A", value: 1 }, { do: "play", seconds: 51 },
 ])("refuses %j", (s) => expect(StepSchema.safeParse(s).success).toBe(false));
 it("paths use the list", () => {
   expect(PathSchema.safeParse("Workspace.BananaBoss").success).toBe(true);
   expect(PathSchema.safeParse("ReplicatedStorage.BanPlayer").success).toBe(false);
 });
 
-it("see: 1 to 3 jpeg stills, short texts", () => {
+it("see: 1 to 8 jpeg stills, short texts", () => {
   const body = { step: "see", gameId: "g", videoId: "11111111-1111-4111-8111-111111111111", what: "a tower", result: "eight floors", stills: ["/9j/AAAA"] };
   expect(ScanBodySchema.safeParse(body).success).toBe(true);
-  for (const bad of [{ stills: [] }, { stills: Array(4).fill("/9j/AAAA") }, { stills: ["iVBOR"] }, { what: "x".repeat(301) }, { result: "x".repeat(201) }]) {
+  for (const bad of [{ stills: [] }, { stills: Array(9).fill("/9j/AAAA") }, { stills: ["iVBOR"] }, { what: "x".repeat(301) }, { result: "x".repeat(201) }]) {
     expect(ScanBodySchema.safeParse({ ...body, ...bad }).success).toBe(false);
   }
 });

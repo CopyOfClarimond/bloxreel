@@ -423,7 +423,7 @@ fn step_line(step: &Value) -> Result<(&'static str, String), String> {
     let kind = step.get("do").and_then(Value::as_str).ok_or("bad step")?;
     Ok(match kind {
         "hold" => ("Client", format!("kind=\"hold\",secs={}", secs(60.0)?)),
-        "watch" => ("Client", format!("kind=\"watch\",secs={}", secs(40.0)?)),
+        "watch" => ("Client", format!("kind=\"watch\",secs={}", secs(60.0)?)),
         "report" => ("Client", "kind=\"report\"".into()),
         "read" => ("Client", format!("kind=\"read\",id={}", lua_str(&id()?))),
         "teleport" => ("Client", format!("kind=\"teleport\",path={}", lua_str(&place("to")?))),
