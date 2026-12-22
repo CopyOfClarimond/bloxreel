@@ -17,8 +17,12 @@ export type Draft = {
 };
 
 /** evidence: id -> its text ("" for a frame). moments: alias -> clip length. */
-export type CheckCtx = { evidence: Map<string, string>; moments: Map<string, number>; recentPremises: string[] };
+export type CheckCtx = { evidence: Map<string, string>; moments: Map<string, number>; recentPremises: string[];
+  /** Log line id -> second in its moment. Only for recordings without camera cuts of our own. */
+  times?: Map<string, number> };
 
+/** Seconds of empty picture allowed before something appears. */
+const LEAD_S = 0.25;
 const r2 = (x: number) => Math.round(x * 100) / 100;
 const clamp = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi);
 export const draftLength = (d: Pick<Draft, "shots">) => d.shots.reduce((n, s) => n + shownS(s as never), 0);
@@ -36,7 +40,11 @@ export function tidyDraft(d: Draft, ctx: CheckCtx): Draft {
     const moment = bareId(s.moment, /^m\d+\b/, ctx.moments);
     const max = ctx.moments.get(moment);
     const endS = max !== undefined && s.endS > max && s.endS <= max + 0.3 ? max : s.endS;
-    return { ...s, moment, startS: r2(Math.max(0, s.startS)), endS: r2(endS), focusX: clamp(s.focusX, 0, 1), focusY: clamp(s.focusY, 0, 1), zoom: clamp(s.zoom, 1, 1.6), freezeEndS: clamp(s.freezeEndS, 0, 1) };
+    // The thing the shot is about arrives late: start just before it, same length, so nobody looks at an empty table.
+    const first = Math.min(...[...(ctx.times ?? [])].filter(([id]) => id.startsWith(`${moment}.`)).map(([, t]) => t));
+    const late = first - LEAD_S - Math.max(0, s.startS);
+    const by = late > 0 && late <= 1 && first < endS ? Math.min(late, Math.max(0, (max ?? endS) - endS)) : 0;
+    return { ...s, moment, startS: r2(Math.max(0, s.startS) + by), endS: r2(endS + by), focusX: clamp(s.focusX, 0, 1), focusY: clamp(s.focusY, 0, 1), zoom: clamp(s.zoom, 1, 1.6), freezeEndS: clamp(s.freezeEndS, 0, 1) };
   });
   let total = draftLength({ shots });
   const lines = [...d.lines].map((l) => ({ ...proof(l), text: l.text.trim() })).sort((a, b) => a.atS - b.atS);
@@ -144,6 +152,17 @@ export function checkDraft(d: Draft, ctx: CheckCtx): string[] {
     if (l.durS < readS(l.text) * 0.82) out.push(`${what}: ${l.durS} s is too short to read; it needs ${readS(l.text).toFixed(1)} s`);
     if (l.atS + l.durS > total + 0.05) out.push(`${what}: runs past the end of the video (${total.toFixed(1)} s)`);
     if (d.lines[i + 1] && l.atS + l.durS > d.lines[i + 1]!.atS + 0.01) out.push(`${what}: overlaps the next line`);
+    // A line about a logged event belongs over that event's pictures.
+    if (l.evidence.some((e) => ctx.times?.has(e))) {
+      const from = new Set(l.evidence.map((e) => e.split(".")[0]));
+      let t = 0, over = 0;
+      for (const s of d.shots) {
+        const end = t + shownS(s as never);
+        if (from.has(s.moment)) over += Math.max(0, Math.min(end, l.atS + l.durS) - Math.max(t, l.atS));
+        t = end;
+      }
+      if (over < l.durS * 0.4) out.push(`${what}: most of it plays over another moment; put it over a shot of ${[...from].join(" or ")}, or make that shot longer`);
+    }
     if (l.role === "result" && l.atS < d.resultAtS - 0.1) out.push(`${what}: tells the result before the picture does (${d.resultAtS} s)`);
   });
   if (d.lines[0] && d.lines[0].atS < readS(d.premise.text) - 0.1) out.push(`the first line starts before the premise can be read (${readS(d.premise.text).toFixed(1)} s)`);

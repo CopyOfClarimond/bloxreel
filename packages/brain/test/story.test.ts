@@ -93,6 +93,16 @@ it("tidyDraft drops a name the writer added to an id, and leaves unknown ids", (
   expect(checkDraft(unknown, ctx).join()).toMatch(/does not exist/);
 });
 
+it("no empty table before the thing appears, no line over another moment", () => {
+  const times = new Map([["m2.e1", 0.6], ["m1.e1", 2.5]]);
+  const t = tidyDraft(D({ shots: [...good.shots.slice(0, 4), shot("m2", 0.1, 1.3), shot("m2", 2, 5)] }), { ...ctx, times });
+  expect([t.shots[4]!.startS, t.shots[4]!.endS]).toEqual([0.35, 1.55]);
+  expect(t.shots[0]).toMatchObject({ startS: 0, endS: 3 }); // the event is too far in: a shot of its own
+  const bad = D({ lines: [good.lines[0], line("Then he wins one.", 6.5, 2, "attempt", ["m2.e1"]), ...good.lines.slice(2)] });
+  expect(checkDraft(bad, { ...ctx, times }).join()).toMatch(/plays over another moment; put it over a shot of m2/);
+  expect(checkDraft(D(), { ...ctx, times })).toEqual([]);
+});
+
 it("tidyDraft opens with a sound, and keeps one the writer already placed", () => {
   expect(tidyDraft(D(), ctx).sfx).toEqual([{ atS: 0, id: "hit" }, { atS: 13.4, id: "hit" }]);
   const early = [{ atS: 1.2, id: "whoosh" }, { atS: 13.4, id: "boom" }];
@@ -110,6 +120,13 @@ it("wording and number helpers", () => {
 });
 
 describe("planStory", () => {
+  it("an untrue note nobody sees does not sink the second draft", async () => {
+    const note = { ...pass, pass: false, rejects: [{ rule: 1, line: 'story.goal: "a stone"', fix: "say it otherwise" }] };
+    const f = fake(good, note, good, note);
+    expect(await planStory(f.cfg, input)).not.toBeNull();
+    expect(f.calls).toHaveLength(4);
+  });
+
   it("writer then critic; result is a valid recipe with real clip ids and readable evidence", async () => {
     const f = fake(good, pass);
     const r = (await planStory(f.cfg, input))!;
@@ -123,8 +140,16 @@ describe("planStory", () => {
     expect(JSON.stringify(f.calls[1].messages)).not.toContain("recentPremises"); // the critic does not see the writer's task
     expect(f.calls[0].opts.timeout).toBeGreaterThan(100_000);
     // cost: Sonnet writes with little thinking, Haiku judges; both prompts stay cached for an hour (a batch is minutes apart)
-    expect([f.calls[0].model, f.calls[0].output_config.effort, f.calls[1].model, f.calls[1].output_config.effort]).toEqual(["claude-sonnet-5-5", "low", "claude-haiku-5-5", "high"]);
+    expect([f.calls[0].model, f.calls[0].output_config.effort, f.calls[1].model, f.calls[1].output_config.effort]).toEqual(["claude-sonnet-5-6", "low", "claude-haiku-5-5", "high"]);
     expect(f.calls.flatMap((c: any) => c.system.map((b: any) => b.cache_control.ttl))).toEqual(["1h", "1h", "1h"]);
+  });
+  it("revises the last draft in the same thread with one writer and one critic call", async () => {
+    const f = fake(good, pass, good, pass), thread: any[] = [];
+    await planStory(f.cfg, input, { thread });
+    expect(await planStory(f.cfg, input, { thread, problems: { final: "One win", list: ["cut off -> move the shot"] } })).not.toBeNull();
+    expect(f.calls).toHaveLength(4);
+    expect(f.calls[2].messages).toHaveLength(f.calls[0].messages.length + 2);
+    expect(f.calls[2].messages[2].content).toContain("cut off -> move the shot");
   });
   it("prompts are byte-stable across games and every system block is cached", async () => {
     const f = fake(good, pass, good, pass);

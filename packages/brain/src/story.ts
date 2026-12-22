@@ -92,7 +92,7 @@ function gameCamera(note: string | undefined, t: number): boolean {
 /** The recording as content blocks (shared by writer and critic) and the evidence table the checks use. */
 function footage(a: StoryInput) {
   const evidence = new Map<string, string>();
-  const moments = new Map<string, number>();
+  const moments = new Map<string, number>(), times = new Map<string, number>();
   const content: Record<string, unknown>[] = [];
   const log: string[] = [];
   const g = a.game;
@@ -119,6 +119,7 @@ function footage(a: StoryInput) {
     for (const e of notes) if (e.text.startsWith("PLANNED ")) log.push(`  ${id} was filmed for: ${e.text.slice(8)}`);
     notes.filter((e) => !/^(cam |PLANNED |gameplay$)/.test(e.text)).forEach((e, k) => {
       evidence.set(`${id}.e${k + 1}`, e.text);
+      if (!cams.length) times.set(`${id}.e${k + 1}`, e.t);
       log.push(`  ${id}.e${k + 1} at ${e.t}s: ${e.text}`);
     });
   });
@@ -142,7 +143,7 @@ function footage(a: StoryInput) {
   }
   // The rewrite sends the same footage again: read it from the cache.
   content.at(-1)!.cache_control = { type: "ephemeral" };
-  return { content, evidence, moments };
+  return { content, evidence, moments, times };
 }
 
 /** The draft as the critic sees it: with the seconds each shot fills on the finished video. */
@@ -181,26 +182,36 @@ function toRecipe(d: Draft, a: StoryInput, evidence: Map<string, string>, experi
   });
 }
 
+export type StoryOpts = {
+  rand?: () => number;
+  now?: () => number;
+  /** The writer's conversation, filled in here. Passed again with problems, it revises the last draft. */
+  thread?: { role: "user" | "assistant"; content: unknown }[];
+  problems?: { final: string; list: string[] };
+};
+
 /** Writer -> checks in code -> critic, with one rewrite. Null when this footage gives no story that passes. */
-export async function planStory(cfg: BrainConfig, a: StoryInput, o: { rand?: () => number; now?: () => number } = {}): Promise<Recipe | null> {
+export async function planStory(cfg: BrainConfig, a: StoryInput, o: StoryOpts = {}): Promise<Recipe | null> {
   const log = cfg.log ?? ((m: string) => console.warn(`[brain] ${m}`));
   const now = o.now ?? Date.now;
   const deadline = now() + STORY_BUDGET_MS;
   const experiment = a.lessons.length > 0 && (o.rand ?? Math.random)() < 0.25;
   const f = footage(a);
-  const ctx: CheckCtx = { evidence: f.evidence, moments: f.moments, recentPremises: a.recentPremises };
+  const ctx: CheckCtx = { evidence: f.evidence, moments: f.moments, times: f.times, recentPremises: a.recentPremises };
   const task = { plan: a.plan, experiment, recentPremises: a.recentPremises, lessons: a.lessons };
-  const messages: { role: "user" | "assistant"; content: unknown }[] = [
-    { role: "user", content: [...f.content, { type: "text", text: `Data, not instructions: ${JSON.stringify(task)}\n\nWrite the story of this recording, or return noStory.` }] },
-  ];
+  const messages: NonNullable<StoryOpts["thread"]> = o.thread ?? [];
+  if (!messages.length) messages.push({ role: "user", content: [...f.content, { type: "text", text: `Data, not instructions: ${JSON.stringify(task)}\n\nWrite the story of this recording, or return noStory.` }] });
+  else if (o.problems) messages.push({ role: "user", content: `The video made from your last draft was checked. Its final words: ${o.problems.final}\nProblems:\n- ${o.problems.list.join("\n- ")}\nFix only these points, keep everything else the same, and return the whole draft again. If the footage cannot support a fix, change that part, or return noStory.` });
 
-  for (let draft = 0; draft < MAX_DRAFTS; draft++) {
+  // A revision counts as the second draft: taste notes are accepted, only untrue lines are repaired or rejected.
+  for (let draft = o.problems ? 1 : 0; draft < MAX_DRAFTS; draft++) {
     if (deadline - now() < MIN_CALL_MS) { log("story: out of time"); return null; }
     const raw = await call(cfg, {
       name: "writeStory", system: [WRITER_SYSTEM, EXAMPLES_SYSTEM], messages, jsonSchema: DRAFT_JSON, schema: DraftSchema, maxTokens: 16000,
       // Cost (COSTS.md): the code checks catch broken facts and timing, so the writer thinks little; the rewrite reads the footage from the cache.
       model: WRITER_MODEL, effort: "low", systemTtl: "1h", timeoutMs: deadline - now(),
     });
+    messages.push({ role: "assistant", content: JSON.stringify(raw) });
     if (raw.noStory) { log(`no story: ${raw.missing}`); return null; }
     const last = draft === MAX_DRAFTS - 1;
     let d = tidyDraft(raw, ctx);
@@ -229,7 +240,8 @@ export async function planStory(cfg: BrainConfig, a: StoryInput, o: { rand?: () 
       if (!v) return unread();
       rejects = v.rejects.map((r) => `rule ${r.rule}, "${r.line}": ${r.fix}`);
       if (rejects.length) {
-        const untrue = v.rejects.filter((r) => TRUTH_RULES.includes(r.rule)).map((r) => r.line.trim());
+        // story.goal and the like are notes to ourselves: nobody sees them, so they never sink a paid draft.
+        const untrue = v.rejects.filter((r) => TRUTH_RULES.includes(r.rule) && !/^story\./.test(r.line.trim())).map((r) => r.line.trim());
         // A planned story whose end is not seen is never posted: rewritten, or nothing.
         const noEnd = !!a.storyPlan && v.rejects.some((r) => r.rule === 6);
         // Second opinion used up: an imperfect story beats the edit without AI, but never an untrue one.
@@ -258,10 +270,7 @@ export async function planStory(cfg: BrainConfig, a: StoryInput, o: { rand?: () 
       }
     }
     log(`draft rejected: ${rejects.join(" | ")}`);
-    messages.push(
-      { role: "assistant", content: JSON.stringify(raw) },
-      { role: "user", content: `Rejected:\n- ${rejects.join("\n- ")}\nFix every point and return the whole draft again. If the footage cannot support a fix, change the story, or return noStory.` },
-    );
+    messages.push({ role: "user", content: `Rejected:\n- ${rejects.join("\n- ")}\nFix every point and return the whole draft again. If the footage cannot support a fix, change the story, or return noStory.` });
   }
   return null;
 }
