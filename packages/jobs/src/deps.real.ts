@@ -504,7 +504,7 @@ export function makePlatforms(): Record<Platform, PlatformAdapter> {
     platform,
     publish: (i) => client().adapter(platform).publish(i),
     checkStatus: (id) => client().adapter(platform).checkStatus(id),
-    stats: (id) => client().adapter(platform).stats(id),
+    stats: (id, ctx) => client().adapter(platform).stats(id, ctx),
   });
   return { youtube: lazy("youtube"), tiktok: lazy("tiktok"), instagram: lazy("instagram") };
 }

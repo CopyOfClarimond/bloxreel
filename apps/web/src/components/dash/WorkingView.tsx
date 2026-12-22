@@ -131,8 +131,11 @@ export default function WorkingView() {
   const thisW = rows.filter((r) => r.postedAt >= d.now - WEEK);
   const lastW = rows.filter((r) => r.postedAt < d.now - WEEK && r.postedAt >= d.now - 2 * WEEK);
 
-  const byFormat = Object.entries(Object.groupBy(rows, (r) => r.format))
-    .map(([id, rs]) => ({ id, name: FORMATS.find((f) => f.id === id)?.name ?? id, avg: Math.round(sum(rs ?? [], "views") / (rs?.length ?? 1)), n: rs?.length ?? 0 }))
+  // Object.groupBy is missing in Safari before 17.4.
+  const formats = new Map<string, Row[]>();
+  for (const r of rows) formats.set(r.format, [...(formats.get(r.format) ?? []), r]);
+  const byFormat = [...formats]
+    .map(([id, rs]) => ({ id, name: FORMATS.find((f) => f.id === id)?.name ?? id, avg: Math.round(sum(rs, "views") / rs.length), n: rs.length }))
     .sort((a, b) => b.avg - a.avg);
   const maxAvg = Math.max(...byFormat.map((f) => f.avg), 1);
   const hooks = [...rows].sort((a, b) => b.views - a.views).slice(0, 5);

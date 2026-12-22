@@ -3,17 +3,18 @@ import type { NextConfig } from "next";
 
 const dev = process.env.NODE_ENV === "development";
 
-// Without these the site still starts: in demo mode with sample data, or with unsalted ids. Never on the live site.
+// Without these the site still starts: in demo mode with sample data, with unsalted ids, with jobs dropped
+// or with links to localhost. Never on the live site.
 if (process.env.VERCEL_ENV === "production") {
-  const missing = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "HASH_PEPPER"].filter((k) => !process.env[k]);
+  const missing = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "HASH_PEPPER", "TRIGGER_SECRET_KEY", "NEXT_PUBLIC_SITE_URL"].filter((k) => !process.env[k]);
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY && !process.env.SUPABASE_ADMIN_KEY) missing.push("SUPABASE_SERVICE_ROLE_KEY");
   if (missing.length) throw new Error(`Live build stopped. Missing on Vercel: ${missing.join(", ")}`);
 }
 
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""} https://challenges.cloudflare.com https://cdn.paddle.com https://accounts.google.com https://us-assets.i.posthog.com`,
-  "style-src 'self' 'unsafe-inline' https://accounts.google.com",
+  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""} https://challenges.cloudflare.com https://cdn.paddle.com https://sandbox-cdn.paddle.com https://accounts.google.com https://us-assets.i.posthog.com`,
+  "style-src 'self' 'unsafe-inline' https://accounts.google.com https://cdn.paddle.com https://sandbox-cdn.paddle.com",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
   "font-src 'self' data:",

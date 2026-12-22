@@ -240,8 +240,10 @@ export function fallbackRecipe(moments: MomentRow[], gameName: string, videoType
     for (const g of s.segs) {
       if (filled >= need + 1.5 || total() > STORY_SECONDS.max - 6) break;
       const d = Math.min(g.b - g.a, Math.max(s.cutS, s.segs.length === 1 ? need : 0), 7);
-      shots.push({ clipId: g.id, startS: g.base + g.a, endS: g.base + g.a + d, speed: 1, frame: "fill", // The game's own camera comes with its HUD: push in past the bars at the bottom.
-        focus: g === menu ? { x: 0.565, y: 0.5, zoom: 1.1 } : g.cam === "game" ? { x: 0.5, y: 0.36, zoom: 1.3 } : { x: 0.5, y: 0.5, zoom: s.role === "result" ? 1.12 : 1 } });
+      // The game's own camera films first person: shown wide and not pushed in, or the work is cut off.
+      const own = g.cam === "game";
+      shots.push({ clipId: g.id, startS: g.base + g.a, endS: g.base + g.a + d, speed: 1, frame: own ? "wide" : "fill",
+        focus: g === menu ? { x: 0.565, y: 0.5, zoom: 1.1 } : { x: 0.5, y: 0.5, zoom: !own && s.role === "result" ? 1.12 : 1 } });
       filled += d;
     }
     if (!shots.length) continue;
@@ -261,7 +263,7 @@ export function fallbackRecipe(moments: MomentRow[], gameName: string, videoType
   for (let i = 0; total() < STORY_SECONDS.min + 0.1; i++) {
     const g = segs[i % segs.length]!;
     const d = Math.min(g.b - g.a, 3);
-    shots.unshift({ clipId: g.id, startS: g.base + g.a, endS: g.base + g.a + d, speed: 0.5, frame: "fill" });
+    shots.unshift({ clipId: g.id, startS: g.base + g.a, endS: g.base + g.a + d, speed: 0.5, frame: g.cam === "game" ? "wide" : "fill" });
     for (const x of [...lines, ...sfx, ...counters]) x.atS += d * 2;
     resultAt += d * 2;
   }

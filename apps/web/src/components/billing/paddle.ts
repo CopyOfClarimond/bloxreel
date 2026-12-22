@@ -30,8 +30,8 @@ function load(): Promise<PaddleJs> {
 /** The plan arrives by webhook a few seconds after payment, so look again a few times. The dashboard provider outlives the page that calls this. */
 export const refreshAfterPayment = (refresh: () => void) => [2_000, 6_000, 15_000, 40_000].forEach((ms) => setTimeout(refresh, ms));
 
-/** Opens the Paddle overlay. Resolves once it is open; `done` runs after a completed payment. */
-export async function openCheckout(cfg: CheckoutCfg, priceId: string, done?: () => void) {
+/** Loads and starts Paddle.js once. `done` runs after a completed payment. */
+export async function initPaddle(cfg: CheckoutCfg, done?: () => void): Promise<PaddleJs> {
   const paddle = await load();
   onDone = done;
   if (!ready) {
@@ -39,6 +39,12 @@ export async function openCheckout(cfg: CheckoutCfg, priceId: string, done?: () 
     paddle.Initialize({ token: cfg.token, eventCallback: (e) => e.name === "checkout.completed" && onDone?.() });
     ready = true;
   }
+  return paddle;
+}
+
+/** Opens the Paddle overlay. Resolves once it is open; `done` runs after a completed payment. */
+export async function openCheckout(cfg: CheckoutCfg, priceId: string, done?: () => void) {
+  const paddle = await initPaddle(cfg, done);
   paddle.Checkout.open({
     items: [{ priceId, quantity: 1 }],
     customer: { email: cfg.email },

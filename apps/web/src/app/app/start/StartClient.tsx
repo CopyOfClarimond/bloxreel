@@ -121,11 +121,13 @@ function Desktop() {
       <h1 className="font-display text-[32px] font-black leading-tight text-text">Head to your PC</h1>
       <p className="mt-3 text-[16px] text-muted">Install the app, and it makes your first video for you.</p>
       {/* Placeholder installer path; the real signed build is published in the desktop step. */}
-      <a href={DOWNLOAD_URL} className="ob-cta mt-6">
-        <Download size={20} aria-hidden strokeWidth={3} />
-        Download for Windows
-      </a>
-      <span className="ml-4 text-[14px] tabular-nums text-muted">≈ 100 MB</span>
+      <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3">
+        <a href={DOWNLOAD_URL} className="ob-cta">
+          <Download size={20} aria-hidden strokeWidth={3} />
+          Download for Windows
+        </a>
+        <span className="whitespace-nowrap text-[14px] tabular-nums text-muted">≈ 100 MB</span>
+      </div>
 
       <ol className="mt-10 space-y-4">
         <li className={`${card} p-5`}>

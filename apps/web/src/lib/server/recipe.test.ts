@@ -38,7 +38,7 @@ describe("fallbackRecipe", () => {
   it("cuts fast, fills the phone, stays inside one camera and off the HUD", () => {
     const r = fallbackRecipe(sim, "G", "gameplay_highlight", stats);
     expect(total(r) / r.shots.length).toBeLessThan(2.2);
-    expect(r.shots.every((s) => s.frame === "fill")).toBe(true);
+    expect(r.shots.every((s) => s.frame === (s.clipId === "e" && s.startS < 4.5 ? "wide" : "fill"))).toBe(true); // e opens on the game camera
     expect(r.shots.some((s) => s.clipId === "a" && s.endS > 4.2)).toBe(false);
     for (const s of r.shots.filter((x) => x.clipId === "b")) expect([2, 4, 6].some((cut) => s.startS < cut - 0.05 && s.endS > cut + 0.05)).toBe(false);
   });

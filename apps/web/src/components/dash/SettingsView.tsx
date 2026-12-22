@@ -92,6 +92,14 @@ function SettingsForm({ game }: { game: Game }) {
   const form = useRef<HTMLFormElement>(null);
   const [leaving, setLeaving] = useState(false);
 
+  // The header toggle changes autopilot from outside: the draft follows. Comparing with the last seen value keeps a restored draft on mount.
+  const seenAutopilot = useRef(game.autopilot);
+  useEffect(() => {
+    if (seenAutopilot.current === game.autopilot) return;
+    seenAutopilot.current = game.autopilot;
+    setDraft((x) => ({ ...x, autopilot: game.autopilot }));
+  }, [game.autopilot]);
+
   const dirty = JSON.stringify(draft) !== JSON.stringify(base);
   useUnsavedGuard(dirty && !leaving, () => sessionStorage.removeItem(key));
   useEffect(() => {

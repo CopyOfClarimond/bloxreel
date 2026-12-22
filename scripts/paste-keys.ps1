@@ -5,6 +5,14 @@ param([switch]$Launch)
 # For each key: click "copy" on the website, come back here, press Enter. Values are never printed.
 $envFile = Join-Path $PSScriptRoot "..\apps\web\.env.local"
 if (-not (Test-Path $envFile)) { Write-Host "Missing $envFile" -ForegroundColor Red; exit 1 }
+$envFile = (Resolve-Path $envFile).Path
+
+# Replaces the NAME= line, or appends it.
+function Set-EnvLine($Lines, $Name, $Value) {
+  $found = $false
+  $Lines | ForEach-Object { if ($_ -match "^$Name=") { $found = $true; "$Name=$Value" } else { $_ } }
+  if (-not $found) { "$Name=$Value" }
+}
 
 $keys = @(
   @{ Name = "NEXT_PUBLIC_SUPABASE_ANON_KEY"; Where = "Supabase > Settings > API Keys > Publishable key (sb_publishable_...)"; Starts = "sb_publishable_" },
@@ -19,7 +27,12 @@ $keys = @(
 
 if ($Launch) {
   $keys = @(
+    @{ Name = "NEXT_PUBLIC_SITE_URL"; Where = "Your live address, e.g. https://yourdomain.com (copy it from the address bar, without the last /)"; Starts = "https://" },
     @{ Name = "RESEND_API_KEY";                  Where = "Resend > API Keys (re_...)"; Starts = "re_" },
+    @{ Name = "EMAIL_FROM"; Where = "An address on your domain, e.g. hello@yourdomain.com"; Starts = "" },
+    @{ Name = "SUPPORT_EMAIL"; Where = "The address customers write to for help"; Starts = "" },
+    @{ Name = "COMPANY_NAME"; Where = "Registered company name"; Starts = ""; Spaces = $true },
+    @{ Name = "COMPANY_ADDRESS"; Where = "Company postal address on one line"; Starts = ""; Spaces = $true },
     @{ Name = "PADDLE_API_KEY";                  Where = "Paddle (live) > Developer Tools > Authentication > API key"; Starts = "" },
     @{ Name = "NEXT_PUBLIC_PADDLE_CLIENT_TOKEN"; Where = "Paddle > Developer Tools > Authentication > Client-side token"; Starts = "" },
     @{ Name = "PADDLE_WEBHOOK_SECRET";           Where = "Paddle > Developer Tools > Notifications > your destination > secret"; Starts = "" },
@@ -35,14 +48,18 @@ if ($Launch) {
     @{ Name = "ANTHROPIC_API_KEY";               Where = "console.anthropic.com > API Keys (sk-ant-...)"; Starts = "sk-ant-" },
     @{ Name = "HIGGSFIELD_KEY";                  Where = "Higgsfield > API > key"; Starts = "" },
     @{ Name = "HIGGSFIELD_SECRET";               Where = "Higgsfield > API > secret"; Starts = "" },
+    @{ Name = "TRIGGER_SECRET_KEY"; Where = "Trigger.dev > Production > API Keys > secret key (tr_prod_...)"; Starts = "tr_prod_" },
+    @{ Name = "ZERNIO_API_KEY"; Where = "Zernio > Settings > API keys (sk_...)"; Starts = "sk_" },
     @{ Name = "SENTRY_DSN";                      Where = "Sentry > Project > Client Keys (DSN)"; Starts = "https://" },
-    @{ Name = "NEXT_PUBLIC_SENTRY_DSN";          Where = "Same Sentry DSN again"; Starts = "https://" },
     @{ Name = "UPSTASH_REDIS_REST_URL";          Where = "Upstash > Redis database > REST URL"; Starts = "https://" },
     @{ Name = "UPSTASH_REDIS_REST_TOKEN";        Where = "Upstash > Redis database > REST token"; Starts = "" },
+    @{ Name = "NEXT_PUBLIC_POSTHOG_KEY"; Where = "PostHog > Project settings > Project API key (phc_...)"; Starts = "phc_" },
+    @{ Name = "NEXT_PUBLIC_TURNSTILE_SITE_KEY"; Where = "Cloudflare > Turnstile > your site > Site key"; Starts = "" },
+    @{ Name = "TURNSTILE_SECRET"; Where = "Cloudflare > Turnstile > your site > Secret key"; Starts = "" },
     @{ Name = "NEXT_PUBLIC_GOOGLE_CLIENT_ID";    Where = "Google Cloud > Clients > Client ID (...apps.googleusercontent.com)"; Starts = "" }
   )
 }
-$lines = Get-Content $envFile
+$lines = @(Get-Content $envFile -Encoding utf8)
 $last = ""
 foreach ($k in $keys) {
   Write-Host ""
@@ -55,19 +72,23 @@ foreach ($k in $keys) {
     if ($v) { $v = $v.Trim() }
     if (-not $v) { Write-Host "  Clipboard is empty, copy it again." -ForegroundColor Red; continue }
     if ($v -eq $last) { Write-Host "  That's the same as the last key, copy the new one." -ForegroundColor Red; continue }
-    if ($v -match "\s") { Write-Host "  That has spaces in it, so it's not a key. Copy again." -ForegroundColor Red; continue }
+    if ($k.Spaces) { if ($v -match "[\r\n]") { Write-Host "  That has more than one line. Copy it as one line." -ForegroundColor Red; continue }
+      if ($v.Contains('"')) { Write-Host "  Remove the double quote marks and copy it again." -ForegroundColor Red; continue } }
+    elseif ($v -match "\s") { Write-Host "  That has spaces in it, so it's not a key. Copy again." -ForegroundColor Red; continue }
     if ($k.Starts -and -not $v.StartsWith($k.Starts)) { Write-Host "  Should start with $($k.Starts). Copy again (or s to skip)." -ForegroundColor Red; continue }
-    $found = $false
-    $lines = $lines | ForEach-Object {
-      if ($_ -match "^$($k.Name)=") { $found = $true; "$($k.Name)=$v" } else { $_ }
+    $saved = if ($k.Spaces) { "`"$v`"" } else { $v } # quoted, so a # or a space survives the .env reader
+    $lines = @(Set-EnvLine $lines $k.Name $saved)
+    if ($k.Name -eq "SENTRY_DSN") { $lines = @(Set-EnvLine $lines "NEXT_PUBLIC_SENTRY_DSN" $v) }
+    if ($Launch -and $k.Name -eq "PADDLE_API_KEY") {
+      if ($v.StartsWith("pdl_live_")) { $lines = @(Set-EnvLine $lines "PADDLE_ENV" "production") }
+      elseif ($v.StartsWith("pdl_sdbx_")) { $lines = @(Set-EnvLine $lines "PADDLE_ENV" "sandbox") }
     }
-    if (-not $found) { $lines += "$($k.Name)=$v" }
     $last = $v
     Write-Host "  saved ($($v.Length) characters)" -ForegroundColor Green
     break
   }
 }
-Set-Content -Path $envFile -Value $lines -Encoding utf8
+[IO.File]::WriteAllLines($envFile, [string[]]$lines) # UTF-8 without BOM: a BOM breaks the first line for readers
 Set-Clipboard -Value " "
 Write-Host ""
 Write-Host "Done. Keys saved to apps/web/.env.local and clipboard cleared. Tell Claude: keys are in." -ForegroundColor Green

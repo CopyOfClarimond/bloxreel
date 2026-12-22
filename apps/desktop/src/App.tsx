@@ -98,12 +98,20 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
     return () => clearInterval(t);
   }, []);
 
-  const loadGames = useCallback(() => {
+  // quiet: a failed refresh must not put an error over a working screen. Signed out still signs out.
+  const loadGames = useCallback((quiet = false) => {
     call<Me>("/api/me").then((r) => {
       setMe(r); setGames(r.games); localStorage.setItem("games", JSON.stringify(r.games));
-    }).catch(guard);
+    }).catch((e) => { if (!quiet || isSignedOut(e)) guard(e); });
   }, [guard]);
-  useEffect(loadGames, [loadGames]);
+  useEffect(() => loadGames(), [loadGames]);
+  // Credits bought or games added on the website show up without a restart.
+  useEffect(() => {
+    if (running) return;
+    const onFocus = () => loadGames(true);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [running, loadGames]);
   useEffect(() => { if (!gameId && games[0]) setGameId(games[0].id); }, [games, gameId]);
 
   const run = async (n: number, soft?: () => boolean, force = false) => {
@@ -119,6 +127,7 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
       if (e instanceof WrongPlaceError) setWrong({ msg: e.message, canForce: e.canForce }); else guard(e);
     } finally {
       setRunning(false);
+      loadGames();
     }
   };
   const make = () => { setWeek(0); return run(count); };
@@ -149,7 +158,7 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
     return () => { void un.then((f) => f()); };
   }, []);
   useEffect(() => {
-    if (!wantFilm || !me || !studio) return;
+    if (!wantFilm || !me || !studio || (games.length > 0 && !gameId)) return;
     setWantFilm(false);
     filmWeek();
   });
@@ -198,7 +207,7 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
         </label>
         <ScanSwitch disabled={running} />
         {notice && <p className="muted" role="status">{notice}</p>}
-        {err && <p className="err" role="alert">{err} <button className="btn" onClick={loadGames}>Retry</button></p>}
+        {err && <p className="err" role="alert">{err} <button className="btn" onClick={() => loadGames()}>Retry</button></p>}
         {wrong && <p className="err" role="alert">{wrong.msg} {wrong.canForce && !running && (
           <button className="btn" onClick={() => void run(last.current.n, last.current.soft, true)}>Film it anyway</button>)}</p>}
         {Object.values(videos).some((v) => v.stage === "scanning") && <p className="muted">Claude is reading your game to find its craziest moments. This happens once per game and changes nothing in it.</p>}

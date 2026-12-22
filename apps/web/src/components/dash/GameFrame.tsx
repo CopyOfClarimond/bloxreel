@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, usePathname } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { gameLimitText, locked, upgradeHref } from "@/lib/data/plan";
+import { autopilotBlocked, gameLimitText, locked, upgradeHref } from "@/lib/data/plan";
 import { useGameData, useDashboard } from "@/lib/data/store";
 import { reducedMotion } from "@/lib/motion";
 import Odometer from "./Odometer";
@@ -35,6 +35,7 @@ function Badge({ value }: { value: number }) {
 export default function GameFrame({ children }: { children: ReactNode }) {
   const { gameId } = useParams<{ gameId: string }>();
   const path = usePathname();
+  const router = useRouter();
   const d = useDashboard();
   const { game, awaiting, scheduled } = useGameData(gameId);
   const [busy, run] = useBusy();
@@ -76,6 +77,11 @@ export default function GameFrame({ children }: { children: ReactNode }) {
 
   const toggleAutopilot = async () => {
     const on = !game.autopilot;
+    // Without a saved privacy approve_videos refuses every video and autopilot never posts.
+    if (on && autopilotBlocked(game, d.account.socials)) {
+      toast.error("Choose who can see TikTok posts first.");
+      return router.push(`/app/games/${game.id}/settings`);
+    }
     if (!(await run(() => d.setAutopilot(game.id, on)))) return;
     toast.success(on
       ? `Autopilot on for ${game.name}. New videos post by themselves at ${game.settings.times.join(", ")}.`

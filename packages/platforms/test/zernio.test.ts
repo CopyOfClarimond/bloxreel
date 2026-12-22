@@ -63,6 +63,13 @@ describe("zernio", () => {
     expect(platformOptions("instagram", { meta: { title: "t", isAi: true } })).toEqual({ isAiGenerated: true });
   });
 
+  it("createConnection sends an idempotency key", async () => {
+    const { fetch, calls } = fakeFetch(() => json({ id: "C1", authUrl: "https://x.test/auth" }, 201));
+    await z(fetch).createConnection({ platform: "tiktok", profileId: "P1", redirectUrl: "https://x.test/back" });
+    expect(calls[0].url).toBe("https://api.zernio.com/v2/connections");
+    expect(hdr(calls[0], "idempotency-key")).toBeTruthy();
+  });
+
   it("checkStatus reads the platform leg", async () => {
     const leg = (status: string, error?: unknown) => json({ id: "ZP1", status: "partial", platforms: [{ platform: "youtube", status: "published" }, { platform: "tiktok", status, error }] });
     const st = (res: Response) => z(fakeFetch(() => res).fetch).adapter("tiktok").checkStatus("ZP1");

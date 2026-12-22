@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { HighlightSchema, type Highlight, type HighlightCache } from "@bloxreel/shared";
-import { collectIndex, fingerprint, parseGrep, pickForVideo, pickStars, playHighlight, readSources, runSteps, scanGame, spanLabel, StepError, worked } from "./highlights";
+import { leaveGameView, collectIndex, fingerprint, loadCache, parseGrep, pickForVideo, pickStars, planStories, playHighlight, readSources, runSteps, saveCache, scanGame, shotWorked, spanLabel, StepError, storyState, worked } from "./highlights";
 
 const H = (id: string, oneIn: number | null, over: Partial<Highlight> = {}): Highlight => HighlightSchema.parse({
   id, title: id, whyExciting: "w", oneIn, evidence: { script: "A.B", line: 1, quote: "q" }, whatTheViewerSees: "s", seconds: 2, camera: "game", group: "throws",
   steps: [{ do: "fire_client", remote: "ReplicatedStorage.Net.Event", args: ["Active", [{ $: "recorded", id: "throw", set: { Rarest: true, "Plan.D": 5, At: { $: "serverNow", plus: 1 } } }]] }], ...over,
 });
-const cache = (hs: Highlight[], used: string[] = []): HighlightCache => ({ fingerprint: "f", used, highlights: hs.map((h) => ({ ...h, verified: false, note: "" })) });
+const cache = (hs: Highlight[], used: string[] = []): HighlightCache => ({ fingerprint: "f", used, plans: [], scripts: [], highlights: hs.map((h) => ({ ...h, verified: false, note: "" })) });
 
 describe("pickForVideo", () => {
   const all = [H("time", 10000), H("kraken", null, { group: "kraken" }), H("colossus", 1000), H("secret", 100)];
@@ -43,7 +43,7 @@ describe("pickStars", () => {
 describe("running steps", () => {
   const io = (answers: Record<string, string> = {}) => {
     const sent: any[] = [], clicks: number[][] = [];
-    return { sent, clicks, trigger: async (s: any) => { sent.push(s); return answers[s.do] ?? "ok"; }, press: async (x: number, y: number) => void clicks.push([x, y]), wait: async () => {} };
+    return { sent, clicks, trigger: async (s: any) => { sent.push(s); return answers[s.do] ?? "ok"; }, press: async (x: number, y: number) => void clicks.push([x, y]), wait: async () => {}, play: async (s: number) => void sent.push({ played: s }) };
   };
   it("records a real message and sends it again with the rare fields", async () => {
     const t = io({ press: "at 10 20", read: '{"Id":1,"Plan":{"D":1,"Hops":[1,2]},"UserId":7}' }), rec = new Map();
@@ -51,6 +51,11 @@ describe("running steps", () => {
     expect(t.clicks).toEqual([[10, 20]]);
     await runSteps(H("x", 5).steps, t, rec);
     expect(t.sent.at(-1).args[1]).toEqual([{ Id: 1, Plan: { D: 5, Hops: [1, 2] }, UserId: 7, Rarest: true, At: { $: "serverNow", plus: 1 } }]);
+  });
+  it("play stays on this PC, prompt goes to Studio", async () => {
+    const t = io();
+    await runSteps([{ do: "play", seconds: 4 }, { do: "prompt", text: "Cook" }], t, new Map());
+    expect(t.sent).toEqual([{ played: 4 }, { do: "prompt", text: "Cook" }]);
   });
   it("stops with a reason", async () => {
     await expect(runSteps([{ do: "press", text: "X" }], io({ press: "error: no button" }), new Map())).rejects.toThrow(StepError);
@@ -64,6 +69,47 @@ describe("running steps", () => {
     expect(worked("added=400 camera=0.0 guis=0 bars=0.000")).toBe(true);
   });
   it("labels never break the note format", () => expect(spanLabel(H("x", 10000, { gameName: "A; B" }))).toBe("RARE 1 in 10,000: A, B"));
+});
+
+describe("stories", () => {
+  const t = true, f = false;
+  it("good: the last shot and 60%, at least 3; bad as soon as that cannot happen", () => {
+    expect(storyState([], 5)).toBe("open");
+    expect(storyState([f, f], 5)).toBe("open");
+    expect(storyState([f, f, f], 5)).toBe("bad");
+    expect(storyState([f], 3)).toBe("bad");
+    expect(storyState([t, f, t, f, t], 5)).toBe("good");
+    expect(storyState([t, t, t, t, f], 5)).toBe("bad");
+  });
+  it("judges a planned shot by what was expected", () => {
+    const quiet = "added=1 camera=0.0";
+    expect(shotWorked("none", quiet, false)).toBe(true);
+    expect(shotWorked("change", quiet, false)).toBe(false);
+    expect(shotWorked("change", quiet, true)).toBe(true);
+    expect(shotWorked("change", "added=5 camera=0.0", false)).toBe(true);
+    expect(shotWorked("camera", "added=500 camera=0.0", true)).toBe(false);
+    expect(shotWorked("camera", "added=0 camera=1.0", false)).toBe(true);
+  });
+  it("plans until the cache has enough, keeps the good ones, asks no more than needed", async () => {
+    const mcp = async (tool: string, a: Record<string, unknown>) => tool === "script_read" ? "     1→return {}" : a.instance_type === "LuaSourceContainer" ? JSON.stringify([{ fullPath: "A.Config" }]) : tool === "script_grep" ? "" : "[]";
+    const shot = { ...H("x", null), steps: [{ do: "play", seconds: 2 }] };
+    let n = 0;
+    const bodies: any[] = [];
+    const api = async (b: any) => {
+      if (b.step === "pick") return { scripts: ["A.Config"], searches: [] };
+      if (b.step === "highlights") return { highlights: [] };
+      bodies.push(b);
+      return { plans: n < 2 ? [{ id: `p${++n}`, premise: `P${n}`, goal: "", problem: "", result: "", shots: [shot, shot, shot] }, { id: "bad" }] : [] };
+    };
+    await scanGame({ mcp, api, gameId: "s1", game: "G" });
+    expect(loadCache("s1")!.scripts).toEqual(["A.Config"]);
+    await planStories({ mcp, api, gameId: "s1", game: "G", need: 3 });
+    expect(bodies.map((b) => [b.count, b.avoid])).toEqual([[3, []], [2, ["P1"]], [1, ["P1", "P2"]]]);
+    expect(loadCache("s1")!.plans.map((p) => p.id)).toEqual(["p1", "p2"]);
+    await planStories({ mcp, api, gameId: "s1", game: "G", need: 2 });
+    await planStories({ mcp, api, gameId: "none", game: "G", need: 2 });
+    expect(bodies).toHaveLength(3);
+  });
 });
 
 describe("what a step may do", () => {
@@ -93,4 +139,42 @@ describe("the scan", () => {
     expect(steps).toEqual(["pick", "highlights"]);
     expect(await scanGame({ mcp, api: async () => ({}), gameId: "g2", game: "G" })).toBeNull();
   });
+  it("asks again for a cache without scripts, and keeps what this PC learned", async () => {
+    const print = fingerprint(await collectIndex(mcp, "G"));
+    saveCache("g4", { fingerprint: print, used: ["x"], scripts: [], plans: [], highlights: [{ ...H("x", 5), verified: false, note: "broken" }] });
+    let answer: object = { highlights: [H("x", 5)] };
+    let asked = 0;
+    const api = async () => { asked++; return answer; };
+    expect((await scanGame({ mcp, api, gameId: "g4", game: "G" }))!.scripts).toEqual([]);
+    answer = { highlights: [H("x", 5)], scripts: ["A.Config"] };
+    const c = await scanGame({ mcp, api, gameId: "g4", game: "G" });
+    expect(c).toMatchObject({ scripts: ["A.Config"], used: ["x"], plans: [], highlights: [{ note: "broken" }] });
+    await scanGame({ mcp, api, gameId: "g4", game: "G" });
+    expect(asked).toBe(2);
+  });
+  it("sends a search as plain text, not as a Luau pattern", async () => {
+    const queries: unknown[] = [];
+    const spy = async (tool: string, a: Record<string, unknown>) => { if (tool === "script_grep") queries.push(a.query); return mcp(tool, a); };
+    const api = async (b: any) => b.step === "pick" ? { scripts: ["A.Config"], searches: ["Roll("] } : { highlights: [] };
+    await scanGame({ mcp: spy, api, gameId: "g3", game: "G" });
+    expect(queries).toContain("Roll%(");
+  });
+});
+
+it("a view the last shot left open is left, or played to its end", async () => {
+  const run = async (opensFor: { press?: string; plays?: number }) => {
+    const did: string[] = []; let open = true, plays = 0;
+    await leaveGameView({
+      trigger: async (s: any) => {
+        if (s.do === "hold") return open ? "ok game view" : "ok";
+        did.push(s.text); return s.text === opensFor.press ? "at 5 5" : "error: no such button";
+      },
+      press: async () => { open = false; }, wait: async () => {},
+      play: async () => { did.push("play"); if (++plays === opensFor.plays) open = false; },
+    });
+    return did;
+  };
+  expect(await run({ press: "Leave" })).toEqual(["Leave"]);
+  expect(await run({ plays: 2 })).toEqual(["Leave", "Exit", "Close", "play", "play"]);
+  expect(await run({})).toHaveLength(8); // never for ever
 });

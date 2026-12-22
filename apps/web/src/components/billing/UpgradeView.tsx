@@ -17,7 +17,6 @@ import { useDashboard } from "@/lib/data/store";
 import { isDemo } from "@/lib/env";
 import { openCheckout, refreshAfterPayment } from "./paddle";
 import PayButton from "./PayButton";
-import Roll from "./Roll";
 
 // No fake reviews: this renders nothing until real data is passed in.
 type Proof = { quote: string; name: string; views?: string };
@@ -97,7 +96,6 @@ export default function UpgradeView({ proof, checkout, initialPlan = "cheap", in
       {busy ? "Opening checkout…" : "Start posting daily"}
     </PayButton>
   );
-  const per = pricePerVideo(plan, yearly);
   const n = PLANS[plan].videosPerMonth;
 
   return (
@@ -167,12 +165,12 @@ export default function UpgradeView({ proof, checkout, initialPlan = "cheap", in
                   {id === "pro" && <span className="rounded-full bg-white/10 px-2 py-0.5 text-xs">Recommended</span>}
                 </span>
                 <span className="mt-2 block text-5xl font-extrabold sm:text-4xl md:text-5xl">
-                  <Roll value={price} prefix="$" />
+                  ${price}
                   <span className="text-base font-medium text-muted">/{yearly ? "yr" : "mo"}</span>
                 </span>
                 <span className="mt-2 block text-sm text-muted">
-                  {yearly && <strong className="block font-bold text-accent">You save ${p.priceMonthlyUsd * 12 - p.priceYearlyUsd} a year</strong>}
-                  ≈ ${pricePerVideo(id, yearly).toFixed(2)} per finished video
+                  {yearly ? <strong className="block font-bold text-accent">You save ${p.priceMonthlyUsd * 12 - p.priceYearlyUsd} a year</strong> : <span className="block">Billed monthly</span>}
+                  {id === "studio" ? "Twice the videos of Pro" : `≈ $${pricePerVideo(id, yearly).toFixed(2)} per finished video`}
                 </span>
                 <span className="mt-3 block text-sm font-semibold">{FOR[id]}</span>
                 {[`${p.videosPerMonth} videos a month`, gamesText(p.maxGames), p.socialSets > 1 ? "2 sets of accounts (6 channels)" : "TikTok, Shorts and Reels", p.aiVideosPerMonth ? `${p.aiVideosPerMonth} AI intros a month` : "Intro template"].map((t) => (
@@ -182,7 +180,7 @@ export default function UpgradeView({ proof, checkout, initialPlan = "cheap", in
             );
           })}
         </div>
-        <p className="sr-only">Selected: {PLANS[plan].label}, about ${per.toFixed(2)} per video</p>
+        <p className="sr-only">Selected: {PLANS[plan].label}, {n} videos a month</p>
 
         <label ref={ageRef} id="age" className="mx-auto mt-6 flex w-fit cursor-pointer items-center gap-3 text-sm">
           <input type="checkbox" required aria-invalid={msg.startsWith("Tick")} aria-describedby="pay-msg" checked={adult} onChange={(e) => {

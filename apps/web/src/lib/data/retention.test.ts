@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { leaveText, thinCurve } from "./retention";
+import { leaveText, thinCurve, viewSeries } from "./retention";
 
 const drop = (onScreen: string, cause = "a frozen shot") => ({ fromS: 6, toS: 8, lostPct: 20, usualPct: 9, onScreen, cause });
 
@@ -16,4 +16,10 @@ it("leaveText names the line on screen, else the cause", () => {
   expect(leaveText([drop("no line, shot 3, frozen")])).toBe("Most people left at 6 s, during a frozen shot.");
   expect(leaveText([])).toMatch(/No single spot/);
   expect(leaveText(undefined)).toMatch(/Not enough views/);
+});
+
+it("viewSeries ends at the last checkpoint there is and carries a post's latest views forward", () => {
+  expect(viewSeries([])).toEqual([]);
+  expect(viewSeries([[{ at: 0, views: 5 }]])).toEqual([5]);
+  expect(viewSeries([[{ at: 0, views: 5 }, { at: 2, views: 20 }], [{ at: 0, views: 3 }]])).toEqual([8, 8, 23]);
 });

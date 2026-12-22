@@ -139,16 +139,23 @@ describe("publish-post: one post, one publish", () => {
       .toEqual({ privacy: "SELF_ONLY", disableComment: true, disableDuet: false, disableStitch: true, brandContent: false, brandOrganic: true });
     expect(toPublishOpts({})).toEqual({});
   });
-  it("spent retries fail only a post that was never handed over", async () => {
-    const { deps, db } = makeDeps();
+  it("spent retries fail only a post that was never handed over and is out of attempts", async () => {
+    const { deps, db, sent } = makeDeps();
     await publishRetriesExhausted(deps, "p1", "x");
     expect(db.posts.get("p1")!.status).toBe("scheduled");
     db.posts.set("p1", post({ status: "publishing", platformPostId: "Z" }));
     await publishRetriesExhausted(deps, "p1", "x");
     expect(db.posts.get("p1")!.status).toBe("publishing");
-    db.posts.set("p1", post({ status: "publishing" }));
+    db.posts.set("p1", post({ status: "publishing", attempts: 3 }));
+    await publishRetriesExhausted(deps, "p1", "x");
+    expect(db.posts.get("p1")).toMatchObject({ status: "publishing", attempts: 3 });
+    expect(sent).toHaveLength(0);
+    await recoverPosts(deps);
+    expect(db.posts.get("p1")!.status).toBe("scheduled");
+    db.posts.set("p1", post({ status: "publishing", attempts: 9 }));
     await publishRetriesExhausted(deps, "p1", "x");
     expect(db.posts.get("p1")!.status).toBe("failed");
+    expect(sent.map((e) => e.template)).toEqual(["post_failed"]);
   });
   it("posts stuck in publishing are settled or queued again, and given up in the end", async () => {
     const { deps, db, adapter } = makeDeps();

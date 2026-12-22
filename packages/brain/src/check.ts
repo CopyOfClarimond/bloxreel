@@ -23,15 +23,23 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 const clamp = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi);
 export const draftLength = (d: Pick<Draft, "shots">) => d.shots.reduce((n, s) => n + shownS(s as never), 0);
 
+/** The model sometimes adds a name to an id ("m2 burger wrap"): keep the known leading id. */
+const bareId = (id: string, lead: RegExp, known: ReadonlyMap<string, unknown>) => {
+  const short = lead.exec(id)?.[0];
+  return !known.has(id) && short && known.has(short) ? short : id;
+};
+
 /** Repairs the small arithmetic slips that are not worth a second call. Anything bigger is left for checkDraft. */
 export function tidyDraft(d: Draft, ctx: CheckCtx): Draft {
+  const proof = <T extends { evidence: string[] }>(x: T): T => ({ ...x, evidence: x.evidence.map((e) => bareId(e, /^(m\d+(\.[ef]\d+)?|[sc]\d+|p1)\b/, ctx.evidence)) });
   const shots = d.shots.map((s) => {
-    const max = ctx.moments.get(s.moment);
+    const moment = bareId(s.moment, /^m\d+\b/, ctx.moments);
+    const max = ctx.moments.get(moment);
     const endS = max !== undefined && s.endS > max && s.endS <= max + 0.3 ? max : s.endS;
-    return { ...s, startS: r2(Math.max(0, s.startS)), endS: r2(endS), focusX: clamp(s.focusX, 0, 1), focusY: clamp(s.focusY, 0, 1), zoom: clamp(s.zoom, 1, 1.6), freezeEndS: clamp(s.freezeEndS, 0, 1) };
+    return { ...s, moment, startS: r2(Math.max(0, s.startS)), endS: r2(endS), focusX: clamp(s.focusX, 0, 1), focusY: clamp(s.focusY, 0, 1), zoom: clamp(s.zoom, 1, 1.6), freezeEndS: clamp(s.freezeEndS, 0, 1) };
   });
   let total = draftLength({ shots });
-  const lines = [...d.lines].map((l) => ({ ...l, text: l.text.trim() })).sort((a, b) => a.atS - b.atS);
+  const lines = [...d.lines].map((l) => ({ ...proof(l), text: l.text.trim() })).sort((a, b) => a.atS - b.atS);
   const firstAt = readS(d.premise.text) - 0.05;
   if (lines[0] && lines[0].atS < firstAt && lines[0].atS > firstAt - 0.8) lines[0].atS = r2(firstAt + 0.05);
   for (const l of lines) if (l.role === "result" && l.atS < d.resultAtS && l.atS > d.resultAtS - 1.6) l.atS = r2(d.resultAtS);
@@ -60,9 +68,10 @@ export function tidyDraft(d: Draft, ctx: CheckCtx): Draft {
   if (!sfx.some((s) => s.atS <= 3)) sfx.unshift({ atS: 0, id: "hit" });
   return {
     ...d, shots, lines,
-    premise: { ...d.premise, text: d.premise.text.trim() },
+    premise: { ...proof(d.premise), text: d.premise.text.trim() },
+    otherPremises: d.otherPremises.map(proof),
     sfx: sfx.slice(0, 14),
-    counters: d.counters.map((c) => ({ ...c, atS: r2(Math.max(0, c.atS)), durS: r2(clamp(Math.min(c.durS, total - c.atS), 0, 8)) })).filter((c) => c.durS >= 0.8).slice(0, 2),
+    counters: d.counters.map((c) => ({ ...proof(c), atS: r2(Math.max(0, c.atS)), durS: r2(clamp(Math.min(c.durS, total - c.atS), 0, 8)) })).filter((c) => c.durS >= 0.8).slice(0, 2),
   };
 }
 
@@ -79,7 +88,7 @@ export const numbersIn = (text: string): string[] =>
   [...text.matchAll(/(\d[\d,]*(?:\.\d+)?)(?:([KMBTkmbt])\b|\s([KMBT])\b)?/g)].map((m) => `${Number(m[1]!.replace(/,/g, ""))}${(m[2] ?? m[3] ?? "").toLowerCase()}`);
 
 /** "4.5k" -> 4500. */
-const amount = (x: string) => Number.parseFloat(x) * ({ k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[x.slice(-1)] ?? 1);
+export const amount = (x: string) => Number.parseFloat(x) * ({ k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[x.slice(-1)] ?? 1);
 
 const PERSON = /\b(i|i'm|i've|i'll|me|my|mine|we|we're|our|us)\b/i;
 

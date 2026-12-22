@@ -1,15 +1,17 @@
 import "server-only";
 import * as Sentry from "@sentry/nextjs";
-import { anthropicClient, findHighlights, pickScripts, repairHighlight, type BrainConfig, type RepairInput, type ScanIndex, type ScanSource, type Usage } from "@bloxreel/brain";
+import { anthropicClient, findHighlights, findStories, pickScripts, repairHighlight, seeShot, type BrainConfig, type PlanInput, type RepairInput, type ScanIndex, type ScanSource, type SeeInput, type Usage } from "@bloxreel/brain";
 import { AI_CAPS_USD, LIMITS } from "@bloxreel/shared";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 
 /** Most a step may cost. A normal scan is about $0.60 (estimate: 240,000 characters of code); all of it counts in the plan's monthly AI cap. */
-const SCAN_HOLD_USD = { pick: 0.2, highlights: 0.9, repair: 0.25 } as const;
+const SCAN_HOLD_USD = { pick: 0.2, highlights: 0.9, plan: 0.9, repair: 0.25, see: 0.03 } as const;
 
 type Run = {
   pick: { input: { index: ScanIndex }; output: { scripts: string[]; searches: string[] } };
   highlights: { input: { index: ScanIndex; sources: ScanSource[] }; output: Awaited<ReturnType<typeof findHighlights>> };
+  plan: { input: PlanInput; output: Awaited<ReturnType<typeof findStories>> };
+  see: { input: SeeInput; output: Awaited<ReturnType<typeof seeShot>> };
   repair: { input: RepairInput; output: Awaited<ReturnType<typeof repairHighlight>> };
 };
 
@@ -35,6 +37,8 @@ export async function runScan<K extends keyof Run>(step: K, input: Run[K]["input
   try {
     if (step === "pick") return await pickScripts(cfg, (input as Run["pick"]["input"]).index) as Run[K]["output"];
     if (step === "highlights") { const i = input as Run["highlights"]["input"]; return await findHighlights(cfg, i.index, i.sources) as Run[K]["output"]; }
+    if (step === "plan") return await findStories(cfg, input as PlanInput) as Run[K]["output"];
+    if (step === "see") return await seeShot(cfg, input as SeeInput) as Run[K]["output"];
     return await repairHighlight(cfg, input as RepairInput) as Run[K]["output"];
   } finally {
     await Promise.all(writes);

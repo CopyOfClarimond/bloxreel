@@ -37,6 +37,6 @@ export const MOCK_BILLING: BillingData = {
   resumeIn: ["9 Feb", "9 Mar", "9 Apr"],
   planUsed: 12,
   planTotal: 30,
-  packVideos: 8,
-  postsPerDay: 1,
+  packVideos: 0,
+  postsPerDay: 3,
 };

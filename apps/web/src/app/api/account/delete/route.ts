@@ -24,12 +24,19 @@ export const POST = route({
     if (!p) return unavailable();
     if (!p.deleted_at) {
       const paddle = paddleClient();
-      const { data: subs } = await db.from("subscriptions").select("paddle_subscription_id").eq("user_id", userId).in("status", ["active", "past_due", "paused"]);
+      const { data: subs, error } = await db.from("subscriptions").select("paddle_subscription_id").eq("user_id", userId).in("status", ["active", "past_due", "paused"]);
+      if (error) throw new Error(`account delete: ${error.message}`);
       for (const s of subs ?? []) {
         // Best effort: a Paddle outage must not keep the user's data alive. But it would keep charging a deleted user, so ops must see it.
-        await paddle?.subscriptions.cancel(s.paddle_subscription_id, { effectiveFrom: "immediately" }).catch(async (e) => {
+        const flag = async () => { await db.from("audit_log").insert({ user_id: userId, action: "paddle_cancel_failed", meta: { subscription: s.paddle_subscription_id } }); };
+        if (!paddle) {
+          Sentry.captureMessage("account delete: Paddle is not configured, subscription not cancelled");
+          await flag();
+          continue;
+        }
+        await paddle.subscriptions.cancel(s.paddle_subscription_id, { effectiveFrom: "immediately" }).catch(async (e) => {
           Sentry.captureException(e);
-          await db.from("audit_log").insert({ user_id: userId, action: "paddle_cancel_failed", meta: { subscription: s.paddle_subscription_id } });
+          await flag();
         });
       }
       await disconnectAccounts(db, userId);

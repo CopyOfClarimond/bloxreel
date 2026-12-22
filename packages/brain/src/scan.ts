@@ -1,7 +1,7 @@
 import { CAMERA_HINTS, DENY, HighlightSchema, type Highlight } from "@bloxreel/shared";
 import { z } from "zod";
-import { call, DEFAULT_MODEL, obj, str, strArr } from "./call";
-import { HIGHLIGHTS_SYSTEM, PICK_SYSTEM, REPAIR_SYSTEM } from "./prompts/scan";
+import { call, DEFAULT_MODEL, DIRECTOR_MODEL, obj, str, strArr } from "./call";
+import { HIGHLIGHTS_SYSTEM, PICK_SYSTEM, REPAIR_SYSTEM, SEE_SYSTEM } from "./prompts/scan";
 import type { BrainConfig } from "./types";
 
 // Reads a game's code to find its rare moments. Runs once per game version, so it gets the strong model.
@@ -14,11 +14,11 @@ export type ScanIndex = {
   hits: { path: string; line: number; text: string }[];
 };
 export type ScanSource = { path: string; text: string };
-export const SCAN_LIMITS = { scripts: 800, remotes: 200, hits: 700, hitChars: 180, picks: 25, sources: 30, sourceChars: 24_000, totalChars: 240_000, stills: 3 } as const;
+export const SCAN_LIMITS = { scripts: 800, remotes: 200, hits: 700, hitChars: 180, picks: 25, sources: 30, sourceChars: 40_000, totalChars: 240_000, stills: 3 } as const;
 
 const num = { type: "number" };
 // Steps travel as JSON text: their argument values are free-form, which a strict output schema cannot describe. HighlightSchema checks them.
-const HIGHLIGHT_JSON = obj({
+export const HIGHLIGHT_JSON = obj({
   id: str, title: str, gameName: str, whyExciting: str, oneIn: num,
   evidence: obj({ script: str, line: { type: "integer" }, quote: str }),
   whatTheViewerSees: str, seconds: num, camera: { type: "string", enum: [...CAMERA_HINTS] }, group: str, normal: str,
@@ -47,14 +47,14 @@ export function readHighlight(raw: unknown): { ok: Highlight } | { error: string
   return { ok: p.data };
 }
 
-const wrap = (text: string) => `<<<GAME\n${text.replaceAll("<<<GAME", "").replaceAll("GAME>>>", "")}\nGAME>>>`;
-const indexText = (i: ScanIndex) => [
+export const wrap = (text: string) => `<<<GAME\n${text.replaceAll("<<<GAME", "").replaceAll("GAME>>>", "")}\nGAME>>>`;
+export const indexText = (i: ScanIndex) => [
   `Game: ${i.game}`,
   `Remotes:\n${i.remotes.slice(0, SCAN_LIMITS.remotes).join("\n")}`,
   `Scripts:\n${i.scripts.slice(0, SCAN_LIMITS.scripts).map((s) => `${s.path} (${s.cls})`).join("\n")}`,
   `Lines that matched:\n${i.hits.slice(0, SCAN_LIMITS.hits).map((h) => `${h.path}:${h.line}: ${h.text.slice(0, SCAN_LIMITS.hitChars)}`).join("\n")}`,
 ].join("\n\n");
-const sourcesText = (sources: ScanSource[]) => {
+export const sourcesText = (sources: ScanSource[]) => {
   let left: number = SCAN_LIMITS.totalChars;
   return sources.slice(0, SCAN_LIMITS.sources).flatMap((s) => {
     const text = s.text.slice(0, Math.min(SCAN_LIMITS.sourceChars, left));
@@ -97,6 +97,21 @@ export async function findHighlights(cfg: BrainConfig, index: ScanIndex, sources
   }
   const seen = new Set<string>();
   return good.filter((h) => !seen.has(h.id) && seen.add(h.id));
+}
+
+export type SeeInput = { what: string; result: string; stills: string[] };
+/** Can a viewer see the finished thing in the last shot? Asked while Studio still runs, so it can be filmed again. */
+export async function seeShot(cfg: BrainConfig, a: SeeInput): Promise<{ shown: boolean; why: string }> {
+  const out = await call(cfg, {
+    name: "scanSee", system: SEE_SYSTEM, model: DIRECTOR_MODEL,
+    content: [
+      { type: "text", text: wrap(`Planned picture: ${a.what}`) },
+      { type: "text", text: wrap(`Result of the story: ${a.result}`) },
+      ...a.stills.slice(0, SCAN_LIMITS.stills).map((data) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } })),
+    ],
+    jsonSchema: obj({ shown: { type: "boolean" }, why: str }), schema: z.object({ shown: z.boolean(), why: z.string() }), maxTokens: 2000, effort: "low", timeoutMs: 75_000,
+  });
+  return { shown: out.shown, why: out.why.slice(0, 200) };
 }
 
 export type RepairInput = { highlight: Highlight; measured: string; errors: string[]; sources: ScanSource[]; stills: string[] };

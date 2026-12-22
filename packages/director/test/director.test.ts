@@ -53,6 +53,19 @@ it("stays under Luau's limit of 200 top-level locals", () => {
   expect(names).toBeLessThan(192);
 });
 
+it("leaves the game's own camera alone: cut returns before any shot line", () => {
+  const body = /\n\tcut = function\(name, dur, target, hud\)\r?\n([\s\S]*?)\r?\n\tend\r?\n/.exec(tpl)![1]!;
+  expect(body).toMatch(/^\t\tif gameCam then\r?\n\t\t\treturn\b/);
+  expect(body.indexOf("return")).toBeLessThan(body.indexOf("shotLine("));
+});
+
+it("mutes the game's music by sound, never by SoundGroup", () => {
+  const block = /-- The game's own music is off[\s\S]*?\r?\nend\r?\n/.exec(tpl)![0];
+  expect(block).toContain("d.Volume = 0");
+  expect(block).toContain('GetPropertyChangedSignal("Volume")');
+  expect(block).not.toMatch(/SoundGroup\.Volume|:Stop\(|:Destroy\(/);
+});
+
 describe("luau analyzer", () => {
   it("runs luau-analyze if present", () => {
     try {

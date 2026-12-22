@@ -36,7 +36,7 @@ _G.BLOXREEL_STOP = false
 _G.BLOXREEL_NEXT = nil
 _G.BLOXREEL_PRESSED = nil
 
-local MAX_SECONDS = math.clamp(tonumber(CONFIG.maxSeconds) or 60, 10, 180)
+local MAX_SECONDS = math.clamp(tonumber(CONFIG.maxSeconds) or 60, 10, 900)
 local rng = Random.new(tonumber(CONFIG.seed) or 1)
 local ALLOWED = {}
 for _, k in ipairs(CONFIG.allowed or {}) do
@@ -600,14 +600,85 @@ local function hookEmitter(inst)
 	end))
 end
 
+-- Songs of a playlist play once each. A long loop may be a sizzle or an engine: the block below decides about those.
 local function muteMusic()
 	for _, s in ipairs(sounds) do
-		if s.Parent and s.IsPlaying and s.Volume > 0 and s.TimeLength > 25 then
+		if s.Parent and s.IsPlaying and s.Volume > 0 and not s.Looped and s.TimeLength > 25 then
 			muted[s] = muted[s] or s.Volume
 			s.Volume = 0
 		end
 	end
 end
+-- The game's own music is off while filming: the edit brings its own. One block: no more top-level locals.
+do
+	local WORDS = { "music", "bgm", "soundtrack", "theme" }
+	local found, quieted, rooted, printed = {}, {}, {}, 0
+	local function add(d)
+		if d:IsA("Sound") or d:IsA("AudioPlayer") then
+			found[d] = true
+		end
+	end
+	-- shortcut: long looped rain or crowd sounds are muted too.
+	local function isMusic(d)
+		local names, looped = d.Name, false
+		if d:IsA("Sound") then
+			looped = d.Looped
+			names = names .. "|" .. (d.SoundGroup and d.SoundGroup.Name or "")
+		else
+			looped = d.Looping
+		end
+		names = string.lower(names)
+		for _, w in ipairs(WORDS) do
+			if string.find(names, w, 1, true) then
+				return true
+			end
+		end
+		return looped and d.TimeLength >= 60 and not d.Parent:IsA("BasePart") and not d.Parent:IsA("Attachment")
+	end
+	local function mute(d)
+		if quieted[d] or not isMusic(d) then
+			return
+		end
+		quieted[d] = true
+		muted[d] = muted[d] or d.Volume
+		d.Volume = 0
+		-- games fade their music in
+		track(d:GetPropertyChangedSignal("Volume"):Connect(function()
+			if running and d.Volume ~= 0 then
+				d.Volume = 0
+			end
+		end))
+		if printed < 10 then
+			printed += 1
+			line(head("music") .. ',"name":' .. str(d.Name, 40) .. "}")
+		end
+	end
+	local function tick()
+		for _, place in ipairs({ game:GetService("SoundService"), Workspace, game:GetService("ReplicatedStorage"), getGui() }) do
+			if not rooted[place] then
+				rooted[place] = true
+				track(place.DescendantAdded:Connect(add))
+				for _, d in ipairs(place:GetDescendants()) do
+					add(d)
+				end
+			end
+		end
+		for d in pairs(found) do
+			if d.Parent then
+				pcall(mute, d)
+			else
+				found[d] = nil
+			end
+		end
+	end
+	task.spawn(function()
+		while running do
+			tick()
+			task.wait(1)
+		end
+	end)
+end
+
 local function scan()
 	for _, place in ipairs({ game:GetService("SoundService"), getGui() }) do
 		for _, d in ipairs(place:GetDescendants()) do
@@ -742,22 +813,67 @@ local function buttonText(b)
 	return string.lower(clean(table.concat(parts, " "), 60))
 end
 
--- The game's own tutorial arrow: a Beam from the character to where it wants the player to go.
-local function guideTarget()
-	local c = getChar()
-	if not c then
-		return nil
-	end
-	for _, b in ipairs(beams) do
-		local a0, a1 = b.Attachment0, b.Attachment1
-		if b.Parent and b.Enabled and a0 and a1 then
-			local m0, m1 = a0:IsDescendantOf(c), a1:IsDescendantOf(c)
-			if m0 ~= m1 then
-				return (m0 and a1 or a0).WorldPosition
+-- The game's own tutorial arrow: a Beam from the character to where it wants the player to go, or a marker floating over that place.
+local guideTarget
+do
+	local MARKER = { "guide", "marker", "arrow", "waypoint", "pointer", "objective", "tutorial" }
+	local markers, scanT = {}, -99
+	local seenAt, seenPos = -99, nil
+	local function isMarker(name)
+		name = string.lower(name)
+		for _, w in ipairs(MARKER) do
+			if string.find(name, w, 1, true) then
+				return true
 			end
 		end
+		return false
 	end
-	return nil
+	local function markerPos(root)
+		local t = now()
+		if t - scanT > 5 then
+			scanT = t
+			table.clear(markers)
+			local gui = getGui()
+			for _, d in ipairs(gui and gui:GetDescendants() or {}) do
+				if d:IsA("BillboardGui") and isMarker(d.Name) then
+					table.insert(markers, d)
+				end
+			end
+		end
+		for _, m in ipairs(markers) do
+			local at = m.Parent and m.Enabled and m.Adornee
+			local pos = at and not at:IsDescendantOf(getChar()) and posOf(at)
+			if pos then
+				seenAt, seenPos = t, pos
+				break
+			end
+		end
+		-- Games show it only while it is in view, and hide it when he is there.
+		if not seenPos or t - seenAt > 10 then
+			return nil
+		end
+		if Vector3.new(seenPos.X - root.Position.X, 0, seenPos.Z - root.Position.Z).Magnitude < 3 and t - seenAt > 1 then
+			seenPos = nil
+			return nil
+		end
+		return Vector3.new(seenPos.X, root.Position.Y, seenPos.Z) -- it floats: walk to the ground under it
+	end
+	guideTarget = function()
+		local c, root = getChar(), getRoot()
+		if not c or not root then
+			return nil
+		end
+		for _, b in ipairs(beams) do
+			local a0, a1 = b.Attachment0, b.Attachment1
+			if b.Parent and b.Enabled and a0 and a1 then
+				local m0, m1 = a0:IsDescendantOf(c), a1:IsDescendantOf(c)
+				if m0 ~= m1 then
+					return (m0 and a1 or a0).WorldPosition
+				end
+			end
+		end
+		return markerPos(root)
+	end
 end
 
 -- A pop-up menu that hides the game: its X / Close button.
@@ -1162,6 +1278,9 @@ do
 
 	-- target (a position) makes "over" (past his shoulder to the target) and "eye" (from the target back to him) possible.
 	cut = function(name, dur, target, hud)
+		if gameCam then
+			return -- the game films itself: a line of ours would make the editor crop the game's own picture
+		end
 		local root, char = getRoot(), getChar()
 		if root and char then
 			bodyScale = math.clamp(char:GetExtentsSize().Y / 5.5, 0.4, 8)
@@ -1615,7 +1734,7 @@ local function pressButton(b)
 			task.wait(0.05)
 		end
 		cutAuto(rng:NextNumber(1.6, 2.2))
-	elseif running and pressCount % 3 ~= 0 then
+	elseif running and not b.stay and pressCount % 3 ~= 0 then
 		task.wait(0.16) -- the game must get its click before the button's screen goes away
 		cutAuto(rng:NextNumber(1.6, 2.2))
 	end
@@ -1706,7 +1825,7 @@ local function exploreWalk()
 end
 
 -- Tap the middle of the view, for games where you click anywhere. Never when a button is there (it could be a purchase).
-local function tapWorld()
+local function tapWorld(stay)
 	local cam, gui = Workspace.CurrentCamera, getGui()
 	if not cam or not gui then
 		return
@@ -1720,7 +1839,7 @@ local function tapWorld()
 			end
 		end
 	end
-	pressButton({ x = x, y = y, text = "tap", quiet = true })
+	pressButton({ x = x, y = y, text = "tap", quiet = true, stay = stay })
 end
 
 -- Play where the game's arrow points: that spot is the core of the game. Stay until the arrow moves on.
@@ -2078,17 +2197,53 @@ end
 local dreamDone, dropTries = false, 0
 local guideFails = 0
 local guideRest = -99 -- after three useless visits do other things for a while
+-- The game holds him in place (cooking, fishing, a seat): play it by tapping, and leave when nothing moves any more.
+-- One table and a block: a script may have 200 top-level locals at most.
+local locks = { sum = nil, t = 0 }
+do
+	local WAY_OUT = toSet({ "leave", "exit", "back", "done" })
+	function locks.shut()
+		local shut = ALLOWED.press and findClose() or nil
+		if not shut then
+			return false
+		end
+		closeTries[shut] = (closeTries[shut] or 0) + 1
+		pressButton({ inst = shut, text = "close menu", quiet = true })
+		sleep(0.4)
+		return true
+	end
+
+	function locks.play()
+		local sum = statSum()
+		if sum ~= locks.sum then
+			locks.sum, locks.t = sum, now()
+		end
+		if locks.shut() then
+			return
+		end
+		setHud(true)
+		local gui = getGui()
+		if gui and now() - locks.t > 20 then
+			for _, d in ipairs(gui:GetDescendants()) do
+				if d:IsA("GuiButton") and WAY_OUT[buttonText(d)] and isShown(d) then
+					locks.t = now()
+					pressButton({ inst = d, text = "leave", quiet = true, stay = true })
+					return
+				end
+			end
+		end
+		tapWorld(true)
+		sleep(0.3)
+	end
+end
+
 local function autoTask()
 	local btns = ALLOWED.press and peekButtons(10) or {}
 	local poi = ALLOWED.goTo and pickPoi() or nil
 	local toolPoi = (ALLOWED.tool and getTool()) and pickPoi(TOOL_KINDS) or nil
 	local choices = {}
 	local total = 0
-	local shut = ALLOWED.press and findClose() or nil
-	if shut then
-		closeTries[shut] = (closeTries[shut] or 0) + 1
-		pressButton({ inst = shut, text = "close menu", quiet = true })
-		sleep(0.4)
+	if locks.shut() then
 		return
 	end
 	react()
@@ -2260,6 +2415,9 @@ task.spawn(function()
 		if not isReady() or inMenu() then
 			-- no character yet (menu screen?): keep looking for start buttons
 			notReadySince = notReadySince or os.clock()
+			local hum = getHum()
+			local locked = hum and getRoot() and hum.Health > 0 and hum.WalkSpeed <= 0 and not isCovered() and not inMenu()
+			local sumBefore = statSum()
 			if os.clock() - notReadySince > 60 then
 				finish("no_character")
 				return
@@ -2269,10 +2427,18 @@ task.spawn(function()
 				busy = true
 				pressButton(b)
 				busy = false
+			elseif locked and ALLOWED.press and not held() then
+				busy = true
+				locks.play()
+				busy = false
+			end
+			if statSum() ~= sumBefore then
+				notReadySince = os.clock()
 			end
 			task.wait(0.3)
 		else
 			notReadySince = nil
+			locks.sum = nil
 			ensureTool()
 			while running and held() do
 				stopMove()
@@ -2281,6 +2447,10 @@ task.spawn(function()
 				task.wait(0.1)
 			end
 			local ov = takeOverride()
+			-- the game shows the way: its guide wins over a walk the AI asks for
+			if ov and (ov.kind == "goTo" or ov.kind == "interact") and guideFails < 3 and guideTarget() then
+				ov = nil
+			end
 			busy = true
 			if ov then
 				handleOverride(ov)

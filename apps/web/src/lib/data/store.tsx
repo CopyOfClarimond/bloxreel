@@ -132,7 +132,7 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
         const slots = assignSlots(existing, vids.length, game.settings, wallClock());
         const tz = game.settings.timezone;
         const msg = vids.length === 1 ? `Scheduled for ${formatSlot(slots[0], tz)}` : `${vids.length} videos scheduled, first ${formatSlot(slots[0], tz)}`;
-        await commit(
+        const done = await commitOk(
           (s) => ({
             ...s,
             videos: s.videos.map((v) => (ids.includes(v.id) ? { ...v, status: "approved", tiktok: tiktok ?? undefined } : v)),
@@ -147,7 +147,7 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
           () => a.approve(ids, tiktok),
           () => approveVideosAction({ videoIds: vids.map((v) => v.id), tiktok }),
         );
-        return slots;
+        return done ? slots : [];
       },
       reject: (id) =>
         commit((s) => ({ ...s, videos: s.videos.map((v) => (v.id === id ? { ...v, status: "rejected" } : v)) }), saved(), () => a.reject(id), () => rejectVideoAction(id)),

@@ -111,6 +111,11 @@ describe("processPaddleEvent", () => {
     expect(await processPaddleEvent(fake(s), evt({ data: { origin: "subscription_update", subscriptionId: "sub_1", items } }))).toBe("ok");
     expect(s.grants).toEqual([{ name: "grant_upgrade_credits", p_user: "u1", p_sub: "sub_1", p_plan: "studio", p_videos: 120, p_reason: "upgrade:txn_1" }]);
   });
+  it("saving a new card is not a new month: no videos", async () => {
+    const s = state();
+    expect(await processPaddleEvent(fake(s), evt({ data: { origin: "subscription_payment_method_change", subscriptionId: "sub_1", items: [{ price: { id: "pri_cm" } }] } }))).toBe("ok");
+    expect(s.grants).toEqual([]);
+  });
   it("a payment unlocks the free video, and a queue outage does not lose the payment", async () => {
     enqueue.mockRejectedValueOnce(new Error("down"));
     const s = state();

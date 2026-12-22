@@ -151,7 +151,7 @@ export function createZernio(cfg: ZernioConfig): ZernioClient {
 
     async createConnection(a) {
       // https://docs.zernio.com/v2/connections/create-connection.md (OAuth platforms answer awaiting_authorization + authUrl, valid 3 h)
-      const j = await call(a.platform, "POST", "/connections", a);
+      const j = await call(a.platform, "POST", "/connections", a, randomUUID());
       if (!j.authUrl) throw new PlatformError("unknown", a.platform, "no authUrl");
       return { id: String(j.id), authUrl: String(j.authUrl) };
     },

@@ -116,4 +116,8 @@ describe("fitRecipeBody", () => {
     const small = fitRecipeBody("v", frames, [], 300);
     expect(small.frames.map((x) => x.momentId)).toEqual(["hi"]);
   });
+  it("keeps the 12 best frame sets, in their order", () => {
+    const frames = [5, 0, 9, 1, 8, 7, 6, 12, 11, 10, 4, 3, 2, 13].map((score) => ({ momentId: `m${score}`, score, jpegs: ["a"] }));
+    expect(fitRecipeBody("v", frames, []).frames.map((x) => x.momentId)).toEqual(frames.filter((f) => f.score >= 2).map((f) => f.momentId));
+  });
 });

@@ -71,7 +71,9 @@ fn open_preview(app: AppHandle, query: String) -> Result<(), String> {
 }
 
 pub fn run() {
-    let base = std::env::var("BLOXREEL_API").ok().or(option_env!("BLOXREEL_API").map(String::from))
+    // Empty counts as unset: CI sets the variable even when the repo has no value for it.
+    let set = |s: &String| !s.is_empty();
+    let base = std::env::var("BLOXREEL_API").ok().filter(set).or(option_env!("BLOXREEL_API").map(String::from).filter(set))
         .unwrap_or_else(|| "http://localhost:3100".into()).trim_end_matches('/').to_string();
 
     tauri::Builder::default()
@@ -89,6 +91,7 @@ pub fn run() {
             let h = app.handle();
             media::init_log(h);
             media::log(&format!("BloxReel {} started", env!("CARGO_PKG_VERSION")));
+            media::sweep_leftovers(h); // before the UI: nothing is filming yet
             let st = api::ApiState::new(base.clone(), api::install_id(h));
             let test_mode = st.test_mode;
             app.manage(st);
@@ -98,6 +101,10 @@ pub fn run() {
                     request_film_week(&dl);
                 }
             });
+            // A link that started the app was emitted before this listener existed.
+            if h.deep_link().get_current().ok().flatten().is_some_and(|urls| urls.iter().any(|u| is_film_week(u.as_str()))) {
+                request_film_week(h);
+            }
             // shortcut: dev builds register the scheme at runtime; installers register it from tauri.conf.json.
             #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
             if !test_mode {
@@ -142,7 +149,7 @@ pub fn run() {
             mcp::studio_status, mcp::mcp_connect, mcp::mcp_call, mcp::director_run, mcp::trigger_run, mcp::studio_press,
             media::work_dir, media::ffmpeg_run, media::ffmpeg_cancel, media::ffprobe,
             media::import_clip, media::free_space_gb, media::remove_files, media::read_jpegs, media::log_error,
-            media::copy_problem_report, media::local_video,
+            media::copy_problem_report, media::local_video, media::keep_awake,
             upload::upload_video, open_preview, take_film_week,
         ])
         .build(tauri::generate_context!())

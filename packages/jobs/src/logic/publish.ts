@@ -122,14 +122,14 @@ export async function publishPost(d: Deps, postId: string, runId: string): Promi
   }
 }
 
-/** Trigger onFailure: retries are spent. Never lose the post: mark failed and tell the user. */
+const MAX_ATTEMPTS = 9; // 3 runs of 3 tries
+
+/** Trigger onFailure: one run's retries are spent. Below MAX_ATTEMPTS recoverPosts queues it again (a platform outage must not kill the post); after that mark failed and tell the user. */
 export async function publishRetriesExhausted(d: Deps, postId: string, error: string): Promise<void> {
   const post = await d.db.getPost(postId);
   // Already handed to the platform: recoverPosts asks for the real result. Still 'scheduled': never tried, the dispatcher sends it again.
-  if (post?.status === "publishing" && !post.platformPostId) await failPost(d, post, error);
+  if (post?.status === "publishing" && !post.platformPostId && post.attempts >= MAX_ATTEMPTS) await failPost(d, post, error);
 }
-
-const MAX_ATTEMPTS = 9; // 3 runs of 3 tries
 
 /** Hourly: posts whose run or status check died would stay in 'publishing' forever. */
 export async function recoverPosts(d: Deps): Promise<number> {

@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { FORMATS, LIMITS, socialSets } from "@bloxreel/shared";
-import { gameSocials, upgradeHref } from "@/lib/data/plan";
+import { autopilotBlocked, gameSocials, upgradeHref } from "@/lib/data/plan";
 import { useDashboard, useGameData } from "@/lib/data/store";
 import type { TikTokPrivacy, TiktokOpts } from "@/lib/data/types";
 import { reducedMotion } from "@/lib/motion";
@@ -82,10 +82,10 @@ export default function ApproveView() {
     const flights = fly ? cards.slice(0, 6).map((c, i) => flyTo(c, target, i * 0.06)) : [];
     setLeaving((l) => [...l, ...ids]);
     await (fly ? Promise.all(flights) : sleep(150));
-    await d.approve(ids, opts);
+    const done = await d.approve(ids, opts);
     setLeaving((l) => l.filter((x) => !ids.includes(x)));
     setPicked((p) => p.filter((x) => !ids.includes(x)));
-    if (opts && !game!.settings.tiktok && !dismissed) setPrompt(opts);
+    if (done.length && opts && !game!.settings.tiktok && !dismissed) setPrompt(opts);
   }
 
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -101,6 +101,12 @@ export default function ApproveView() {
           <span className="mr-auto font-semibold">{setLocked ? "This game posts to account set 2, which needs Studio. Pick set 1 in its settings, or upgrade." : anyOn ? "Turn on a connected platform for this game to approve videos." : "Connect TikTok, YouTube or Instagram to approve videos."}</span>
           {setLocked && <Link href={upgradeHref(d.account.plan)} className="btn btn-quiet">See plans</Link>}
           <Link href={anyOn || setLocked ? `/app/games/${game.id}/settings` : "/app/socials"} className="btn btn-quiet">{anyOn || setLocked ? "Open settings" : "Connect"}</Link>
+        </div>
+      )}
+      {game.autopilot && autopilotBlocked(game, d.account.socials) && (
+        <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-[16px] border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm text-amber-200">
+          <span className="mr-auto font-semibold">Autopilot is waiting: choose who can see TikTok posts first.</span>
+          <Link href={`/app/games/${game.id}/settings`} className="btn btn-quiet">Open settings</Link>
         </div>
       )}
       {prompt && (

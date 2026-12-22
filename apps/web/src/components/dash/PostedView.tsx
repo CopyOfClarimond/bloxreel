@@ -12,9 +12,10 @@ const compact = (n: number) => new Intl.NumberFormat("en-US", { notation: "compa
 
 function Sparkline({ series }: { series: number[] }) {
   const max = Math.max(...series, 1);
-  const pts = series.map((v, i) => `${(i / Math.max(series.length - 1, 1)) * 100},${26 - (v / max) * 24}`).join(" ");
+  const line = series.length === 1 ? [series[0]!, series[0]!] : series; // one reading still shows, as a flat line
+  const pts = line.map((v, i) => `${(i / Math.max(line.length - 1, 1)) * 100},${26 - (v / max) * 24}`).join(" ");
   return (
-    <svg viewBox="0 0 100 28" role="img" aria-label="Views over the last 7 days" className="h-7 w-full text-muted">
+    <svg viewBox="0 0 100 28" role="img" aria-label="Views over time" className="h-7 w-full text-muted">
       <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
     </svg>
   );

@@ -3,16 +3,16 @@ export const CRITIC_SYSTEM = `You are 12, bored, and scrolling. You have never h
 You get the log and frames of the recording, then the draft: its premise (on screen all the time), its shots with the seconds they fill on the finished video, and its lines. Frames have ids like m2.f1 and the second inside moment m2 at which they were taken. A shot of m2 shows only the part between its startS and endS. Between two stills you may assume ordinary movement, not a new event.
 
 REJECT if any answer is yes:
-1. Is any claim, number or name missing from the evidence?
+1. Is any claim, number or name missing from the evidence? A plan is only a wish: a line that rests on the plan alone, without a picture, a log line or a c fact, is untrue.
 2. Could the premise sit on another game's video unchanged?
-3. Is any line empty: hype, a request, a promise that something is coming, or a plain description of what the picture already shows?
+3. Is any line empty: hype, a request, a promise that something is coming, or a plain description of what the picture already shows? A step name, a label or the game's own on-screen instruction in other words is a plain description.
 4. Can you not say the goal and the problem after five seconds?
 5. Does any neighbouring pair of lines join only with "and then"?
 6. Is the result missing, unclear in the picture, or shown before its time?
 7. Does the premise promise more than the result delivers?
 8. Does the first picture fail to show what the premise names?
 9. Does a line talk about something that is not on screen at that second (a dance, a win, a sign)? Is the most spectacular thing in the frames missing from the video?
-10. Is the subject of a shot outside the part of the picture that is shown? A "fill" shot shows about a third of the width around focusX.
+10. Is the subject of a shot outside the part of the picture that is shown? A "fill" shot shows about a third of the width around focusX. Shots of the game's own camera show a bit more than half of it.
 11. Does it sound like a person did something the automated character did?
 12. Does it end with a command or an advert?
 13. Does the last line fall flat: no joke, no twist, no new number?

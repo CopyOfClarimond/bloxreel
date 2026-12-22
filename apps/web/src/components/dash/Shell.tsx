@@ -150,12 +150,12 @@ export default function Shell({ children }: { children: ReactNode }) {
       </aside>
       <div className="md:pl-[264px]">
         {isDemo && <div role="region" aria-label="Demo notice" className="bg-amber-400/15 px-4 py-2 text-center text-sm font-medium text-amber-200">Demo mode: sample data, nothing is saved.</div>}
-        <header className="sticky top-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-bg/85 px-4 py-3 backdrop-blur md:px-8">
+        <header className="sticky top-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:gap-x-3 border-b border-line bg-bg/85 px-4 py-3 backdrop-blur md:px-8">
           <button type="button" aria-label="Open menu" onClick={() => setDrawer(true)} className="btn btn-quiet size-10 !p-0 md:!hidden">
             <MenuIcon size={18} aria-hidden />
           </button>
-          <h1 className="mr-auto font-display text-xl font-extrabold tracking-tight md:text-2xl">{titleFor(path)}</h1>
-          {d.status === "loading" ? <Skeleton className="h-9 w-40" /> : (<>
+          <h1 className="mr-auto font-display text-xl font-extrabold tracking-tight max-sm:min-w-0 max-sm:flex-1 max-sm:basis-32 max-sm:truncate max-sm:!text-nowrap max-sm:text-lg md:text-2xl">{titleFor(path)}</h1>
+          {status === "loading" ? <Skeleton className="h-9 w-40" /> : status === "ready" && (<>
           {left === 0 ? (
             <Link href="/app/upgrade" className="btn btn-block btn-sm">
               <Clapperboard size={16} aria-hidden /> Get videos to film
@@ -173,7 +173,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             <Odometer value={left} /> <span className="text-muted">{free && d.account.freeVideos === left ? "free " : ""}{left === 1 ? "video left" : "videos left"}</span>
           </span>
           {!free && <span className={`rounded-full border px-3 py-1.5 text-sm font-semibold tabular-nums ${low ? "border-amber-400/40 bg-amber-400/10 text-amber-300" : "border-line bg-surface text-muted"}`}>
-            {d.account.runwayDays} days of posts left
+            {d.account.runwayDays} {d.account.runwayDays === 1 ? "day" : "days"} of videos left
           </span>}
           </>)}
         </header>

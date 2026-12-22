@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EditError, planEdit, SAFE } from "../src";
 import { fitText, printable, textWidth } from "../src/metrics";
-import { STROKE } from "../src/plan";
+import { BAND, LOW_TAG_BOTTOM, STROKE } from "../src/plan";
 import { assets, clips, makeRecipe } from "./helpers";
 
 const plan = (over = {}, a = {}) => planEdit(makeRecipe(over), clips, { ...assets, ...a });
@@ -13,9 +13,9 @@ describe("planEdit", () => {
     expect(p.segments.map((s) => [s.startS, s.durS])).toEqual([[0, 4], [4, 4], [8, 7]]);
     expect(p.totalS).toBe(15);
   });
-  it("crops 4:5 for wide and 9:16 around the focus for fill, inside the picture", () => {
+  it("crops a square for wide and 9:16 around the focus for fill, inside the picture", () => {
     const [w, f] = plan().segments;
-    expect(w!.crop.w / w!.crop.h).toBeCloseTo(0.8, 2);
+    expect(w!.crop.w / w!.crop.h).toBeCloseTo(1, 2);
     expect(w!.backdrop).toBeDefined();
     expect(f!.crop.w / f!.crop.h).toBeCloseTo(9 / 16, 2);
     expect(f!.crop.x + f!.crop.w).toBeLessThanOrEqual(1920);
@@ -40,9 +40,35 @@ describe("planEdit", () => {
       const pad = w.size * STROKE;
       expect(w.cx - w.w / 2).toBeGreaterThanOrEqual(SAFE.left - 1);
       expect(w.cx + w.w / 2).toBeLessThanOrEqual(SAFE.right + 1);
-      expect(w.y - w.size * 0.75 - pad).toBeGreaterThanOrEqual(SAFE.top - 30);
+      expect(w.y - w.size * 0.75 - pad).toBeGreaterThanOrEqual(BAND.top - 5); // the hook starts just below the top bar
       expect(w.y + w.size * 0.25 + pad).toBeLessThanOrEqual(SAFE.bottom);
     }
+  });
+  describe("texts around a wide shot", () => {
+    const shot = (frame: "wide" | "fill", s: number) => ({ clipId: "a", startS: 0, endS: s, speed: 1 as const, frame });
+    const L = (atS: number, durS: number, text = "Now it gets a green sweater.") => ({ text, atS, durS, role: "result" as const, evidence: [] });
+    const top = (b: { words: { y: number; size: number }[] }) => Math.min(...b.words.map((w) => w.y - w.size * (0.75 + STROKE)));
+    const bottom = (b: { words: { y: number; size: number }[] }) => Math.max(...b.words.map((w) => w.y + w.size * (0.25 + STROKE)));
+    it.each(["Go.", "Now it gets a green sweater.", "So he keeps going all the way up again and again and again."])("puts %s in the blur above the square when most of it is over a wide shot", (text) => {
+      const [a, b] = plan({ shots: [shot("fill", 5), shot("wide", 5), shot("fill", 5)], lines: [L(4.5, 2, text), L(9.5, 2, text)] }).lines;
+      expect(top(a!)).toBeGreaterThanOrEqual(BAND.top - 5);
+      expect(bottom(a!)).toBeLessThanOrEqual(BAND.bottom);
+      expect(top(b!)).toBeGreaterThan(900);
+    });
+    it("ends the hook when such a line starts, but never before it can be read", () => {
+      const shots = [shot("wide", 7), shot("wide", 7)], hookText = "One rock blocks the whole map"; // 2.3 s to read
+      const late = plan({ hookText, shots, lines: [L(2.3, 2)] }), early = plan({ hookText, shots, lines: [L(1, 3)] });
+      expect(late.hook!.endS).toBeLessThanOrEqual(late.lines[0]!.startS);
+      expect(bottom(late.lines[0]!)).toBeLessThanOrEqual(BAND.bottom);
+      expect(early.hook!.endS).toBeGreaterThanOrEqual(2.3);
+      expect(top(early.lines[0]!)).toBeGreaterThan(900);
+    });
+    it("moves the game name down only when the last line is in the blur", () => {
+      const wide = plan({ shots: [shot("fill", 7), shot("wide", 7)], lines: [L(11, 3)] }), fill = plan({ shots: [shot("wide", 7), shot("fill", 7)], lines: [L(11, 3)] });
+      expect(bottom(wide.nameTag!)).toBeLessThanOrEqual(LOW_TAG_BOTTOM);
+      expect(top(wide.nameTag!)).toBeGreaterThan(1200);
+      expect(bottom(fill.nameTag!)).toBeLessThan(600);
+    });
   });
   it("shows the premise huge first only, with no boxed copy at the top after it", () => {
     const p = plan();
@@ -59,6 +85,12 @@ describe("planEdit", () => {
   it("shows no second copy of the game name", () => {
     expect(plan().nameTag).toBeDefined();
     expect(plan({ hookText: "Test Game" }).nameTag).toBeUndefined();
+  });
+  it("keeps the closing line when it ends a hair after the last shot", () => {
+    const shot = (startS: number, endS: number) => ({ clipId: "a", startS, endS, speed: 1 as const, frame: "fill" as const });
+    const p = plan({ music: { trackId: "hype-2", energy: "high" }, shots: [shot(0, 4.1), shot(0, 3.8), shot(1, 4.1), shot(0, 5)], lines: [{ text: "Done now", atS: 15.5, durS: 1.6, role: "result", evidence: [] }] }, { musicPath: "m.mp3" });
+    expect(p.lines).toHaveLength(1);
+    expect(p.lines[0]!.endS).toBeCloseTo(p.totalS, 1);
   });
   it("snaps cuts to the beat and keeps texts on their picture", () => {
     const r = { music: { trackId: "hype-2", energy: "high" as const } }; // 120 bpm

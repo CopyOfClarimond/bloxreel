@@ -140,8 +140,9 @@ impl Mcp {
         let id = self.id;
         let mut s = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string();
         s.push('\n');
-        self.stdin.write_all(s.as_bytes()).await.map_err(e2s)?;
-        self.stdin.flush().await.map_err(e2s)?;
+        // A failed write means the helper is gone: GONE makes `send` drop it and the next batch reconnects.
+        self.stdin.write_all(s.as_bytes()).await.map_err(|_| GONE.to_string())?;
+        self.stdin.flush().await.map_err(|_| GONE.to_string())?;
         timeout(Duration::from_secs(120), async {
             loop {
                 let mut line = String::new();
@@ -164,15 +165,18 @@ impl Mcp {
 
 async fn connect() -> Result<Mcp, String> {
     let bin = mcp_binary().ok_or(NO_MCP)?;
-    let mut child = Command::new(bin).arg("--stdio").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .kill_on_drop(true).spawn().map_err(e2s)?;
+    let mut cmd = Command::new(bin);
+    cmd.arg("--stdio").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // no black console window
+    let mut child = cmd.spawn().map_err(e2s)?;
     let stdin = child.stdin.take().ok_or("no stdin")?;
     let out = BufReader::new(child.stdout.take().ok_or("no stdout")?);
     let mut m = Mcp { _child: child, stdin, out, id: 0 };
     m.request("initialize", json!({
         "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "bloxreel-desktop", "version": env!("CARGO_PKG_VERSION") }
     })).await?;
-    m.stdin.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n").await.map_err(e2s)?;
+    m.stdin.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n").await.map_err(|_| GONE.to_string())?;
     Ok(m)
 }
 
@@ -264,7 +268,7 @@ fn director_code(t: &Templates, kind: &str, params: &Value) -> Result<String, St
     let num = |k: &str| params.get(k).and_then(Value::as_f64).filter(|n| n.is_finite());
     Ok(match kind {
         "start" => {
-            let secs = num("maxSeconds").unwrap_or(60.0).round().clamp(10.0, 180.0) as u32;
+            let secs = num("maxSeconds").unwrap_or(60.0).round().clamp(10.0, 900.0) as u32;
             let seed = num("seed").unwrap_or(1.0).round().clamp(0.0, 2147483647.0) as u32;
             let run = num("run").filter(|n| (1.0..=2147483647.0).contains(n)).ok_or("bad run")?.round() as u32;
             let allowed = ACTION_KINDS.iter().map(|k| lua_str(k)).collect::<Vec<_>>().join(",");
@@ -310,7 +314,7 @@ const DENY_PARTS: &[&str] = &[
     "purchase", "robux", "product", "gamepass", "game pass", "datastore", "data store", "profilestore",
     "profile store", "publish", "webhook", "marketplace", "teleportservice", "teleport service", "teleporttoplace",
     "teleport to place", "reserveserver", "reserve server", "httpservice", "messaging", "admin", "moderat", "report",
-    "delete", "wipe", "resetdata", "reset data", "gift", "trade", "donat", "premium", "subscription",
+    "delete", "wipe", "resetdata", "reset data", "gift", "trade", "donat", "premium", "subscription", "invite",
 ];
 /// Only as a whole word: "AdminBan" and "ban_user" are refused, Banana and Urban are fine.
 const DENY_WORDS: &[&str] = &[
@@ -324,10 +328,20 @@ fn denied(s: &str) -> bool {
     let words = sub("([A-Z])([A-Z][a-z])", &sub("([a-z])([A-Z])", s, "$1 $2"), "$1 $2");
     let words = format!(" {} ", sub("[^A-Za-z]+", &words, " ").to_lowercase());
     let low = s.to_lowercase();
+    // Test runs only: names one game's owner told us not to touch, comma separated.
+    #[cfg(debug_assertions)]
+    if std::env::var("BLOXREEL_DENY").is_ok_and(|l| l.to_lowercase().split(',').any(|w| !w.is_empty() && low.contains(w))) { return true; }
     DENY_PARTS.iter().any(|w| low.contains(w)) || DENY_WORDS.iter().any(|w| words.contains(&format!(" {w} ")))
 }
 fn path_ok(p: &str) -> bool {
     p.len() <= 200 && Regex::new(r"^[A-Za-z0-9_ ]+(\.[A-Za-z0-9_ ]+)*$").unwrap().is_match(p) && !denied(p)
+}
+/// A path, or "~Name" (the nearest thing of that name). Only for teleport, look and prompt.
+fn place_ok(p: &str) -> bool {
+    match p.strip_prefix('~') {
+        Some(n) => Regex::new(r"^[A-Za-z0-9_ ]{1,60}$").unwrap().is_match(n) && !denied(n),
+        None => path_ok(p),
+    }
 }
 fn lua_num(v: &Value) -> Result<String, String> {
     match v.as_f64() {
@@ -395,6 +409,7 @@ fn step_line(step: &Value) -> Result<(&'static str, String), String> {
     }
     let text = |k: &str, max: usize| step.get(k).and_then(Value::as_str).filter(|s| !s.is_empty() && s.len() <= max).map(str::to_string).ok_or_else(|| format!("bad {k}"));
     let path = |k: &str| text(k, 200).and_then(|p| if path_ok(&p) { Ok(p) } else { Err("path refused".into()) });
+    let place = |k: &str| text(k, 200).and_then(|p| if place_ok(&p) { Ok(p) } else { Err("path refused".into()) });
     let secs = |max: f64| step.get("seconds").and_then(Value::as_f64).filter(|n| (0.0..=max).contains(n)).ok_or_else(|| "bad seconds".to_string());
     let id = || text("id", 24).and_then(|s| if s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') { Ok(s) } else { Err("bad id".into()) });
     let args = || -> Result<String, String> {
@@ -408,7 +423,7 @@ fn step_line(step: &Value) -> Result<(&'static str, String), String> {
         "watch" => ("Client", format!("kind=\"watch\",secs={}", secs(40.0)?)),
         "report" => ("Client", "kind=\"report\"".into()),
         "read" => ("Client", format!("kind=\"read\",id={}", lua_str(&id()?))),
-        "teleport" => ("Client", format!("kind=\"teleport\",path={}", lua_str(&path("to")?))),
+        "teleport" => ("Client", format!("kind=\"teleport\",path={}", lua_str(&place("to")?))),
         "press" => {
             let t = text("text", 40)?;
             if denied(&t) { return Err("button refused".into()); }
@@ -442,13 +457,24 @@ fn step_line(step: &Value) -> Result<(&'static str, String), String> {
             ("Server", format!("kind=\"set_attribute\",{on}name={},value={}", lua_str(&name), lua_value(v, 0, &mut 1)?))
         }
         "look" => match step.get("at") {
-            Some(Value::String(_)) => ("Client", format!("kind=\"look\",path={}", lua_str(&path("at")?))),
+            Some(Value::String(_)) => ("Client", format!("kind=\"look\",path={}", lua_str(&place("at")?))),
             Some(p @ Value::Object(_)) => {
                 let n = |k: &str| p.get(k).ok_or_else(|| format!("missing {k}")).and_then(lua_num);
                 ("Client", format!("kind=\"look\",x={},y={},z={}", n("x")?, n("y")?, n("z")?))
             }
             _ => return Err("bad look".into()),
         },
+        "prompt" => {
+            let mut f = "kind=\"prompt\"".to_string();
+            if step.get("at").is_some() { f += &format!(",path={}", lua_str(&place("at")?)); }
+            if step.get("text").is_some() {
+                let t = text("text", 40)?;
+                if denied(&t) { return Err("prompt refused".into()); }
+                f += &format!(",text={}", lua_str(&t));
+            }
+            if step.get("at").is_none() && step.get("text").is_none() { return Err("bad prompt".into()); }
+            ("Client", f)
+        }
         "equip" => ("Client", format!("kind=\"equip\",text={}", lua_str(&text("tool", 60)?))),
         _ => return Err("step not allowed".into()),
     })
@@ -507,6 +533,14 @@ mod tests {
             json!({ "do": "fire_client", "remote": "A.B", "args": [{ "$": "function" }] }),
             json!({ "do": "press", "text": "Buy Robux" }),
             json!({ "do": "hold", "seconds": 999 }),
+            json!({ "do": "prompt" }),
+            json!({ "do": "prompt", "text": "Buy Robux" }),
+            json!({ "do": "prompt", "at": "~AdminPanel" }),
+            json!({ "do": "teleport", "to": "~Plot.Spawn" }),
+            json!({ "do": "fire_client", "remote": "~Event", "args": [] }),
+            json!({ "do": "set_attribute", "on": "~Plot", "name": "A", "value": 1 }),
+            json!({ "do": "fire_client", "remote": "A.B", "args": [{ "$": "instance", "path": "~Plot" }] }),
+            json!({ "do": "play", "seconds": 5 }),
         ] {
             assert!(step_line(&bad).is_err(), "{bad}");
         }
@@ -567,9 +601,18 @@ mod tests {
             json!({ "do": "fire_server", "remote": "A.B", "args": [true, { "$": "player" }] }), json!({ "do": "fire_bindable", "event": "A.B", "side": "server", "args": [] }),
             json!({ "do": "set_attribute", "name": "EventEndsAt", "value": { "$": "serverNow", "plus": 60 } }),
             json!({ "do": "look", "at": { "x": 1, "y": -2.5, "z": 0 } }), json!({ "do": "equip", "tool": "Sword" }),
+            json!({ "do": "teleport", "to": "~My Plot" }), json!({ "do": "look", "at": "~Boss" }),
+            json!({ "do": "prompt", "at": "~Oven", "text": "Cook (x2)!" }), json!({ "do": "prompt", "text": "Open" }),
         ] {
             let (dm, code) = trigger_code(&t, &s).unwrap();
             guards(&t, &code, dm, "STEP");
+        }
+    }
+    #[test]
+    fn a_week_recording_is_not_cut_short() {
+        let t = shipped();
+        for (ask, got) in [(375, "maxSeconds=375"), (9999, "maxSeconds=900")] {
+            assert!(director_code(&t, "start", &json!({ "maxSeconds": ask, "run": 1 })).unwrap().contains(got), "{ask}");
         }
     }
     #[test]

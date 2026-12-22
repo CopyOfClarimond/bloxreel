@@ -5,14 +5,14 @@ import { gamesText } from "@/lib/data/plan";
 import { ArrowUpRight, CalendarDays, Check } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { buyPack, changePlan, portalLink } from "@/app/app/billing/actions";
 import { arrowKeys } from "@/lib/arrowKeys";
 import { useDashboard } from "@/lib/data/store";
 import { isDemo } from "@/lib/env";
 import { MOCK_BILLING, type BillingData, type CheckoutCfg } from "./mock";
-import { openCheckout, refreshAfterPayment } from "./paddle";
+import { initPaddle, openCheckout, refreshAfterPayment } from "./paddle";
 import Roll from "./Roll";
 
 const card = "rounded-[20px] border border-line bg-surface shadow-card";
@@ -31,7 +31,14 @@ export default function BillingView({ data, checkout }: { data?: BillingData; ch
     router.refresh();
     reload(true);
   };
+  // Paddle's own emails ("update your card") link here with ?_ptxn=, and Paddle.js opens it by itself once started.
+  useEffect(() => {
+    if (!checkout || !new URLSearchParams(location.search).has("_ptxn")) return;
+    initPaddle(checkout, () => refreshAfterPayment(refresh)).catch(() => toast.error("Couldn't open checkout. Check your connection and try again."));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh is new on every render; start once per checkout config
+  }, [checkout]);
   const [pending, start] = useTransition();
+  const canSwitch = B.state === "active" || B.state === "past_due";
   const sel = PACKS.find((p) => p.id === pack)!;
   const total = Math.max(1, B.planTotal + B.packVideos);
   const left = B.planTotal - B.planUsed + B.packVideos;
@@ -71,15 +78,15 @@ export default function BillingView({ data, checkout }: { data?: BillingData; ch
       </section>
 
       <section className={`${card} p-6`} aria-labelledby="use">
-        <div className="flex items-end justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 id="use" className="text-sm text-muted">{B.plan ? "Videos this month" : "Videos left"}</h2>
             <p className="mt-1 text-2xl font-bold">
               {B.plan ? <>{B.planUsed} of {B.planTotal} used <span className="text-base font-medium text-muted">+ {B.packVideos} pack videos</span></> : `${B.packVideos} pack videos`}
             </p>
           </div>
-          <div className="text-right">
-            <p className="flex items-center gap-1.5 text-sm text-muted"><CalendarDays size={14} aria-hidden /> Days of posts left</p>
+          <div className="sm:text-right">
+            <p className="flex items-center gap-1.5 text-sm text-muted"><CalendarDays size={14} aria-hidden /> Days of videos left</p>
             <p className="text-2xl font-bold"><Roll value={days} /></p>
           </div>
         </div>
@@ -162,13 +169,15 @@ export default function BillingView({ data, checkout }: { data?: BillingData; ch
         </div>
         <p className="mt-3 flex items-start gap-2 text-sm text-muted">
           <Check size={16} aria-hidden className="mt-0.5 shrink-0" />
-          {B.plan && PLANS[plan].priceMonthlyUsd < PLANS[B.plan].priceMonthlyUsd
+          {!canSwitch
+            ? "You can switch plans once your plan is active again."
+            : B.plan && PLANS[plan].priceMonthlyUsd < PLANS[B.plan].priceMonthlyUsd
             ? `The switch is right away and costs nothing. You keep the videos you have left this month, and there is no money back for this period. Next payment: the ${PLANS[plan].label} price.${PLANS[plan].maxGames < Infinity ? ` Your first ${PLANS[plan].maxGames} games keep filming, the others stay visible.` : ""}`
             : "Going up: you pay the difference for the days left in this period, and the extra videos for the days left of this month arrive right away."}
         </p>
         <button
           type="button"
-          disabled={plan === B.plan || pending}
+          disabled={plan === B.plan || pending || !canSwitch}
           onClick={() =>
             start(async () => {
               const r = await changePlan({ plan }).catch(() => offline);

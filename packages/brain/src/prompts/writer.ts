@@ -24,6 +24,14 @@ export const WRITER_SYSTEM = `You cut Roblox gameplay into short vertical videos
 - Facts have ids like s1: a number at the start and at the end of the whole recording. p1 is the game profile written by its developer. It describes the game, not what happened here.
 - "pressed", "used", "tries", "looks down" and "does the dance emote" are what the automated character did. A word such as "SECRET" in a log line may only be a sign. Check the frame before you call it an event.
 
+## The plan (only when there is one)
+- This recording was filmed for a story that was written first. You get its goal, problem and result, facts proven by the game's code (ids like c1), and each planned shot with "filmed" or "NOT filmed". "m2 was filmed for: ..." says what a moment was meant to show.
+- Tell that story, in that order, with the filmed shots. Use every planned shot that was filmed at least once and open on the best picture.
+- The plan is a wish, not a fact. Something is true only if a picture, a log line or a c fact shows it. If a picture shows something else than planned, write what it shows. If a shot was not filmed, never mention it.
+- If the result was filmed but the middle was not, make the video shorter instead of inventing the middle. If the pictures do not carry the plan at all, tell the best true story they do show, or return noStory.
+- The planned premise may be used if it is true and fits. A better one is welcome.
+- The video ends on the finished thing. If the last planned shot does not show it, end on the moment where it is seen finished, even if that comes earlier in the recording. If no picture shows it finished, return noStory. Never end on something empty.
+
 ## Find the bit
 Fill this in first: [He] wants [thing], but [problem], so [dumb or brave plan], until [result].
 - One goal, one problem, one result. Leave every other good clip out.
@@ -68,6 +76,7 @@ ${STORY_TYPES.map((t) => `  - ${t.id}: ${t.name}. Needs ${t.needs}.`).join("\n")
 - The problem is clear by second 5. Every attempt is different from the last: new plan, higher cost or worse result.
 - Write the last line first: it is the punchline. A fresh twist, a number, or a calm understatement. Never a command, never a moral.
 - Let the picture play without text for a moment before the result.
+- Test every line by deleting it. If the viewer loses no joke, number or problem, it only names the picture: write a new one. Bad: "Step one: bun." "The burger is served." Good: "One bun. Four stations to go." "He has not blinked yet."
 
 ## Counters
 - A big number that rolls on screen, for numbers that grew: {label, unit, from, to, atS, durS, evidence}. Put it over the fast training cuts or the flight of a throw. At most 2, whole numbers only, 1.5 to 4 seconds, exactly the measured values. Use [] if no number matters. Do not repeat in a line what a counter shows at the same time.
@@ -81,9 +90,10 @@ ${STORY_TYPES.map((t) => `  - ${t.id}: ${t.name}. Needs ${t.needs}.`).join("\n")
 - shots: startS and endS are seconds inside the moment. Follow the cameras: start and end a shot on camera edges (stay 0.1 s inside), or inside one camera. Never use a HUD camera unless the number on it is the joke.
 - 9 to 18 shots. Shots are 0.8 to 2.2 s. Faster in the build-up (0.7 to 1.1 s), longer for the result (2 to 4 s). Never the same camera name twice in a row. Nothing stands still for more than 2 s.
 - Open on the best picture, not on the beginning: a face, a fall, the huge thing. If the premise names a thing, open on it (an "over" camera shows him and the thing, then crashes into it). Then playing order.
+- Making something (cooking, crafting, building): show the whole process in order, one quick shot per step (0.6 to 1.1 s, speed 2 or 3 for slow steps), then the finished thing, then who gets it or what it pays. One step alone is never a video. At most 3 shots of working hands in a row: break them up with his face, the customer or the place.
 - End on movement and cut right after the punchline can be read. Never end on him standing still.
 - speed: 1 normally; 1.5, 2 or 3 for travel and repetition; 0.5 for one moment only.
-- frame: always "fill" (the picture fills the phone). "wide" only when a sign does not fit, at most once.
+- frame: "fill" (the picture fills the phone). "wide" only when a sign does not fit, at most once. Shots of the "game" camera are shown wider by the editor on its own (a square picture): leave them at "fill".
 - focusX and focusY (0 to 1) mark the subject. The cameras already keep him in the middle: use 0.5 and 0.5 unless the frame shows otherwise. zoom 1 to 1.6 is a slow push-in.
 - freezeEndS (0 to 1) holds the last picture. Once at most, on the joke.
 - sfx: the editor kicks and shakes the picture on the strong ones. pop = a line lands. tick = a small step. whoosh = a jump in place or time. ding and level = a number goes up. bonk = the game says no. thud = he hits the floor. fail = it went wrong. riser = 1.2 s before the turn. hit = a strong cut. boom = the one biggest moment. One per event, 6 to 12 in total, never two within 0.3 s.

@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { HighlightSchema } from "@bloxreel/shared";
+import { HighlightSchema, StoryPlanSchema } from "@bloxreel/shared";
 
 const fake = vi.hoisted(() => ({ invoke: (_cmd: string, _args: any): any => {} }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: async (cmd: string, args: any = {}) => fake.invoke(cmd, args) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/path", () => ({ resolveResource: async (p: string) => `/res/${p}` }));
 
-import { saveCache, setScanAllowed } from "./highlights";
+import { loadCache, saveCache, setScanAllowed } from "./highlights";
 import { runBatch, splitMoments, type VideoState } from "./pipeline";
 
 const VIDEO = "11111111-1111-4111-8111-111111111111";
@@ -17,7 +17,7 @@ const text = (t: unknown) => ({ content: [{ type: "text", text: typeof t === "st
 function world(over: Record<string, (a: any) => any> = {}) {
   const calls: string[] = [], written = new Set<string>(), removed: string[] = [], ups: VideoState[] = [];
   const lengths = new Map<string, number>();
-  const w = { errors: [] as string[], calls, written, removed, ups, playing: false, recording: false, count: (c: string) => calls.filter((x) => x === c).length };
+  const w = { errors: [] as string[], tools: {} as Record<string, (a: any) => any>, routes: {} as Record<string, (a: any) => any>, calls, written, removed, ups, playing: false, recording: false, count: (c: string) => calls.filter((x) => x === c).length };
   let run = 0, t0 = 0, cap0 = 0, rec = 0;
   const now = () => performance.now() / 1000;
   const line = (o: object) => `12:00 [BLOXREEL]${JSON.stringify({ run, ...o })}`;
@@ -47,6 +47,7 @@ function world(over: Record<string, (a: any) => any> = {}) {
     "/api/videos/reserve": () => ({ videoId: VIDEO, isTrial: false }),
     "/api/agent/step": () => ({ result: null }),
     "/api/videos/refund": () => ({ ok: true }),
+    "/api/games/scan": () => ({}),
     "/api/videos/recipe": (b) => ({
       isTrial: false,
       recipe: {
@@ -67,10 +68,11 @@ function world(over: Record<string, (a: any) => any> = {}) {
     remove_files: (a) => { removed.push(...a.paths); },
     ...over,
   };
+  Object.assign(w, { tools, routes });
   fake.invoke = (cmd, a) => {
     const name = cmd === "mcp_call" ? `${a.tool}${a.args.is_start === undefined ? "" : a.args.is_start ? ":start" : ":stop"}` : cmd === "api_call" ? a.path : cmd === "upload_video" ? `upload:${a.kind}` : cmd === "director_run" ? `director:${a.params.kind ?? a.kind}` : cmd;
     calls.push(name);
-    if (cmd === "mcp_call") return tools[a.tool]!(a.args);
+    if (cmd === "mcp_call") return (over[a.tool] ?? tools[a.tool])!(a.args);
     if (cmd === "api_call") return (over[a.path] ?? routes[a.path])!(a.body);
     return cmds[cmd]?.(a);
   };
@@ -79,10 +81,10 @@ function world(over: Record<string, (a: any) => any> = {}) {
 type World = ReturnType<typeof world>;
 
 /** Runs one video on fake time. `until` aborts the batch as soon as it is true. */
-async function make(w: World, until?: () => boolean, count = 1) {
+async function make(w: World, until?: () => boolean, count = 1, stopAfter?: () => boolean) {
   const abort = new AbortController();
   let over = false;
-  const done = runBatch(game, count, abort.signal, (v) => w.ups.push(v)).finally(() => { over = true; });
+  const done = runBatch(game, count, abort.signal, (v) => w.ups.push(v), stopAfter).finally(() => { over = true; });
   for (let i = 0; i < 20_000 && !over; i++) {
     await vi.advanceTimersByTimeAsync(100);
     if (until?.()) abort.abort();
@@ -161,13 +163,142 @@ it("a highlight that throws does not fail the video", async () => {
     id: "time", title: "Time", whyExciting: "w", oneIn: 10000, evidence: { script: "A.B", line: 1, quote: "q" }, whatTheViewerSees: "s", seconds: 2, camera: "game", group: "g",
     steps: [{ do: "fire_client", remote: "A.B", args: [] }],
   });
-  saveCache(game.id, { fingerprint: "f", used: [], highlights: [{ ...star, verified: false, note: "" }] });
+  saveCache(game.id, { fingerprint: "f", used: [], plans: [], scripts: [], highlights: [{ ...star, verified: false, note: "" }] });
   const w = world({ trigger_run: () => { throw "execute_luau refused"; } });
   expect(await make(w)).toMatchObject({ stage: "done" });
   expect(w.count("trigger_run")).toBe(1);
   expect(w.count("upload:final")).toBe(1);
   expect(w.count("/api/videos/refund")).toBe(0);
   clean(w);
+});
+
+it("a planned story is filmed shot by shot and told to the recipe call", async () => {
+  setScanAllowed(true);
+  const shot = (id: string) => ({ id, title: id, whyExciting: "w", oneIn: null, evidence: { script: "A.B", line: 1, quote: "q" }, whatTheViewerSees: "s", seconds: 3, camera: "game", group: "g", steps: [{ do: "play", seconds: 2 }] });
+  const plan = StoryPlanSchema.parse({ id: "p", premise: "Can I?", goal: "g", problem: "p", result: "r", facts: [{ text: "true", quote: "q" }], shots: [shot("a"), shot("b"), shot("c")] });
+  saveCache(game.id, { fingerprint: "f", used: [], scripts: [], highlights: [], plans: [plan] });
+  const bodies: any[] = [];
+  const w = world({
+    trigger_run: (a) => (a.step.do === "report" ? "added=9 camera=0.0 bars=0.000" : "ok"),
+    "/api/games/scan": () => ({ shown: true, why: "" }),
+    "/api/videos/recipe": (b) => { bodies.push(b); return w.routes["/api/videos/recipe"]!(b); },
+  });
+  expect(await make(w)).toMatchObject({ stage: "done" });
+  expect(w.errors).toContain("story p: filmed 3 of 3 shots");
+  expect(bodies[0].plan).toMatchObject({ premise: "Can I?", facts: ["true"], shots: [{ what: "a: s", filmed: true }, { filmed: true }, { filmed: true }] });
+  expect(loadCache(game.id)!.plans).toEqual([]);
+  expect(w.count("import_clip")).toBe(4); // the first free play and one per shot: nothing after the last story
+  clean(w);
+});
+
+/** A planned shot: setup and steps are tools the fake Studio can be told to miss. */
+const planShot = (id: string, over: { setup?: string; step?: string } = {}) => ({
+  id, title: id, whyExciting: "w", oneIn: null, evidence: { script: "A.B", line: 1, quote: "q" }, whatTheViewerSees: "s", seconds: 3, camera: "game", group: "g",
+  setup: [{ do: "equip", tool: over.setup ?? "ok" }], steps: [{ do: "equip", tool: over.step ?? "ok" }], cleanup: [{ do: "equip", tool: "clean" }],
+});
+/** A Studio where the tools "bad" and "never" are missing; the repair answers with `fix` after `ms`. */
+function storyWorld(shots: ReturnType<typeof planShot>[][], fix: (h: any) => object = (h) => h, ms = 0, over: Record<string, (a: any) => any> = {}, see: (b: any) => any = () => ({ shown: true, why: "" })) {
+  setScanAllowed(true);
+  const plans = shots.map((s, i) => StoryPlanSchema.parse({ id: `p${i + 1}`, premise: `P${i + 1}`, goal: "g", problem: "p", result: "r", shots: s }));
+  saveCache(game.id, { fingerprint: "f", used: [], scripts: [], highlights: [], plans });
+  const tools: string[] = [], bodies: any[] = [], notes: string[] = [], holds: number[] = [], looks: any[] = [], fixes: any[] = [];
+  let repairs = 0;
+  const w = world({
+    trigger_run: (a) => {
+      if (a.step.do === "report") return "added=9 camera=0.0 bars=0.000";
+      if (a.step.do === "hold") holds.push(a.step.seconds);
+      if (a.step.do !== "equip") return "ok";
+      tools.push(a.step.tool);
+      return ["bad", "never"].includes(a.step.tool) ? "error: no such tool" : "ok";
+    },
+    "/api/games/scan": (b) => {
+      if (b.step === "see") { looks.push(b); return see(b); }
+      repairs++; fixes.push(b);
+      return new Promise((res) => setTimeout(() => res({ highlight: fix(b.highlight) }), ms));
+    },
+    "/api/videos/recipe": (b) => { bodies.push(b); return w.routes["/api/videos/recipe"]!(b); },
+    upload_video: (a) => { if (a.kind === "clip") notes.push(a.clip.note); },
+    ...over,
+  });
+  return { w, tools, bodies, notes, holds, looks, fixes, repairs: () => repairs };
+}
+
+it("a failed setup is repaired and run again; the story's second failure gets no repair", async () => {
+  const t = storyWorld([[planShot("a", { setup: "bad" }), planShot("b", { step: "never" }), planShot("c"), planShot("d"), planShot("e")]],
+    (h) => ({ ...h, setup: [{ do: "equip", tool: "fixed" }] }), 100_000);
+  expect(await make(t.w)).toMatchObject({ stage: "done" });
+  expect(t.repairs()).toBe(1);
+  expect(t.tools.slice(0, 5)).toEqual(["bad", "clean", "fixed", "ok", "clean"]);
+  expect(t.w.errors).toContain("story p1: filmed 4 of 5 shots");
+  expect(t.bodies[0].plan.shots.map((s: any) => s.filmed)).toEqual([true, false, true, true, true]);
+  expect(t.holds.length).toBeGreaterThan(10); // renewed during the 100 s repair
+  clean(t.w);
+});
+
+it("the last shot fails twice: the story is dropped with its spans and the next plan is filmed for the same video", async () => {
+  const t = storyWorld([[planShot("old1"), planShot("old2"), planShot("old3", { step: "never" })], [planShot("new1"), planShot("new2"), planShot("new3")]]);
+  expect(await make(t.w)).toMatchObject({ stage: "done" });
+  expect(t.repairs()).toBe(1);
+  expect(t.w.errors).toEqual(expect.arrayContaining(["story p1: filmed 2 of 3 shots", "story p2: filmed 3 of 3 shots"]));
+  expect(t.bodies[0].plan.premise).toBe("P2");
+  expect(t.notes.some((n) => n.includes("PLANNED new3"))).toBe(true);
+  expect(t.notes.some((n) => n.includes("PLANNED old"))).toBe(false);
+  clean(t.w);
+});
+
+const abc = (p: string) => [planShot(`${p}1`), planShot(`${p}2`), planShot(`${p}3`)];
+const empty = { shown: false, why: "an empty counter" };
+
+it("an ending that is not seen is repaired and filmed again", async () => {
+  let n = 0;
+  const t = storyWorld([abc("a")], undefined, 0, {}, () => (n++ ? { shown: true, why: "" } : empty));
+  expect(await make(t.w)).toMatchObject({ stage: "done" });
+  expect(t.looks).toHaveLength(2); // the last shot only, both times
+  expect(t.looks[0]).toMatchObject({ what: "s", result: "r", videoId: VIDEO, stills: ["/9j/AA", "/9j/AA", "/9j/AA"] });
+  expect(t.fixes).toHaveLength(1);
+  expect(t.fixes[0].measured).toBe("the picture does not show it: an empty counter");
+  expect(t.w.errors).toContain("story p1: filmed 3 of 3 shots");
+  clean(t.w);
+});
+
+it("an ending that is not seen twice: the next plan", async () => {
+  const t = storyWorld([abc("old"), abc("new")], undefined, 0, {}, () => (t.looks.length < 3 ? empty : { shown: true, why: "" }));
+  expect(await make(t.w)).toMatchObject({ stage: "done" });
+  expect(t.w.errors).toEqual(expect.arrayContaining(["story p1: filmed 2 of 3 shots", "story p2: filmed 3 of 3 shots"]));
+  expect(t.bodies[0].plan.premise).toBe("P2");
+  clean(t.w);
+});
+
+it("a look that fails once is asked again", async () => {
+  const t = storyWorld([abc("a")], undefined, 0, {}, () => { if (t.looks.length < 2) throw "http 500: x"; return { shown: true, why: "" }; });
+  expect(await make(t.w)).toMatchObject({ stage: "done" });
+  expect(t.looks).toHaveLength(2);
+  expect(t.w.errors).toContain("story p1: filmed 3 of 3 shots");
+  clean(t.w);
+});
+
+it.each([["fails", () => { throw "http 500: x"; }], ["says nothing", () => ({})]])("an ending nobody could check (the look %s) makes no video", async (_n, see) => {
+  const t = storyWorld([abc("a")], undefined, 0, {}, see);
+  expect(await make(t.w)).toMatchObject({ stage: "failed" });
+  expect(t.w.count("/api/videos/refund")).toBe(1);
+  expect(t.w.count("/api/videos/recipe")).toBe(0);
+  clean(t.w);
+});
+
+it("cancel during the look still cancels", async () => {
+  const t = storyWorld([abc("a")], undefined, 0, {}, () => new Promise(() => {}));
+  expect(await make(t.w, () => t.looks.length > 0)).toMatchObject({ stage: "failed", error: "Cancelled." });
+  expect(t.w.count("/api/videos/refund")).toBe(1);
+  clean(t.w);
+});
+
+it("no story filmed: the video fails and is refunded", async () => {
+  const t = storyWorld([[planShot("a", { step: "never" }), planShot("b", { step: "never" }), planShot("c")]]);
+  expect(await make(t.w)).toMatchObject({ stage: "failed", error: "We could not film a good story this time. Your video credit is back, so please try again." });
+  expect(t.w.count("/api/videos/refund")).toBe(1);
+  expect(t.w.count("/api/videos/recipe")).toBe(0);
+  expect(t.w.count("upload:clip")).toBe(0);
+  clean(t.w);
 });
 
 it("three videos from one recording: one Play session, disjoint moments, three finals", async () => {
@@ -196,6 +327,44 @@ it("three videos from one recording: one Play session, disjoint moments, three f
   clean(w);
 });
 
+it("Studio fails late in the recording: the video is made from what was recorded", async () => {
+  const w = world({ get_console_output: () => { if (w.count("import_clip")) throw "Studio stopped"; return w.tools.get_console_output!({}); } });
+  expect(await make(w)).toMatchObject({ stage: "done" });
+  expect(w.errors.some((e) => e.startsWith("recording ended early: "))).toBe(true);
+  expect(w.count("import_clip")).toBe(2);
+  expect(w.count("/api/videos/refund")).toBe(0);
+  clean(w);
+});
+
+it("the internet drops during the recipe: asked again, one video", async () => {
+  let drops = 2;
+  const w = world({ "/api/videos/recipe": (b) => { if (drops-- > 0) throw "network: timed out"; return w.routes["/api/videos/recipe"]!(b); } });
+  expect(await make(w)).toMatchObject({ stage: "done" });
+  expect(w.count("/api/videos/recipe")).toBe(3);
+  expect(w.ups.some((v) => v.stage === "editing" && v.note === "Waiting for the internet...")).toBe(true);
+  expect(w.count("/api/videos/refund")).toBe(0);
+  clean(w);
+});
+
+it("cancel while the recipe is written: the final render never starts", async () => {
+  const w = world({ "/api/videos/recipe": (b) => new Promise((res) => setTimeout(() => res(w.routes["/api/videos/recipe"]!(b)), 5000)) });
+  expect(await make(w, () => w.count("/api/videos/recipe") > 0)).toMatchObject({ stage: "failed", error: "Cancelled." });
+  expect(w.written).not.toContain(`/work/${VIDEO}-final.mp4`);
+  expect(w.count("upload:final")).toBe(0);
+  expect(w.count("/api/videos/refund")).toBe(1);
+  clean(w);
+});
+
+it("cancel after this video: the rest of the group is refunded", async () => {
+  let n = 0;
+  const w = world({ "/api/videos/reserve": () => ({ videoId: `${++n}${VIDEO.slice(1)}`, isTrial: false }) });
+  await make(w, undefined, 3, () => w.count("/api/videos/recipe") > 0);
+  expect(w.count("upload:final")).toBe(1);
+  expect(w.count("/api/videos/refund")).toBe(2);
+  expect(w.ups.filter((v) => v.stage === "failed").map((v) => v.error)).toEqual(["Cancelled.", "Cancelled."]);
+  clean(w);
+});
+
 it("splitMoments: spans to part 0, no cut twice, balanced, in time order, max respected", () => {
   const plain: { score: number; t: number; span?: number }[] = Array.from({ length: 9 }, (_, i) => ({ score: (i * 7) % 10, t: 100 - i }));
   const spans = [{ score: 1, t: 5, span: 0 }, { score: 2, t: 3, span: 1 }];
@@ -212,4 +381,5 @@ it("splitMoments: spans to part 0, no cut twice, balanced, in time order, max re
   expect(byVideo[0]!.filter((c) => c.span === 0)).toHaveLength(1);
   expect(byVideo[2]!.filter((c) => c.span === 1)).toHaveLength(1);
   expect(byVideo[1]!.some((c) => c.span !== undefined)).toBe(false);
+  expect(splitMoments([...plain, ...spans], 1, 12, () => 0, () => true)[0]).toHaveLength(5);
 });

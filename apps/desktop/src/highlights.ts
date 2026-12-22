@@ -1,5 +1,5 @@
 // The highlight scan and the engine that plays a highlight. Pure logic with the Studio calls passed in, so vitest can run it.
-import { HighlightCacheSchema, oddsText, resolveRecorded, type Highlight, type HighlightCache, type HValue, type Step } from "@bloxreel/shared";
+import { HighlightCacheSchema, oddsText, resolveRecorded, StoryPlanSchema, type Highlight, type HighlightCache, type HValue, type PlannedShot, type Step } from "@bloxreel/shared";
 
 export type Mcp = (tool: string, args: Record<string, unknown>) => Promise<string>;
 export type ScanIndex = { game: string; scripts: { path: string; cls: string }[]; remotes: string[]; hits: { path: string; line: number; text: string }[] };
@@ -8,11 +8,11 @@ export type ScanSource = { path: string; text: string };
 /** Plain words, not patterns. Studio answers with at most 50 lines per search. */
 export const SEARCHES = [
   "Odds", "Chance", "Rarity", "Rarest", "OneIn", "1 in ", "Legendary", "Mythic", "Secret", "Jackpot", "Cinematic", "Cutscene", "Boss", "Ultimate",
-  "Explosion", "Transform", "Evolve", "Awaken", "Meteor", "FireAllClients", "FireClient", "OnClientEvent", "RollOdds", "Shiny", "Golden",
+  "Explosion", "Transform", "Evolve", "Awaken", "Meteor", "FireAllClients", "FireClient", "OnClientEvent", "RollOdds", "Shiny", "Golden", "IsStudio",
 ] as const;
 /** Libraries and tools: never a moment worth filming, and they eat the limits. */
 const SKIP = /\b(_Index|node_modules|Packages|TestEZ|Freecam|Topbar|TopbarPlus|Icon|ProfileService|ProfileStore|DataStore2|Roact|React|Cmdr|Adonis|Admin\w*|Qa\w*|Satchel|PlayerModule|ChatScript|RbxCharacterSounds)\b/;
-const MAX_SOURCE = 24_000, MAX_TOTAL = 240_000; // about $0.60 of AI per scan
+const MAX_SOURCE = 24_000, MAX_CONFIG = 40_000, MAX_TOTAL = 240_000; // about $0.60 of AI per scan
 
 /** "Path: A.B | Line: 12 |  code" lines of script_grep. */
 export const parseGrep = (text: string) => text.split("\n").flatMap((l) => {
@@ -58,7 +58,9 @@ export async function readSources(mcp: Mcp, paths: string[], index: ScanIndex): 
     if (total > MAX_TOTAL) break;
     let text = (await mcp("script_read", { target_file: path }).catch(() => "")).split("\n").filter((l) => !/^\s*\d+→\s*-- upvalues:/.test(l)).join("\n");
     if (!text.trim()) continue;
-    if (text.length > MAX_SOURCE) {
+    // Prices, sizes and odds stand all over a config: keep it whole as far as the server takes it.
+    if (/config|economy|balance|rarit|price/i.test(path)) text = text.slice(0, MAX_CONFIG);
+    else if (text.length > MAX_SOURCE) {
       const lines = text.split("\n"), near = index.hits.filter((h) => h.path === path).map((h) => h.line);
       const keep = lines.filter((l, i) => { const n = Number(/^\s*(\d+)→/.exec(l)?.[1] ?? i); return n < 60 || near.some((x) => Math.abs(x - n) <= 45); });
       text = `(long script: only the parts around interesting lines)\n${keep.join("\n")}`.slice(0, MAX_SOURCE);
@@ -106,12 +108,15 @@ export type Io = {
   trigger: (step: unknown) => Promise<string>;
   press: (x: number, y: number) => Promise<void>;
   wait: (ms: number) => Promise<void>;
+  /** The Director plays by itself for this long. */
+  play: (seconds: number) => Promise<void>;
 };
 export class StepError extends Error {}
 
 export async function runSteps(steps: Step[], io: Io, recorded: Map<string, HValue>): Promise<void> {
   for (const s of steps) {
     if (s.do === "wait") { await io.wait(s.seconds * 1000); continue; }
+    if (s.do === "play") { await io.play(s.seconds); continue; }
     if (s.do === "await") {
       let got = "none";
       for (let t = 0; t < s.seconds * 1000 && got === "none"; t += 300) { await io.wait(300); got = await io.trigger({ do: "read", id: s.id }); }
@@ -134,14 +139,36 @@ export async function runSteps(steps: Step[], io: Io, recorded: Map<string, HVal
   }
 }
 
+/** Leaves what the last shot left open (a station keeps its view for the next round), else the next shot films that. */
+export async function leaveGameView(io: Io): Promise<void> {
+  const open = async () => (await io.trigger({ do: "hold", seconds: 60 })) === "ok game view";
+  if (!(await open())) return;
+  for (const text of ["Leave", "Exit", "Close"]) {
+    await runSteps([{ do: "press", text }], io, new Map()).catch((e) => { if (!(e instanceof StepError)) throw e; });
+    await io.wait(800);
+    if (!(await open())) return;
+  }
+  for (let n = 0; n < 5; n++) { await io.play(8); if (!(await open())) return; } // no way out yet: played to its end
+}
+
 export type Played = { highlight: Highlight; t0: number; t1: number; works: boolean; measured: string; bars: number; error?: string };
 /** Did the game react? Either its own camera took over, or many new things appeared. */
 export function worked(measured: string): boolean {
   const n = (k: string) => Number(new RegExp(`${k}=([\\d.]+)`).exec(measured)?.[1] ?? 0);
   return n("camera") >= 1.5 || n("added") >= 40;
 }
+/** Did a planned shot show what it was planned for? event: the Director saw something happen during it. */
+export function shotWorked(expect: PlannedShot["expect"], measured: string, event: boolean): boolean {
+  const n = (k: string) => Number(new RegExp(`${k}=([\\d.]+)`).exec(measured)?.[1] ?? 0);
+  return expect === "none" || n("camera") >= 1 || (expect === "change" && (n("added") >= 5 || event));
+}
+/** A story needs 60% of its shots, at least 3, and the last one (the result). "bad" as soon as that cannot happen any more. */
+export function storyState(filmed: boolean[], total: number): "open" | "good" | "bad" {
+  if (filmed.filter(Boolean).length + total - filmed.length < Math.max(3, Math.ceil(total * 0.6))) return "bad";
+  return filmed.length < total ? "open" : filmed[total - 1] ? "good" : "bad";
+}
 /** Plays one highlight and measures it. now() is the Director's clock. */
-export async function playHighlight(h: Highlight, io: Io, recorded: Map<string, HValue>, now: () => number): Promise<Played> {
+export async function playHighlight(h: Highlight, io: Io, recorded: Map<string, HValue>, now: () => number, judge: (measured: string, t0: number, t1: number) => boolean = worked): Promise<Played> {
   const t = { start: now(), measured: "" };
   try {
     await io.trigger({ do: "hold", seconds: Math.min(60, h.seconds + 8) });
@@ -153,7 +180,8 @@ export async function playHighlight(h: Highlight, io: Io, recorded: Map<string, 
     t.measured = await io.trigger({ do: "report" });
     await runSteps(h.cleanup, io, recorded).catch(() => {});
     const bars = Math.min(0.2, Number(/bars=([\d.]+)/.exec(t.measured)?.[1] ?? 0));
-    return { highlight: h, t0: t.start, t1: Math.min(end, t.start + h.seconds), works: worked(t.measured), measured: t.measured, bars };
+    const t1 = Math.min(end, t.start + h.seconds);
+    return { highlight: h, t0: t.start, t1, works: judge(t.measured, t.start, t1), measured: t.measured, bars };
   } catch (e) {
     if (!(e instanceof StepError)) throw e;
     return { highlight: h, t0: t.start, t1: now(), works: false, measured: t.measured, bars: 0, error: e.message };
@@ -176,14 +204,24 @@ export async function scanGame(a: { mcp: Mcp; api: ScanApi; gameId: string; game
   const index = await collectIndex(a.mcp, a.game.slice(0, 100), (p) => up(p * 0.2));
   if (!index.scripts.length) return null;
   const print = fingerprint(index), old = loadCache(a.gameId);
-  if (old?.fingerprint === print) return old;
+  const same = old?.fingerprint === print ? old : null;
+  // Without the script list there is nothing to plan stories from: such a cache is asked about again.
+  if (same?.scripts.length) return same;
   const pick = (await a.api({ step: "pick", gameId: a.gameId, index })) as { scripts?: string[]; searches?: string[]; highlights?: unknown[] } | null;
-  const keep = (list: unknown[]) => { const c = HighlightCacheSchema.parse({ fingerprint: print, highlights: list, used: old?.used ?? [] }); saveCache(a.gameId, c); up(1); return c; };
-  if (pick?.highlights) return keep(pick.highlights); // scanned lately: the server still has the answer
+  const keep = (list: unknown[], read: string[]) => {
+    const c = HighlightCacheSchema.parse({ fingerprint: print, highlights: list, used: old?.used ?? [], scripts: read.filter((p) => p.length <= 300).slice(0, 30) });
+    saveCache(a.gameId, c); up(1); return c;
+  };
+  if (pick?.highlights) { // scanned lately: the server still has the answer
+    // For the same game version what this PC learned (broken, repaired steps) stays.
+    if (same && !pick.scripts?.length) return same;
+    return keep(same?.highlights ?? pick.highlights, pick.scripts ?? []);
+  }
   if (!pick?.scripts?.length) return null;
   up(0.35);
   const extra: ScanIndex["hits"] = [];
-  for (const q of pick.searches ?? []) extra.push(...parseGrep(await a.mcp("script_grep", { query: q }).catch(() => "")));
+  // script_grep reads the query as a Luau pattern: escape it, or "Roll(" errors and is swallowed.
+  for (const q of pick.searches ?? []) extra.push(...parseGrep(await a.mcp("script_grep", { query: q.replace(/[^\w\s]/g, "%$&") }).catch(() => "")));
   // A searched word often shows the one script the list missed.
   const more = [...new Set(extra.map((h) => h.path))].filter((p) => !pick.scripts!.includes(p)).slice(0, 5);
   const full = { ...index, hits: [...new Map([...index.hits, ...extra].map((h) => [`${h.path}:${h.line}`, h])).values()] };
@@ -191,7 +229,25 @@ export async function scanGame(a: { mcp: Mcp; api: ScanApi; gameId: string; game
   up(0.5);
   const found = (await a.api({ step: "highlights", gameId: a.gameId, index: { ...full, hits: [], scripts: [] }, sources })) as { highlights?: unknown[] } | null;
   if (!found) return null;
-  return keep(found.highlights ?? []);
+  return keep(found.highlights ?? [], sources.map((s) => s.path));
+}
+
+/** Fills the cache with stories to film until it has `need`. Unused ones stay for the next batch. */
+export async function planStories(a: { mcp: Mcp; api: ScanApi; gameId: string; game: string; need: number }): Promise<void> {
+  const c = loadCache(a.gameId);
+  if (!c?.scripts.length || c.plans.length >= a.need) return;
+  const index = await collectIndex(a.mcp, a.game.slice(0, 100));
+  const sources = await readSources(a.mcp, c.scripts, index);
+  for (let n = 0; n < 3 && c.plans.length < a.need; n++) {
+    const r = (await a.api({
+      step: "plan", gameId: a.gameId, index: { ...index, hits: [], scripts: [] }, sources, highlights: c.highlights.filter((h) => h.note !== "broken"),
+      count: Math.min(4, a.need - c.plans.length), avoid: c.plans.map((p) => p.premise),
+    })) as { plans?: unknown[] } | null;
+    const fresh = (r?.plans ?? []).flatMap((p) => { const x = StoryPlanSchema.safeParse(p); return x.success ? [x.data] : []; });
+    if (!fresh.length) return;
+    c.plans = [...c.plans, ...fresh].slice(0, 12);
+    saveCache(a.gameId, c);
+  }
 }
 
 /** One repair try: the error, what was measured and the source behind it go back to the server. */

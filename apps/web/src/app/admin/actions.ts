@@ -37,8 +37,8 @@ export async function refundLastVideo(input: unknown): Promise<Result> {
   return run("admin.refund", userId, {}, async (db) => {
     const { data } = await db.from("videos").select("id").eq("user_id", userId).not("status", "in", "(refunded,rejected)").order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (!data) return "No video to refund";
-    const { error } = await db.rpc("refund_video", { p_video: data.id });
-    return error?.message ?? null;
+    const { data: refunded, error } = await db.rpc("refund_video", { p_video: data.id });
+    return error?.message ?? (refunded === false ? "Already refunded" : null);
   });
 }
 

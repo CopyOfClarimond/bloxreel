@@ -192,6 +192,7 @@ async function handle(db: Db, evt: PaddleEvt): Promise<PaddleOutcome> {
         const { error } = await db.rpc("grant_credits", { p_user: userId, p_n: price.videos * (it.quantity ?? 1), p_bucket: "pack", p_ref: i ? `${ref}:${i}` : ref, p_expires: null });
         if (error) throw new Error(`grant_credits: ${error.message}`);
       } else if (price?.kind === "sub") {
+        if (d.origin === "subscription_payment_method_change") continue; // a $0 payment for saving a new card, not a new month
         // Switching plans mid-month is a small prorated payment, not a new month. The old plan can be on it too, as a credit.
         if (d.origin === "subscription_update") {
           if (!bigger || PLANS[price.plan].videosPerMonth > PLANS[bigger].videosPerMonth) bigger = price.plan;

@@ -1,14 +1,19 @@
-import type { Recipe, SfxId, Shot } from "@bloxreel/shared";
+import { readS, type Recipe, type SfxId, type Shot } from "@bloxreel/shared";
 import tracks from "../../../assets/music/manifest.json";
 import { EditError } from "./errors";
 import { fitText, printable, textWidth } from "./metrics";
 import type { Assets, ClipInfo, Counter, EditPlan, PlanOpts, Rect, Segment, TextBlock, Word } from "./types";
 
 export const FPS = 30;
-/** Clear of the app buttons and captions on a 1080x1920 frame, centred on the picture. Nothing but the watermark may leave it. */
+/** Clear of the app buttons and captions on a 1080x1920 frame, centred on the picture. Only the watermark, the hook and the texts around a wide shot may leave it. */
 export const SAFE = { left: 130, right: 950, top: 288, bottom: 1290 } as const;
+/** The blur above the square of a wide shot, below the top bar of the apps. Texts go here so they do not cover the subject. */
+export const BAND = { top: 150, bottom: 420 } as const;
+/** Where the game name ends when a line has taken the band: the lower part of the square. */
+export const LOW_TAG_BOTTOM = 1480;
 const CENTER_X = 540;
-const HOOK_Y = 330, PREMISE_Y = 300, COUNTER_Y = 640, LINES_MID_Y = 1130;
+const HOOK_Y = 170, PREMISE_Y = 300, COUNTER_Y = 640, LINES_MID_Y = 1130;
+const BAND_MID_Y = 276;
 const LINE_H = 1.08;
 /** Black outline as a part of the letter size. */
 export const STROKE = 0.1;
@@ -42,7 +47,7 @@ function check(shot: Shot, i: number, clip: ClipInfo | undefined): ClipInfo {
 }
 function segment(shot: Shot, clip: ClipInfo, startS: number, hits: Segment["hits"]): Segment {
   const { x, y, zoom } = shot.focus ?? { x: 0.5, y: 0.5, zoom: 1 };
-  const crop = cropAround(clip, shot.frame === "wide" ? 4 / 5 : 9 / 16, x, y);
+  const crop = cropAround(clip, shot.frame === "wide" ? 1 : 9 / 16, x, y);
   return {
     clipId: shot.clipId, path: clip.path, hasAudio: clip.hasAudio !== false,
     inS: shot.startS, outS: shot.endS, speed: shot.speed, startS,
@@ -81,7 +86,8 @@ function snapToBeat(shots: Shot[], clips: Record<string, ClipInfo>, trackId: str
   });
   if (after < 12.2 && after < before) return same; // too short for a valid video: rather off the beat
   const at = (t: number) => {
-    const k = Math.max(1, marks.findIndex((m) => m[0] >= t));
+    const found = marks.findIndex((m) => m[0] >= t);
+    const k = found < 0 ? marks.length - 1 : Math.max(1, found); // past the last shot = the end, not the first shot
     const [a0, b0] = marks[k - 1]!, [a1, b1] = marks[k] ?? marks[marks.length - 1]!;
     return a1 > a0 ? b0 + ((Math.min(t, a1) - a0) / (a1 - a0)) * (b1 - b0) : b0;
   };
@@ -112,14 +118,27 @@ function block(text: string, s: Style): TextBlock | undefined {
   return { words, startS: s.startS, endS: s.endS };
 }
 
-function storyLines(recipe: Recipe, at: (t: number) => number, totalS: number): TextBlock[] {
+/** Is the shot that fills most of this time a wide one? */
+function mostlyWide(segments: Segment[], from: number, to: number): boolean {
+  const overlap = (s: Segment) => Math.min(to, s.startS + s.durS) - Math.max(from, s.startS);
+  return segments.reduce((a, b) => (overlap(b) > overlap(a) ? b : a)).frame === "wide";
+}
+
+type Line = TextBlock & { wide: boolean; inBand: boolean };
+function storyLines(recipe: Recipe, segments: Segment[], at: (t: number) => number, totalS: number): Line[] {
   const sorted = [...recipe.lines].sort((a, b) => a.atS - b.atS);
+  // Cuts move up to 0.2 s to the beat, so the hook's reading time may miss by that much.
+  const hookReadS = readS(recipe.hookText) - 0.2;
   return sorted.flatMap((l, i) => {
     const startS = at(l.atS), endS = Math.min(at(l.atS + l.durS), sorted[i + 1] ? at(sorted[i + 1]!.atS) : Infinity, totalS);
     if (!printable(l.text) || endS - startS < 0.3) return [];
     const accent = l.role === "obstacle" ? RED : l.role === "result" ? GREEN : GOLD;
-    const b = block(l.text, { size: l.role === "result" ? 104 : 92, maxLines: 3, accent, startS, endS, top: (h) => LINES_MID_Y - h / 2 });
-    return b ? [b] : [];
+    const wide = mostlyWide(segments, startS, endS), inBand = wide && startS >= hookReadS;
+    const make = (size: number, midY: number) => block(l.text, { size, maxLines: 3, accent, startS, endS, top: (h) => midY - h / 2 });
+    let size = l.role === "result" ? 104 : 92, b = make(size, inBand ? BAND_MID_Y : LINES_MID_Y);
+    const bottom = (t: TextBlock) => Math.max(...t.words.map((w) => w.y + w.size * (0.25 + STROKE)));
+    while (inBand && b && bottom(b) > BAND.bottom) b = make((size -= 4), BAND_MID_Y);
+    return b ? [{ ...b, wide, inBand }] : [];
   });
 }
 
@@ -140,7 +159,11 @@ export function planEdit(recipe: Recipe, clips: Record<string, ClipInfo>, assets
   }
 
   // Huge while the first shot grabs the viewer, then small so late viewers still get it.
-  const hookEnd = Math.min(clamp(0.5 + recipe.hookText.length / 16, 1.7, 2.6), (recipe.lines.length ? at(Math.min(...recipe.lines.map((l) => l.atS))) : totalS));
+  const lines = storyLines(recipe, segments, at, totalS), first = lines[0];
+  // A line in the band takes the hook's place. One that comes too early for that stays in the middle, and the hook stays until it can be read.
+  const room = !first ? totalS : first.wide && !first.inBand ? Math.max(first.startS, readS(recipe.hookText)) : first.startS;
+  const hookEnd = Math.min(clamp(0.5 + recipe.hookText.length / 16, 1.7, 2.6), room);
+  const tagStart = Math.max(0, totalS - TAG_S), tagLow = lines.some((l) => l.inBand && l.endS > tagStart);
   const name = printable(recipe.ending.nameTag);
   // A fallback premise can be the game name itself; then a second copy says nothing new.
   const showTag = name && name.toLowerCase() !== printable(recipe.hookText).toLowerCase();
@@ -156,8 +179,8 @@ export function planEdit(recipe: Recipe, clips: Record<string, ClipInfo>, assets
   return {
     totalS, segments, assets, counters, musicFromS,
     hook: block(recipe.hookText, { size: 122, maxLines: 3, accent: GOLD, startS: 0, endS: hookEnd, gapS: 0.05, top: () => HOOK_Y }),
-    lines: storyLines(recipe, at, totalS),
-    nameTag: showTag ? block(name, { size: 44, maxLines: 1, color: GOLD, startS: Math.max(0, totalS - TAG_S), endS: totalS + 1, gapS: 0, top: () => PREMISE_Y }) : undefined,
+    lines: lines.map(({ words, startS, endS }) => ({ words, startS, endS })),
+    nameTag: showTag ? block(name, { size: 88, maxLines: 2, color: GOLD, startS: tagStart, endS: totalS + 1, gapS: 0, top: (h) => (tagLow ? LOW_TAG_BOTTOM - 88 * (0.25 + STROKE) - h : PREMISE_Y) }) : undefined,
     flashes: effects.filter((e) => e.id === "boom" || e.id === "hit").map((e) => e.atS),
     sfx: assets.sfxDir ? effects.filter((s) => s.atS < totalS).map((s) => ({ ...s, path: `${assets.sfxDir}${sep}${s.id}.wav` })) : [],
     musicDipAtS: recipe.music.dipAtS === undefined ? undefined : at(recipe.music.dipAtS),

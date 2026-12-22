@@ -9,7 +9,7 @@ import type { Recipe } from "@bloxreel/shared";
 import { buildMoments } from "@bloxreel/director/src/moments";
 import { call, errText } from "./api";
 import { filming, mcp, probeClip, studioText, textOf, uuid, wait } from "./film";
-import { scanAllowed, scanGame } from "./highlights";
+import { planStories, scanAllowed, scanGame } from "./highlights";
 import { DISK_FULL, fitRecipeBody, friendlyError, outOfVideos, pickStudio, rawError, recipeFacts, type GameRef } from "./studio";
 
 export type Stage = "waiting" | "scanning" | "recording" | "editing" | "uploading" | "done" | "failed";
@@ -20,20 +20,21 @@ const PREVIEW_WAIT_MS = 15 * 60 * 1000;
 const GROUP = 7; // videos cut from one recording (FORMATS.md §1.1)
 const NET_WAITS_S = [2, 5, 10, 20, 30, 60, 60, 60, 60, 60]; // over 6 minutes without internet
 
-/** Splits one recording's moments over the group's videos: no moment twice, each star's protected spans go to the video it was filmed for, the rest by score to whoever has fewest. Each part in time order. */
-export function splitMoments<T extends { score: number; t: number; span?: number }>(cuts: T[], g: number, max = 12, spanVideo: (span: number) => number = () => 0): T[][] {
+/** Splits one recording's moments over the group's videos: no moment twice, each star's protected spans go to the video it was filmed for, the rest by score to whoever has fewest. A video with a filmed story takes at most 3 of the rest. Each part in time order. */
+export function splitMoments<T extends { score: number; t: number; span?: number }>(cuts: T[], g: number, max = 12, spanVideo: (span: number) => number = () => 0, story: (video: number) => boolean = () => false): T[][] {
   const parts: T[][] = Array.from({ length: g }, () => []);
   for (const c of cuts) if (c.span !== undefined) parts[Math.min(g - 1, spanVideo(c.span))]!.push(c);
+  const room = parts.map((p, k) => (story(k) ? Math.min(max, p.length + 3) : max));
   for (const c of cuts.filter((c) => c.span === undefined).sort((x, y) => y.score - x.score || x.t - y.t)) {
     let best = -1;
-    parts.forEach((p, k) => { if (p.length < max && (best < 0 || p.length < parts[best]!.length)) best = k; });
+    parts.forEach((p, k) => { if (p.length < room[k]! && (best < 0 || p.length < parts[best]!.length)) best = k; });
     if (best >= 0) parts[best]!.push(c);
   }
   return parts.map((p) => p.sort((x, y) => x.t - y.t));
 }
 
 /** One Play session for all videos of the group, then one edit per video. One boolean per video, same order. */
-async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: AbortSignal, up: Update, dir: string, studio: string, gameId: string): Promise<boolean[]> {
+async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: AbortSignal, up: Update, dir: string, studio: string, gameId: string, stopAfterCurrent: () => boolean): Promise<boolean[]> {
   const jobs = new Set<string>();
   const stopJobs = () => jobs.forEach((job) => void invoke("ffmpeg_cancel", { job }));
   signal.addEventListener("abort", stopJobs, { once: true });
@@ -61,16 +62,32 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
       for (const v of vids) await fail(v, e);
       return vids.map(() => false);
     }
-    const { recs, infos, final, spans, facts: stats } = rec;
+    const { recs, infos, final, spans, stories, planned, facts: stats } = rec;
     await stop(); // Studio must not keep playing during the long edits
 
     // 3. Moments of the whole recording, split over the videos.
     const cuts = buildMoments(final.events, recs.map(({ id, startT, durS }) => ({ id, startT, durS })), { max: 12 * vids.length, min: 12 * vids.length, shots: final.shots, spans });
-    const parts = splitMoments(cuts, vids.length, 12, (k) => spans[k]!.video);
+    const parts = splitMoments(cuts, vids.length, 12, (k) => spans[k]!.video, (k) => !!stories[k]);
 
     video: for (const [i, v] of vids.entries()) {
       const { videoId, isTrial: trial } = v;
       const set = (stage: Stage, p = 0, extra: Partial<VideoState> = {}) => up({ id: videoId, stage, p, trial, ...extra });
+      // "Cancel after this video": the rest of the group is not made, their credits come back.
+      if (i > 0 && stopAfterCurrent()) {
+        results[i] = false;
+        await fail(v, new Error("Cancelled."));
+        continue;
+      }
+      // After a lost connection the same call is made again.
+      const online = async <T>(run: () => Promise<T>, stage: Stage, p: () => number = () => 0) => {
+        for (let n = 0; ; n++) {
+          try { return await run(); } catch (e) {
+            if (n >= NET_WAITS_S.length || !/^(network|http 5)/.test(rawError(e))) throw e;
+            set(stage, p(), { note: "Waiting for the internet..." });
+            await wait(NET_WAITS_S[n]! * 1000, signal);
+          }
+        }
+      };
       // After a lost connection the same call sends only the missing parts (upload.rs).
       const upload = async (args: { kind: "clip"; path: string; clip: { id: string } & Record<string, unknown> } | { kind: "final"; path: string; clip: null }) => {
         files.push(`${dir}/uploads/${videoId}-${args.clip?.id ?? "final"}.json`);
@@ -78,19 +95,14 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
         set("uploading");
         const un = await listen<{ video: string; p: number }>("upload-progress", (e) => { if (e.payload.video === videoId) set("uploading", p = e.payload.p); });
         try {
-          for (let n = 0; ; n++) {
-            try { return await invoke("upload_video", { videoId, ...args }); } catch (e) {
-              if (n >= NET_WAITS_S.length || !/^(network|http 5)/.test(rawError(e))) throw e;
-              set("uploading", p, { note: "Waiting for the internet..." });
-              await wait(NET_WAITS_S[n]! * 1000, signal);
-            }
-          }
+          return await online(() => invoke("upload_video", { videoId, ...args }), "uploading", () => p);
         } finally {
           un();
         }
       };
       try {
         signal.throwIfAborted();
+      if (planned && !stories[i]) throw new Error("We could not film a good story this time. Your video credit is back, so please try again.");
       // 3. Moments -> small files + 3 frames each.
       const cuts = parts[i]!;
       if (!cuts.length) throw new Error("We could not find a good moment to film. Try again.");
@@ -127,7 +139,10 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
       set("editing");
       const frames = await Promise.all(small.map(async (s) => ({ momentId: s.id, score: s.cut.score, jpegs: await invoke<string[]>("read_jpegs", { paths: s.frames }) })));
       const facts = recipeFacts(stats, recs.reduce((a, r) => a + r.durS, 0));
-      const r = await call<{ recipe: Recipe; isTrial: boolean }>("/api/videos/recipe", fitRecipeBody(videoId, frames, facts));
+      // The server answers a second call with the saved recipe.
+      const body = fitRecipeBody(videoId, frames, facts, undefined, stories[i]);
+      const r = await online(() => call<{ recipe: Recipe; isTrial: boolean }>("/api/videos/recipe", body), "editing");
+      signal.throwIfAborted();
 
       if (r.isTrial) {
         // The server renders the preview. Poll until it is ready.
@@ -152,7 +167,7 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
         : music.filter((t) => t.vibe === id).length ? music.filter((t) => t.vibe === id) : music;
       const track = pool[Math.floor(Math.random() * pool.length)];
       const assets = {
-        fontPath: await resolveResource("assets/fonts/font.ttf"),
+        fontPath: "font.ttf", // bare: ffmpeg_run starts ffmpeg in the fonts folder
         musicPath: track ? await resolveResource(`assets/music/${track.trackId}.mp3`) : undefined,
         sfxDir: await resolveResource("assets/sfx"),
       };
@@ -169,6 +184,7 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
       }
 
       // 7. Resumable upload of the finished video.
+      signal.throwIfAborted();
       await upload({ kind: "final", path: out, clip: null });
       set("done", 1);
         results[i] = true;
@@ -182,7 +198,8 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
     signal.removeEventListener("abort", stopJobs);
     await stop(); // never leave Studio recording or playing
     // raw + small files and frames; the final videos only lived until their upload
-    await invoke("remove_files", { paths: files }).catch(() => {});
+    // A test build keeps the clips of a failed video, to see what went wrong.
+    if (import.meta.env.MODE !== "development" || results.every((r) => r)) await invoke("remove_files", { paths: files }).catch(() => {});
   }
 }
 
@@ -190,40 +207,55 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
 export async function runBatch(game: GameRef, count: number, signal: AbortSignal, up: Update, stopAfterCurrent: () => boolean = () => false, force = false): Promise<string | undefined> {
   await invoke("mcp_connect");
   const dir = await invoke<string>("work_dir");
-  let fails = 0, scanned = !scanAllowed(), done = 0;
-  while (done < count && !signal.aborted && !stopAfterCurrent()) {
-    // Before reserving: a wrong Studio or a full disk must not cost a credit.
-    const studio = pickStudio(textOf(await mcp("list_roblox_studios", {})), game, force).id;
-    if (await invoke<number>("free_space_gb") < 5) throw new Error(DISK_FULL);
-    const g = Math.min(GROUP, count - done);
-    const vids: { videoId: string; isTrial: boolean }[] = [];
-    let last = false;
-    while (vids.length < g) {
-      try {
-        const r = await call<{ videoId: string; isTrial: boolean }>("/api/videos/reserve", { gameId: game.id, kind: "real" });
-        vids.push(r);
-        up({ id: r.videoId, stage: "waiting", p: 0, trial: r.isTrial });
-      } catch (e) {
-        if (outOfVideos(e)) {
-          if (!vids.length) return friendlyError(e);
-          last = true; break;
+  let fails = 0, scanned = false, done = 0;
+  await invoke("keep_awake", { on: true }).catch(() => {}); // a sleeping PC would stop a long batch
+  try {
+    while (done < count && !signal.aborted && !stopAfterCurrent()) {
+      // Before reserving: a wrong Studio or a full disk must not cost a credit.
+      const studio = pickStudio(textOf(await mcp("list_roblox_studios", {})), game, force).id;
+      if (await invoke<number>("free_space_gb") < 5) throw new Error(DISK_FULL);
+      const g = Math.min(GROUP, count - done);
+      const vids: { videoId: string; isTrial: boolean }[] = [];
+      let last = false;
+      while (vids.length < g) {
+        try {
+          const r = await call<{ videoId: string; isTrial: boolean }>("/api/videos/reserve", { gameId: game.id, kind: "real" });
+          vids.push(r);
+          up({ id: r.videoId, stage: "waiting", p: 0, trial: r.isTrial });
+        } catch (e) {
+          if (outOfVideos(e)) {
+            if (!vids.length) return friendlyError(e);
+            last = true; break;
+          }
+          for (const v of vids) await call("/api/videos/refund", { videoId: v.videoId }).catch(() => {});
+          throw e;
         }
-        for (const v of vids) await call("/api/videos/refund", { videoId: v.videoId }).catch(() => {});
-        throw e;
       }
+      if (scanAllowed()) {
+        const { videoId, isTrial } = vids[0]!;
+        const scan = { mcp: studioText(studio), api: (body: Record<string, unknown>) => call("/api/games/scan", { ...body, videoId }), gameId: game.id, game: game.name };
+        // No AI, no luck, an odd game: the video is made without a highlight or a story.
+        // Cancel does not wait for the scan: runGroup then stops at once and gives the credits back.
+        const quietly = (what: string, run: () => Promise<unknown>) => new Promise((res, rej) => {
+          const cancel = () => rej(new Error("Cancelled."));
+          if (signal.aborted) return cancel();
+          signal.addEventListener("abort", cancel, { once: true });
+          run().then(res, rej);
+        }).catch((e) => invoke("log_error", { msg: `${what}: ${errText(e)}` }));
+        up({ id: videoId, stage: "scanning", p: 0, trial: isTrial });
+        if (!scanned) {
+          scanned = true;
+          await quietly("scan", () => scanGame({ ...scan, onProgress: (p) => up({ id: videoId, stage: "scanning", p, trial: isTrial }) }));
+        }
+        await quietly("plan", () => planStories({ ...scan, need: vids.length + 2 }));
+      }
+      const ok = await runGroup(vids, signal, up, dir, studio, game.id, stopAfterCurrent);
+      done += vids.length;
+      for (const o of ok) fails = o ? 0 : fails + 1;
+      if (fails >= 2) break; // two failures in a row stop the batch; free videos just run out (no_videos_left)
+      if (last) break;
     }
-    if (!scanned) {
-      scanned = true;
-      const { videoId, isTrial } = vids[0]!;
-      up({ id: videoId, stage: "scanning", p: 0, trial: isTrial });
-      // No AI, no luck, an odd game: the video is made without a highlight.
-      await scanGame({ mcp: studioText(studio), api: (body) => call("/api/games/scan", { ...body, videoId }), gameId: game.id, game: game.name, onProgress: (p) => up({ id: videoId, stage: "scanning", p, trial: isTrial }) })
-        .catch((e) => invoke("log_error", { msg: `scan: ${errText(e)}` }));
-    }
-    const ok = await runGroup(vids, signal, up, dir, studio, game.id);
-    done += vids.length;
-    for (const o of ok) fails = o ? 0 : fails + 1;
-    if (fails >= 2) break; // two failures in a row stop the batch; free videos just run out (no_videos_left)
-    if (last) break;
+  } finally {
+    await invoke("keep_awake", { on: false }).catch(() => {});
   }
 }

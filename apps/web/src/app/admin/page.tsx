@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/admin/guard";
 import { getOverview } from "@/lib/admin/data";
 import { isDemo } from "@/lib/env";
-import { fmtTime, mockReviews, PLAN_PRICE } from "@/lib/admin/mock";
+import { fmtTime, mockReviews } from "@/lib/admin/mock";
 import KillSwitch from "./KillSwitch";
 import { Card, Pill } from "./ui";
 
@@ -36,7 +36,7 @@ export default async function Overview() {
   const spend = spendByHour.reduce((a, b) => a + b, 0);
   const ratio = spend / SPEND_ALERT;
   const paying = users.filter((u) => u.plan !== "none" && u.status !== "blocked");
-  const mrr = paying.reduce((a, u) => a + PLAN_PRICE[u.plan], 0);
+  const mrr = Math.round(paying.reduce((a, u) => a + u.mrr, 0));
   const tone = ratio > 1 ? "border-red-400/50 bg-red-500/10" : ratio > 0.8 ? "border-amber-400/50 bg-amber-500/10" : "border-line bg-surface";
   const tile = "rounded-[20px] border p-5 shadow-card";
   const stats: [string, string][] = [["Users", String(users.length)], ["Paying", String(paying.length)], ["MRR", `$${mrr}`], ["Videos today", String(videosToday)]];

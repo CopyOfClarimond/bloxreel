@@ -3,7 +3,7 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{path::BaseDirectory, AppHandle, Emitter, Manager, State};
 use tauri_plugin_shell::{process::{CommandChild, CommandEvent}, ShellExt};
 
 #[derive(Default)]
@@ -27,7 +27,17 @@ pub fn work_dir(app: AppHandle) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn ffmpeg_run(app: AppHandle, jobs: State<'_, Jobs>, job: String, args: Vec<String>, total_s: f64) -> Result<(), String> {
-    let (mut rx, child) = app.shell().sidecar("ffmpeg").map_err(e2s)?.args(args).spawn().map_err(e2s)?;
+    let mut cmd = app.shell().sidecar("ffmpeg").map_err(e2s)?.args(args);
+    // drawtext gets the bare name "font.ttf": on Windows it silently uses another font when the path has non-ASCII letters.
+    if let Ok(d) = app.path().resolve("assets/fonts", BaseDirectory::Resource) {
+        // A process cannot start in a \\?\ folder.
+        let d = d.to_string_lossy();
+        let d = PathBuf::from(d.strip_prefix(r"\\?\").unwrap_or(&d));
+        if d.is_dir() {
+            cmd = cmd.current_dir(d);
+        }
+    }
+    let (mut rx, child) = cmd.spawn().map_err(e2s)?;
     jobs.0.lock().unwrap().insert(job.clone(), child);
     let (mut err, mut code) = (String::new(), None);
     while let Some(ev) = rx.recv().await {
@@ -102,6 +112,39 @@ fn uuid_ok(s: &str) -> bool {
 fn in_work(app: &AppHandle, p: &str) -> Option<PathBuf> {
     let work = std::fs::canonicalize(work_dir_path(app).ok()?).ok()?;
     std::fs::canonicalize(p).ok().filter(|f| f.starts_with(&work) && f.is_file())
+}
+
+/// Stops the PC from sleeping during a batch. The Windows state is per thread, so this must stay a plain
+/// sync command: Tauri runs those on the main thread.
+#[tauri::command]
+pub fn keep_awake(on: bool) {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn SetThreadExecutionState(flags: u32) -> u32;
+        }
+        const ES_CONTINUOUS: u32 = 0x8000_0000;
+        const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
+        unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
+    }
+    // shortcut: nothing elsewhere (the Mac test kit already runs caffeinate); add IOKit when the Mac app ships.
+    #[cfg(not(windows))]
+    let _ = on;
+}
+
+/// Deletes what a killed batch left behind: clips, upload states and finished renders. Best effort.
+pub fn sweep_leftovers(app: &AppHandle) {
+    if let Ok(d) = work_dir_path(app) {
+        sweep(&d);
+    }
+}
+fn sweep(work: &std::path::Path) {
+    let files = |d: PathBuf| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path());
+    let finals = files(work.to_path_buf()).filter(|p| p.to_string_lossy().ends_with("-final.mp4"));
+    for p in files(work.join("clips")).chain(files(work.join("uploads"))).chain(finals) {
+        let _ = std::fs::remove_file(p);
+    }
 }
 
 /// Studio saves recordings in its own tmp-capture-storage folder and deletes the previous one when a new capture starts,
@@ -281,6 +324,22 @@ mod tests {
         assert_eq!(r("PUT https://a.b/c/d.mp4?sig=1&x=2 403"), "PUT https://a.b/c/d.mp4?[hidden] 403");
         assert_eq!(r("key sk-fake12345 bad"), "key [hidden] bad");
         assert_eq!(r("video 32665d22-1111-2222-3333-444455556666 ok"), "video 32665d22-1111-2222-3333-444455556666 ok");
+    }
+    #[test]
+    fn sweep_removes_only_leftovers() {
+        let work = std::env::temp_dir().join(format!("bloxreel-sweep-{}", std::process::id()));
+        for d in ["clips", "uploads", "assets"] {
+            std::fs::create_dir_all(work.join(d)).unwrap();
+        }
+        let gone = ["clips/a-raw.mp4", "clips/a-1.jpg", "uploads/v-final.json", "v-final.mp4"];
+        let kept = ["bloxreel.log", "assets/x-final.mp4", "other.mp4"];
+        for f in gone.iter().chain(&kept) {
+            std::fs::write(work.join(f), "x").unwrap();
+        }
+        super::sweep(&work);
+        assert!(gone.iter().all(|f| !work.join(f).exists()));
+        assert!(kept.iter().all(|f| work.join(f).exists()));
+        std::fs::remove_dir_all(work).unwrap();
     }
     #[test]
     fn base64_matches_known_values() {

@@ -69,14 +69,19 @@ export async function startMultipart(key: string, { partSize, count: partCount }
 export async function completeMultipart(key: string, uploadId: string, parts: { partNumber: number; etag: string }[]) {
   const r = s3();
   if (!r) return;
-  await r.s3.send(
-    new CompleteMultipartUploadCommand({
-      Bucket: r.bucket,
-      Key: key,
-      UploadId: uploadId,
-      MultipartUpload: { Parts: parts.map((p) => ({ PartNumber: p.partNumber, ETag: p.etag })).sort((a, b) => a.PartNumber - b.PartNumber) },
-    }),
-  );
+  try {
+    await r.s3.send(
+      new CompleteMultipartUploadCommand({
+        Bucket: r.bucket,
+        Key: key,
+        UploadId: uploadId,
+        MultipartUpload: { Parts: parts.map((p) => ({ PartNumber: p.partNumber, ETag: p.etag })).sort((a, b) => a.PartNumber - b.PartNumber) },
+      }),
+    );
+  } catch (e) {
+    // Already completed by an earlier try whose answer got lost; headSize right after proves the file is there.
+    if ((e as Error)?.name !== "NoSuchUpload") throw e;
+  }
 }
 
 export async function headSize(key: string): Promise<number | null> {

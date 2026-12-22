@@ -104,22 +104,23 @@ function Features({ items }: { items: string[] }) {
   );
 }
 
-const usd = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
-
 function Price({ plan, yearly }: { plan: PlanId; yearly: boolean }) {
   const { priceMonthlyUsd: m, priceYearlyUsd: y } = PLANS[plan];
+  const [dollars, cents] = (yearly ? (y / 12).toFixed(2) : String(m)).split(".");
   return (
     <>
-      <p className="mt-4 flex flex-wrap items-baseline gap-x-1.5">
+      {/* the key gives each period its own element, so the count-up on scroll never writes into the other price */}
+      <p key={String(yearly)} className="price-swap mt-4 flex flex-wrap items-baseline gap-x-1.5">
         <span className="font-display text-[52px] font-black xl:text-[46px] 2xl:text-[52px] leading-none text-white">
-          $<span data-price data-m={m} data-y={usd(y / 12)} className="inline-block min-w-[2ch] text-left tabular-nums" dangerouslySetInnerHTML={{ __html: String(m) }} />
+          $<span data-price data-m={m} className="inline-block min-w-[2ch] text-left tabular-nums">{dollars}</span>
+          {cents && <span className="text-[0.5em] tabular-nums">.{cents}</span>}
         </span>
         <span className="text-[16px] text-muted">/month</span>
       </p>
       <p className="mt-2 text-[14px] tabular-nums text-muted">
         {yearly ? (
           <>
-            ${y} once a year. <strong className="font-bold text-accent">You save ${m * 12 - y}.</strong>
+            ${y} a year. <strong className="font-bold text-accent">You save ${m * 12 - y}.</strong>
           </>
         ) : (
           "Billed monthly"
@@ -154,7 +155,7 @@ function PlanCard({ plan, yearly }: { plan: PlanId; yearly: boolean }) {
     <>
       <h3 className="relative text-[18px] font-extrabold text-white">{PLANS[plan].label}</h3>
       <Price plan={plan} yearly={yearly} />
-      <p className="relative mt-1 text-[14px] font-bold tabular-nums text-white">≈ ${pricePerVideo(plan, yearly).toFixed(2)} per finished video</p>
+      <p className="relative mt-1 text-[14px] font-bold tabular-nums text-white">{plan === "studio" ? "Twice the videos of Pro" : `≈ $${pricePerVideo(plan, yearly).toFixed(2)} per finished video`}</p>
       <p className="relative mt-3 text-[14px] text-muted">{CARDS[plan].pitch}</p>
       <Features items={CARDS[plan].items} />
       <Pay plan={plan} yearly={yearly} />
@@ -198,14 +199,13 @@ export default function Pricing() {
   const btns = useRef<(HTMLButtonElement | null)[]>([]);
   const cur = useRef(false);
   const placed = useRef(false);
-  const priced = useRef(false);
 
   const place = (animate: boolean) => {
     const b = btns.current[cur.current ? 1 : 0];
     if (!b || !pill.current) return;
     const vars = { x: b.offsetLeft, width: b.offsetWidth };
     if (animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      gsap.to(pill.current, { ...vars, duration: 0.35, ease: "back.out(1.6)" });
+      gsap.to(pill.current, { ...vars, duration: 0.2, ease: "power3.out" });
     } else gsap.set(pill.current, vars);
   };
 
@@ -221,24 +221,6 @@ export default function Pricing() {
     ro.observe(group.current);
     return () => ro.disconnect();
   }, []);
-
-  useGSAP(
-    () => {
-      if (!priced.current) {
-        priced.current = true;
-        return;
-      }
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      root.current?.querySelectorAll<HTMLElement>("[data-price]").forEach((p) => {
-        const to = Number(yearly ? p.dataset.y : p.dataset.m);
-        gsap.killTweensOf(p);
-        if (reduce) return void (p.textContent = usd(to));
-        gsap.to(p, { innerText: to, duration: 0.5, ease: "power3.out", snap: { innerText: to % 1 ? 0.01 : 1 }, onComplete: () => void (p.textContent = usd(to)) });
-        gsap.fromTo(p, { filter: "blur(4px)" }, { filter: "blur(0px)", duration: 0.3, clearProps: "filter" });
-      });
-    },
-    { scope: root, dependencies: [yearly] },
-  );
 
   useGSAP(
     () => {
@@ -292,11 +274,13 @@ export default function Pricing() {
       <style>{`
         @keyframes price-spin{to{transform:rotate(360deg)}}
         .price-spin{animation:price-spin 4s linear infinite}
+        @keyframes price-swap{from{opacity:0;transform:translateY(6px)}}
+        .price-swap{animation:price-swap .16s ease-out}
         .cmp details::details-content{block-size:0;overflow:hidden;transition:block-size .25s ease,content-visibility .25s allow-discrete}
         .cmp details[open]::details-content{block-size:auto}
         .cmp details[open] .cmp-chev{transform:rotate(180deg)}
         .cmp summary::-webkit-details-marker{display:none}
-        @media (prefers-reduced-motion: reduce){.price-spin{animation:none}}
+        @media (prefers-reduced-motion: reduce){.price-spin,.price-swap{animation:none}}
       `}</style>
       <ScrollWords
         as="h2"

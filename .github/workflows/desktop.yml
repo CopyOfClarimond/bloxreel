@@ -50,21 +50,30 @@ jobs:
         run: |
           node scripts/sync-resources.mjs
           cargo test --manifest-path src-tauri/Cargo.toml
-      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
-        id: tauri
+      # An empty APPLE_* variable fails the Mac build, so only the secrets that are set are passed on.
+      - name: Apple signing, only when the secrets exist
+        if: matrix.os == 'macos-latest'
+        shell: bash
         env:
-          # Server URL baked in at build time (users never see it). Default stays http://localhost:3100.
-          BLOXREEL_API: ${{ vars.BLOXREEL_API }}
-          # Signing is OPTIONAL. With no secrets the installers build unsigned (SmartScreen/Gatekeeper will warn).
-          # Mac:     APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
-          # Updater: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-          # Windows: sign with Azure Trusted Signing / a cert via bundle.windows.signCommand in tauri.conf.json
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -n "${!v}" ]; then printf '%s<<__EOF__\n%s\n__EOF__\n' "$v" "${!v}" >> "$GITHUB_ENV"; fi
+          done
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
+        id: tauri
+        env:
+          # Server URL baked in at build time (users never see it). Default stays http://localhost:3100.
+          BLOXREEL_API: ${{ vars.BLOXREEL_API }}
+          # Signing is OPTIONAL. With no secrets the installers build unsigned (SmartScreen/Gatekeeper will warn).
+          # Mac:     the APPLE_* secrets, passed on by the step above
+          # Updater: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          # Windows: sign with Azure Trusted Signing / a cert via bundle.windows.signCommand in tauri.conf.json
         with:
           projectPath: apps/desktop
           args: ${{ matrix.args }}

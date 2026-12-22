@@ -7,8 +7,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { anthropicClient, createBrain, findHighlights, pickScripts, repairHighlight, type BrainClient } from "@bloxreel/brain";
-import { HighlightSchema, LIMITS, SCAN_MAX_BYTES, ScanBodySchema, type MomentSignal, type Recipe } from "@bloxreel/shared";
+import { anthropicClient, createBrain, findHighlights, findStories, pickScripts, repairHighlight, seeShot, type BrainClient } from "@bloxreel/brain";
+import { FilmedPlanSchema, HighlightSchema, LIMITS, SCAN_MAX_BYTES, ScanBodySchema, type MomentSignal, type Recipe } from "@bloxreel/shared";
 import { fallbackRecipe, pickTrack } from "../../web/src/lib/server/recipe";
 import { claudeState, cliClient, isLimitError, isLoginError, type ClaudeState } from "./claude-cli";
 
@@ -48,6 +48,7 @@ const BODY = {
     videoId: Id,
     frames: z.array(z.object({ momentId: Id, jpegs: z.array(z.string().max(200 * 1024).regex(/^\/9j\/[A-Za-z0-9+/]+={0,2}$/)).min(1).max(3) })).max(12).default([]),
     facts: z.object({ stats: z.array(z.object({ name: z.string().max(40), from: Value, to: Value })).max(40), seconds: z.number().min(0).max(3600) }).optional(),
+    plan: FilmedPlanSchema.optional(),
   }),
   step: z.object({
     videoId: Id, plan: z.string().max(300).optional(),
@@ -133,6 +134,7 @@ export async function startServer(o: Options = {}) {
         lessons: [], recentPremises: premises.slice(-20), plan: "cheap", videoType: "gameplay_highlight",
         moments: v.clips.map((c) => ({ id: c.id, clipId: c.id, startS: c.startS, endS: c.endS, signals: (c.signals ?? []) as MomentSignal[], score: c.score, note: c.note })),
         facts: b.facts && { stats, seconds: b.facts.seconds }, frames: b.frames,
+        storyPlan: b.plan,
       }).catch((e: unknown) => {
         const msg = e instanceof Error ? e.message : String(e);
         log(`Claude could not write the story: ${msg}`);
@@ -141,6 +143,7 @@ export async function startServer(o: Options = {}) {
       });
       log(`${recipe ? "Story ready" : "No story this time, making the simple edit"} (${Math.round((Date.now() - t0) / 1000)} s).`);
     }
+    if (!recipe && b.plan) throw new Fail(422, "We could not make a good story from this recording. Your video credit is back, so please try again.");
     v.simple = !recipe;
     recipe ??= fallbackRecipe(v.clips.map((c) => ({ id: c.id, start_s: c.startS, end_s: c.endS, heuristic_score: c.score ?? null, note: c.note })), v.game, "gameplay_highlight", stats, premises.slice(-20));
     recipe.music.trackId = pickTrack("hype");
@@ -234,7 +237,7 @@ export async function startServer(o: Options = {}) {
       const body = ScanBodySchema.parse(b);
       await checkAi();
       if (ai.mode === "none") return {};
-      const t0 = Date.now(), cfg = { client: client() };
+      const t0 = Date.now(), cfg = { client: client(), log };
       const took = () => `(${Math.round((Date.now() - t0) / 1000)} s)`;
       try {
         if (body.step === "pick") {
@@ -243,10 +246,20 @@ export async function startServer(o: Options = {}) {
           log(`Claude chose ${r.scripts.length} scripts to read ${took()}.`);
           return r;
         }
+        if (body.step === "see") {
+          const r = await seeShot(cfg, body);
+          log(r.shown ? `the ending is visible ${took()}` : `the ending is not visible: ${r.why} ${took()}`);
+          return r;
+        }
         if (body.step === "repair") {
           const r = await repairHighlight(cfg, { ...body, highlight: HighlightSchema.parse(body.highlight) });
           log(`"${body.highlight.title}" did not play: ${r.reason} Trying once more ${took()}.`);
           return r;
+        }
+        if (body.step === "plan") {
+          const plans = await findStories(cfg, { index: body.index, sources: body.sources, highlights: body.highlights.map((h) => HighlightSchema.parse(h)), count: body.count, avoid: [...body.avoid, ...premises.slice(-20)] });
+          log(`Claude planned ${plans.length} stories ${took()}.`);
+          return { plans };
         }
         const highlights = await findHighlights(cfg, body.index, body.sources);
         log(highlights.length ? `Claude found ${highlights.length} moments ${took()}:` : `Claude found no rare moments in this game ${took()}.`);

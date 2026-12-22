@@ -37,7 +37,7 @@ test("scan: the pretend Claude reads the game, and no Claude means no highlights
   const highlight = { id: "time", title: "Stops time", gameName: "CHRONOS", whyExciting: "w", oneIn: 10000, evidence: { script: "A.Config", line: 1, quote: "Odds = 10000" }, whatTheViewerSees: "s", seconds: 9,
     camera: "game", group: "throws", normal: "n", setupJson: "[]", stepsJson: '[{"do":"fire_client","remote":"A.Event","args":[]}]', cleanupJson: "[]" };
   const lines: string[] = [];
-  const answers = [{ scripts: ["A.Config"], searches: [] }, { highlights: [highlight] }];
+  const answers: object[] = [{ scripts: ["A.Config"], searches: [] }, { highlights: [highlight] }];
   const t = await startServer({ ...common, log: (m) => lines.push(m), ai: "claude", client: { messages: { create: async () => ({ stop_reason: "end_turn", usage: {}, content: [{ type: "text", text: JSON.stringify(answers.shift()) }] }) } } });
   const call = async (path: string, body: object, tok = "") => (await fetch(`http://127.0.0.1:${t.port}${path}`, { method: "POST", headers: { authorization: `Bearer ${tok}` }, body: JSON.stringify(body) })).json() as Promise<any>;
   const { deviceCode } = await call("/api/device/start", {}), { deviceToken } = await call("/api/device/poll", { deviceCode });
@@ -46,6 +46,14 @@ test("scan: the pretend Claude reads the game, and no Claude means no highlights
   expect((await call("/api/games/scan", { step: "highlights", ...b, sources: [{ path: "A.Config", text: "local secretSource = 1" }] }, deviceToken)).highlights[0]).toMatchObject({ id: "time", oneIn: 10000 });
   expect(lines.join("\n")).toContain("1 in 10,000: CHRONOS");
   expect(lines.join("\n")).not.toContain("secretSource");
+  answers.push({ stories: [] });
+  expect(await call("/api/games/scan", { step: "plan", ...b, sources: [], highlights: [], count: 1, avoid: [] }, deviceToken)).toEqual({ plans: [] });
+  answers.push({ shown: true, why: "" }, { shown: false, why: "an empty lot" });
+  const see = { step: "see", gameId: "G", videoId: b.videoId, what: "a tower", result: "eight floors", stills: ["/9j/AAAA"] };
+  expect(await call("/api/games/scan", see, deviceToken)).toEqual({ shown: true, why: "" });
+  expect(await call("/api/games/scan", see, deviceToken)).toEqual({ shown: false, why: "an empty lot" });
+  expect(lines.join("\n")).toContain("the ending is visible (");
+  expect(lines.join("\n")).toContain("the ending is not visible: an empty lot (");
   t.close();
 });
 
@@ -73,6 +81,14 @@ test("link, clips, recipe, final, saved file", async () => {
   const recipe = RecipeSchema.parse(r.recipe);
   expect(recipe.shots.every((x) => ids.includes(x.clipId))).toBe(true);
   expect((await post("/api/videos/recipe", { videoId })).body.recipe).toEqual(r.recipe);
+  expect((await post("/api/videos/recipe", { videoId, plan: { premise: "" } })).status).toBe(400); // a plan is checked like the real route does
+
+  const { body: { videoId: filmed } } = await post("/api/videos/reserve", { gameId: "G", kind: "real" });
+  await upload(filmed, "clip", mp4(10), { id: crypto.randomUUID(), startS: 0, endS: 6 });
+  const no = await post("/api/videos/recipe", { videoId: filmed, plan: { premise: "p", goal: "g", problem: "o", result: "r", facts: [], shots: [] } });
+  expect(no.status).toBe(422);
+  expect(no.body.error).toContain("credit is back");
+  expect((await post("/api/videos/refund", { videoId: filmed })).body).toEqual({ ok: true });
 
   const data = mp4(70 * 1024 * 1024); // two parts
   expect((await upload(videoId, "final", data)).body).toEqual({ ok: true });

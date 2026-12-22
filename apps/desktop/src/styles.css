@@ -24,6 +24,7 @@ button, select, input { font: inherit; color: inherit; }
 .btn:active:not(:disabled) { transform: scale(.97); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 @media (hover: hover) { .btn:hover:not(:disabled) { background: rgba(255,255,255,.09); } }
+.pair .btn[aria-pressed="true"] { border-color: var(--accent); }
 /* One accent CTA per screen */
 .btn-cta { color: #0a0a0a; font-weight: 800; background: var(--accent); border: 3px solid #000; box-shadow: 4px 4px 0 var(--accent-shadow); height: 46px; }
 @media (hover: hover) { .btn-cta:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); } } /* beats the generic .btn:hover grey */

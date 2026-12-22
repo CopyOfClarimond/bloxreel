@@ -1,8 +1,9 @@
 // The filming of one video: Play, the Director, capture segments and the highlight.
 import { invoke } from "@tauri-apps/api/core";
 import type { ClipInfo } from "@bloxreel/editor/src/types";
+import type { FilmedPlan, HValue, PlannedShot } from "@bloxreel/shared";
 import { call, errText } from "./api";
-import { consoleErrors, loadCache, normalLabel, pickStars, playHighlight, repair, runSteps, saveCache, scanAllowed, spanLabel, type Io, type Played } from "./highlights";
+import { leaveGameView, consoleErrors, loadCache, normalLabel, pickStars, playHighlight, repair, runSteps, saveCache, scanAllowed, shotWorked, spanLabel, StepError, storyState, type Io, type Played } from "./highlights";
 import { createReader, DISK_FULL, NO_CHARACTER, stepState, type DirState } from "./studio";
 
 // Server Action (docs/desktop-api.md, agent/step).
@@ -16,6 +17,9 @@ type Rec = { id: string; path: string; startT: number; durS: number };
 
 const MAX_S = 150; // longest recording
 const PER_VIDEO_S = 45, GROUP_BASE_S = 60, MAX_GROUP_S = 420;
+const MAX_PLAN_S = 900; // planned stories: setups and repairs take time
+const PLAN_START_S = 20; // free play first: many games hide things until a new player did their first step
+const HOLD_RENEW_MS = 40_000;
 const SEG_S = 30; // one capture segment
 const EARLY_S = 75; // may stop here once there are enough strong moments
 const ASK_GAP_S = 4;
@@ -79,13 +83,15 @@ export async function probeClip(path: string): Promise<ClipInfo> {
   return { path, durationS: Number(v?.duration ?? j.format?.duration ?? 0), width: v?.width ?? 0, height: v?.height ?? 0, fps: b ? a! / b : 0, hasAudio: !!j.streams?.some((s) => s.codec_type === "audio") };
 }
 
-export const studioText = (studio: string) => async (tool: string, args: Record<string, unknown>) => textOf(await mcp(tool, { ...args, studio_id: studio }));
+export const studioText = (studio: string) => async (tool: string, args: Record<string, unknown>) => textOf(await mcp(tool, { datamodel_type: "Edit", ...args, studio_id: studio })); // Edit: during play the client has no server scripts
 
 /** files: every file written is added here, also when the filming fails. stop() leaves Studio neither recording nor playing. */
 export function filming({ videoIds, studio, gameId, signal, files, onProgress }: { videoIds: string[]; studio: string; gameId: string; signal: AbortSignal; files: string[]; onProgress: (p: number) => void }) {
   const g = videoIds.length;
+  const cache = scanAllowed() ? loadCache(gameId) : null;
+  const planned = !!cache?.plans.length;
   // one session for the whole group: about 45 s of play per video (FORMATS.md §1.1)
-  const maxS = g === 1 ? MAX_S : Math.min(MAX_GROUP_S, GROUP_BASE_S + PER_VIDEO_S * g);
+  const maxS = planned ? MAX_PLAN_S : g === 1 ? MAX_S : Math.min(MAX_GROUP_S, GROUP_BASE_S + PER_VIDEO_S * g);
   const run = 1 + Math.floor(Math.random() * 2147483646);
   let playing = false, recording = false, seq = 0, startedAt = 0, capStart = 0;
   const dirT = () => (performance.now() - startedAt) / 1000;
@@ -126,6 +132,7 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
   };
 
   const filmGame = async () => {
+    signal.throwIfAborted();
     // 1. Play, wait for the client, start the Director. Rust builds and hash-checks all Luau.
     await mcp("start_stop_play", { is_start: true, studio_id: studio });
     playing = true;
@@ -174,18 +181,143 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
         if (cmd) await send(cmd);
       } catch { ai = false; } // any error: the Director plays by itself, the video goes on
     };
-    // The star of this video (highlights.ts): found in the game's code, played by the game itself.
-    const cache = scanAllowed() ? loadCache(gameId) : null;
-    const picks = cache ? pickStars(cache, g) : [];
-    const spans: { t0: number; t1: number; label: string; bars: number; video: number }[] = [];
+    // The star of this video (highlights.ts): found in the game's code, played by the game itself. Planned stories replace the stars.
+    const picks = cache && !planned ? pickStars(cache, g) : [];
+    const spans: { t0: number; t1: number; label: string; bars: number; video: number; score?: number; events?: boolean }[] = [];
+    const stories: (FilmedPlan | null)[] = videoIds.map(() => null);
+    // Waiting keeps reading the console: no event and no button press is lost during a shot.
+    const pause = async (ms: number) => {
+      const end = performance.now() + ms;
+      while (performance.now() < end) {
+        await wait(Math.min(POLL_MS, end - performance.now()), signal);
+        await poll();
+      }
+    };
+    const io: Io = {
+      trigger: (step) => invoke<string>("trigger_run", { studioId: studio, step }),
+      press: (x, y) => invoke("studio_press", { studioId: studio, x, y }),
+      wait: pause,
+      play: async (seconds) => {
+        await io.trigger({ do: "hold", seconds: 0 });
+        await pause(seconds * 1000);
+        await io.trigger({ do: "hold", seconds: 60 });
+      },
+    };
+    const scan = { mcp: studioText(studio), api: (body: Record<string, unknown>) => call("/api/games/scan", { ...body, videoId: videoIds[0] }), gameId };
+    const restartCap = async () => { if (dirT() - capStart > 3) { await stopCap(); await startCap(); } };
+    const repaired = async (p: Played) => {
+      void invoke("log_error", { msg: `highlight ${p.highlight.id}: ${p.error ?? p.measured}` });
+      const errors = consoleErrors(textOf(await mcp("get_console_output", { studio_id: studio })));
+      return repair(scan, p, errors).catch(() => null);
+    };
+    /** Setup (not recorded) and the shot itself, in its own recording. A failed step is an answer, not an exception. */
+    const attempt = async (shot: PlannedShot, recorded: Map<string, HValue>): Promise<Played> => {
+      await io.trigger({ do: "hold", seconds: 60 });
+      await stopCap();
+      await leaveGameView(io);
+      try { await runSteps(shot.setup, io, recorded); } catch (e) {
+        if (!(e instanceof StepError)) throw e;
+        return { highlight: shot, t0: dirT(), t1: dirT(), works: false, measured: "", bars: 0, error: `setup: ${e.message}` };
+      }
+      await startCap();
+      const p = await playHighlight(shot, io, recorded, dirT, (measured, t0, t1) => shotWorked(shot.expect, measured, reader.feed("").events.some((e) => e.t >= t0 && e.t <= t1)));
+      await io.trigger({ do: "hold", seconds: 60 }); // he does not wander off between shots
+      await stopCap();
+      return p;
+    };
+    // An AI call can outlast a hold (60 s at most): renewed while waiting, and the console is still read.
+    const holding = async <T>(work: Promise<T>): Promise<T> => {
+      let done = false, held = -Infinity;
+      const result = work.finally(() => { done = true; });
+      result.catch(() => {}); // awaited below; a cancel may leave before that
+      while (!done) {
+        if (performance.now() - held >= HOLD_RENEW_MS) { held = performance.now(); await io.trigger({ do: "hold", seconds: 60 }); }
+        await pause(POLL_MS);
+      }
+      return result;
+    };
+    /** The ending is looked at while Studio still runs. Two tries; an ending nobody could check does not count. */
+    const look = async (shot: PlannedShot, p: Played, result: string | undefined): Promise<Played> => {
+      const r = recs.at(-1);
+      if (result === undefined || !p.works || !r) return p;
+      try {
+        const dir = await invoke<string>("work_dir"), paths: string[] = [];
+        for (const [n, at] of [0.4, 0.7, 0.95].entries()) {
+          const jpg = `${dir}/clips/${uuid()}-${n + 1}.jpg`;
+          files.push(jpg);
+          const s = Math.max(0, Math.min(p.t0 + (p.t1 - p.t0) * at - r.startT, r.durS - 0.2));
+          await invoke("ffmpeg_run", { job: `ff-${uuid()}`, args: ["-y", "-hide_banner", "-loglevel", "error", "-nostats", "-ss", String(s), "-i", r.path, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "6", jpg], totalS: 1 });
+          paths.push(jpg);
+        }
+        const stills = await invoke<string[]>("read_jpegs", { paths });
+        let v = null as { shown?: boolean; why?: string } | null;
+        for (let n = 0; n < 2 && v?.shown === undefined; n++) {
+          v = (await holding(scan.api({ step: "see", gameId, what: shot.whatTheViewerSees, result, stills }).catch(() => null))) as typeof v;
+          signal.throwIfAborted();
+        }
+        return v?.shown ? p : { ...p, works: false, measured: `the picture does not show it: ${v?.why ?? "nobody could check"}` };
+      } catch (e) {
+        if (signal.aborted) throw e;
+        void invoke("log_error", { msg: `look: ${errText(e)}` });
+        return { ...p, works: false, measured: "the ending could not be checked" };
+      }
+    };
+    /** One planned shot. Null: it did not show what it was planned for. A story gets one repair: an AI call takes minutes. */
+    const filmShot = async (shot: PlannedShot, recorded: Map<string, HValue>, story: { repairs: number }, result?: string): Promise<Played | null> => {
+      const p = await look(shot, await attempt(shot, recorded), result);
+      if (p.works) return p;
+      if (!story.repairs || dirT() >= maxS * 0.6) {
+        void invoke("log_error", { msg: `highlight ${shot.id}: ${p.error ?? p.measured}` });
+        return null;
+      }
+      story.repairs--;
+      const fixed = await holding(repaired(p));
+      if (!fixed) return null;
+      await runSteps(shot.cleanup, io, recorded).catch(() => {});
+      // The setup runs again (the repaired one): he may stand somewhere else by now.
+      const again = await look(shot, await attempt({ ...shot, setup: fixed.setup, steps: fixed.steps, cleanup: fixed.cleanup }, recorded), result);
+      return again.works ? again : null;
+    };
+    const filmStories = async () => {
+      await io.trigger({ do: "hold", seconds: 60 });
+      await wait(1500, signal); // the Director finishes its step
+      for (let video = 0; video < g; video++) {
+        while (!stories[video] && cache!.plans.length && dirT() < maxS * 0.85) {
+          const plan = cache!.plans.shift()!;
+          saveCache(gameId, cache!);
+          const recorded = new Map<string, HValue>();
+          const filmed: boolean[] = [];
+          const mine: typeof spans = [];
+          const story = { repairs: 1 };
+          try {
+            while (storyState(filmed, plan.shots.length) === "open") {
+              const shot = plan.shots[filmed.length]!;
+              const p = await filmShot(shot, recorded, story, filmed.length === plan.shots.length - 1 ? plan.result : undefined);
+              filmed.push(!!p);
+              onProgress((video + filmed.length / plan.shots.length) / g);
+              if (!p) continue;
+              const label = shot.oneIn ? spanLabel(shot) : `PLANNED ${shot.title}: ${shot.whatTheViewerSees}`.replace(/;/g, ",").slice(0, 110);
+              // at least 2 s, or buildMoments drops it
+              mine.push({ t0: p.t0, t1: Math.max(p.t1, p.t0 + 2), label, bars: p.bars, video, events: true, score: shot.oneIn || filmed.length === plan.shots.length ? 1 : 0.9 });
+            }
+          } catch (e) {
+            if (signal.aborted || errText(e) === DISK_FULL) throw e;
+            void invoke("log_error", { msg: `story ${plan.id}: ${errText(e)}` });
+          }
+          if (storyState(filmed, plan.shots.length) === "good") {
+            spans.push(...mine);
+            stories[video] = {
+              premise: plan.premise, goal: plan.goal, problem: plan.problem, result: plan.result, turn: plan.turn, facts: plan.facts.map((f) => f.text),
+              shots: plan.shots.map((s, i) => ({ what: `${s.title}: ${s.whatTheViewerSees}`.slice(0, 120), filmed: filmed[i]! })),
+            };
+          }
+          void invoke("log_error", { msg: `story ${plan.id}: filmed ${filmed.filter(Boolean).length} of ${plan.shots.length} shots` });
+        }
+      }
+      await io.trigger({ do: "hold", seconds: 0 });
+    };
     const film = async (pick: (typeof picks)[number], video: number) => {
-      const io: Io = {
-        trigger: (step) => invoke<string>("trigger_run", { studioId: studio, step }),
-        press: (x, y) => invoke("studio_press", { studioId: studio, x, y }),
-        wait: (ms) => wait(ms, signal),
-      };
       const recorded = new Map();
-      const scan = { mcp: studioText(studio), api: (body: Record<string, unknown>) => call("/api/games/scan", { ...body, videoId: videoIds[0] }), gameId };
       await io.trigger({ do: "hold", seconds: 60 });
       await wait(1500, signal); // the Director finishes its step
       await stopCap(); await startCap();
@@ -199,14 +331,12 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
         spans.push({ t0, t1: Math.min(dirT(), t0 + 7.5), label: normalLabel(pick.star), bars: 0, video });
       }
       for (const h of pick.ladder) {
-        if (dirT() - capStart > 3) { await stopCap(); await startCap(); } // one recording per highlight: never cut in two
+        await restartCap(); // one recording per highlight: never cut in two
         let p: Played = await playHighlight(h, io, recorded, dirT);
         if (!p.works) {
-          void invoke("log_error", { msg: `highlight ${h.id}: ${p.error ?? p.measured}` });
-          const errors = consoleErrors(textOf(await mcp("get_console_output", { studio_id: studio })));
-          const fixed = await repair(scan, p, errors).catch(() => null);
+          const fixed = await repaired(p);
           if (fixed) {
-            if (dirT() - capStart > 3) { await stopCap(); await startCap(); }
+            await restartCap();
             p = await playHighlight({ ...h, ...fixed, setup: h.setup }, io, recorded, dirT);
           }
         }
@@ -219,32 +349,44 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
       saveCache(gameId, cache!);
       await io.trigger({ do: "hold", seconds: 0 });
     };
-    let next = 0, filmedAt = picks.length ? Infinity : 0;
-    for (;;) {
-      await wait(POLL_MS, signal);
-      const d = await poll();
-      const t = dirT();
-      onProgress(Math.min(1, t / maxS));
-      // star k is filmed inside video k's slice of the session (1 video: at HIGHLIGHT_AT_S as before)
-      if (next < picks.length && t >= HIGHLIGHT_AT_S + next * (maxS / g)) {
-        const k = next++;
-        // Whatever goes wrong here, the video goes on without the highlight. Cancel and a full disk still stop it.
-        await film(picks[k]!, k).catch((e) => { if (signal.aborted || errText(e) === DISK_FULL) throw e; void invoke("log_error", { msg: `highlight: ${errText(e)}` }); });
-        filmedAt = dirT();
+    let next = 0, filmedAt = picks.length ? Infinity : 0, endS = maxS;
+    try {
+      if (planned) {
+        await pause(PLAN_START_S * 1000);
+        await filmStories().catch((e) => { if (signal.aborted || errText(e) === DISK_FULL) throw e; void invoke("log_error", { msg: `story: ${errText(e)}` }); });
+        endS = 0; // no free play: a video without a story is not made (pipeline.ts)
       }
-      if (g === 1 && spans.length > 0 && t > filmedAt + 5) break; // the star is filmed, a few more seconds for the ending
-      if (d.done || t >= maxS || (g === 1 && t >= EARLY_S && d.events.filter((e) => e.strength >= 0.5).length >= 8 && d.events.some((e) => e.strength >= 0.74 && t - e.t > 4))) break;
-      if (t - capStart >= SEG_S) { await stopCap(); await startCap(); }
-      if (ai && !inflight && d.state?.ready && !d.state.busy && t - lastAsk >= ASK_GAP_S) {
-        lastAsk = t; inflight = true;
-        void ask(d.state, t).finally(() => { inflight = false; });
+      while (endS > 0) {
+        await wait(POLL_MS, signal);
+        const d = await poll();
+        const t = dirT();
+        onProgress(Math.min(1, t / maxS));
+        // star k is filmed inside video k's slice of the session (1 video: at HIGHLIGHT_AT_S as before)
+        if (next < picks.length && t >= HIGHLIGHT_AT_S + next * (maxS / g)) {
+          const k = next++;
+          // Whatever goes wrong here, the video goes on without the highlight. Cancel and a full disk still stop it.
+          await film(picks[k]!, k).catch((e) => { if (signal.aborted || errText(e) === DISK_FULL) throw e; void invoke("log_error", { msg: `highlight: ${errText(e)}` }); });
+          filmedAt = dirT();
+        }
+        if (!planned && g === 1 && spans.length > 0 && t > filmedAt + 5) break; // the star is filmed, a few more seconds for the ending
+        if (d.done || t >= endS || (!planned && g === 1 && t >= EARLY_S && d.events.filter((e) => e.strength >= 0.5).length >= 8 && d.events.some((e) => e.strength >= 0.74 && t - e.t > 4))) break;
+        if (t - capStart >= SEG_S) { await stopCap(); await startCap(); }
+        if (ai && !inflight && d.state?.ready && !d.state.busy && t - lastAsk >= ASK_GAP_S) {
+          lastAsk = t; inflight = true;
+          void ask(d.state, t).finally(() => { inflight = false; });
+        }
       }
+      await stopCap();
+    } catch (e) {
+      // A late failure keeps the footage that is already on disk.
+      if (signal.aborted || errText(e) === DISK_FULL || !recs.length) throw e;
+      void invoke("log_error", { msg: `recording ended early: ${errText(e)}` });
+      await stopCap().catch(() => {}); // does nothing unless a segment is still recording
     }
-    await stopCap();
     const final = reader.feed("");
     await stopStudio();
     if (!recs.length) throw new Error("Studio did not record anything. Try again.");
-    return { recs, infos, final, spans, facts: reader.facts() };
+    return { recs, infos, final, spans, stories, planned, facts: reader.facts() };
   };
   return { film: filmGame, stop: stopStudio };
 }

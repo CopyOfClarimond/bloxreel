@@ -4,6 +4,10 @@ import type { Account, Game, Social } from "./types";
 /** The accounts this game posts to. */
 export const gameSocials = (a: Pick<Account, "socials">, g: Pick<Game, "settings">): Social[] => a.socials.filter((s) => s.set === g.settings.socialSet);
 
+/** TikTok needs a saved privacy choice: without it approve_videos refuses every video and autopilot never posts. */
+export const autopilotBlocked = (g: Pick<Game, "settings" | "platforms">, socials: Social[]): boolean =>
+  !g.settings.tiktok?.privacy && g.platforms.includes("tiktok") && gameSocials({ socials }, g).some((s) => s.platform === "tiktok" && s.connected);
+
 /** Someone with a plan switches it on the billing page; a second checkout would start a second subscription. */
 export const upgradeHref = (plan: PlanId | null) => (plan ? "/app/billing#plan" : "/app/upgrade");
 

@@ -2,6 +2,7 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 import { anthropicClient, createBrain, type DirectorAction, type DirectorInput, type StoryInput, type Usage } from "@bloxreel/brain";
 import { AI_CAPS_USD, LIMITS, type Recipe } from "@bloxreel/shared";
+import { isDemo } from "@/lib/env";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 
 // Single integration point for jobs and the AI brain. Routes call only these functions.
@@ -12,6 +13,7 @@ export type EnqueueOpts = { delaySeconds?: number; idempotencyKey?: string };
 export async function enqueue(jobName: string, payload: Record<string, unknown>, opts: EnqueueOpts = {}): Promise<void> {
   const key = process.env.TRIGGER_SECRET_KEY;
   if (!key) {
+    if (!isDemo) throw new Error("TRIGGER_SECRET_KEY is not set"); // a live job must never be dropped silently
     console.info("[enqueue demo]", jobName, Object.keys(payload).join(","));
     return;
   }

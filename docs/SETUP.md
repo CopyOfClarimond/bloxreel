@@ -41,10 +41,10 @@ Tip: make one shared Gmail for the business and sign up to every service below w
 ### 3. Trigger.dev (background jobs, free tier)
 1. trigger.dev > sign up > create a project. Copy the project ref (`proj_...`) -> `TRIGGER_PROJECT_REF`.
 2. Project > API Keys: secret key -> `TRIGGER_SECRET_KEY` (needed by the website too).
-3. Deploy the jobs from `packages/jobs`: `npx trigger.dev@latest login`, then `npx trigger.dev@latest deploy` (run in `packages/jobs`).
+3. Deploy the jobs from `packages/jobs`: `npx trigger.dev@latest login`, then `npx trigger.dev@latest deploy` (run in `packages/jobs`). Before deploy, set the project ref in the same shell: `$env:TRIGGER_PROJECT_REF="proj_..."` (PowerShell), because `packages/jobs` does not read `apps/web/.env.local`.
 4. Trigger.dev > Environment Variables (production). Add the jobs ones:
    `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `STORAGE_S3_ENDPOINT`, `STORAGE_S3_REGION`, `RESEND_API_KEY`, `EMAIL_FROM`, `OPS_EMAILS`, `ZERNIO_API_KEY`.
-   Optional: `EDITOR_ASSETS_DIR`, `KILL_SWITCH`, `AI_DAILY_ALERT_USD`, `ANTHROPIC_API_KEY`, `COMPANY_NAME`, `COMPANY_ADDRESS`, `SUPPORT_EMAIL` (set these three in Vercel too before launch: the legal pages use them, and win-back emails are not sent without them).
+   Optional: `EDITOR_ASSETS_DIR`, `KILL_SWITCH`, `AI_DAILY_ALERT_USD`, `ANTHROPIC_API_KEY` (needed here for the learning loop), `HIGGSFIELD_KEY`, `HIGGSFIELD_SECRET`, `COMPANY_NAME`, `COMPANY_ADDRESS`, `SUPPORT_EMAIL` (set these three in Vercel too before launch: the legal pages use them, and win-back emails are not sent without them).
    `EDITOR_ASSETS_DIR` (folder with fonts/ music/ sfx/) is only needed if the assets copied into the jobs deploy are not found.
 
 ### 4. Resend (email, free)

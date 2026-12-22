@@ -79,7 +79,7 @@ function VisBars() {
 }
 
 const CARDS: { Icon: LucideIcon; title: string; text: string; Vis: () => React.ReactElement }[] = [
-  { Icon: Link2, title: "Connect once", text: "Open Studio, click connect. That's the setup.", Vis: VisConnect },
+  { Icon: Link2, title: "Connect once", text: "Add your game, link the app, open Studio. That's the setup.", Vis: VisConnect },
   { Icon: Video, title: "Films real gameplay", text: "Your actual game, played and filmed. No stock footage.", Vis: VisRec },
   { Icon: Scissors, title: "Edits like a pro", text: "Cuts, zooms, captions and music, with a clear first line.", Vis: VisTimeline },
   { Icon: Share2, title: "Posts everywhere", text: "TikTok, YouTube Shorts and Reels. Captions written for each.", Vis: VisPlatforms },

@@ -7,7 +7,7 @@ import { enqueue, runBrain } from "@/lib/server/hooks";
 import { fallbackRecipe, fetchGameInfo, pickTrack, rankLessons, type MomentRow } from "@/lib/server/recipe";
 import { UUID_RE } from "@/lib/server/uploads";
 import { createAdminSupabase } from "@/lib/supabase/admin";
-import { isPlanId, type MomentSignal } from "@bloxreel/shared";
+import { FilmedPlanSchema, isPlanId, type MomentSignal } from "@bloxreel/shared";
 
 /** The story is written and criticised here: up to four AI calls, 240 s at most (packages/brain story.ts). */
 export const maxDuration = 300;
@@ -31,6 +31,7 @@ export const POST = desktopRoute({
       stats: z.array(z.object({ name: z.string().max(40), from: Value, to: Value })).max(40),
       seconds: z.number().min(0).max(3600),
     }).optional(),
+    plan: FilmedPlanSchema.optional(),
   }),
   limit: "batchStart",
   device: true,
@@ -94,22 +95,29 @@ export const POST = desktopRoute({
       moments: moments.map((m) => ({ id: m.id, clipId: m.id, startS: m.start_s, endS: m.end_s, signals: (m.signals ?? []) as MomentSignal[], score: m.heuristic_score ?? undefined, note: m.note ?? undefined })),
       facts: body.facts && { stats, seconds: body.facts.seconds },
       frames,
+      storyPlan: body.plan,
     }, userId, v.id).catch((e) => {
       Sentry.captureException(e);
       return null; // brain down: plain fact edit instead of a 500
     });
+    // Filmed for a story: a plain fact edit of it is not worth a credit. The desktop refunds.
+    if (!planned && body.plan) return fail(422, "We could not make a good story from this recording. Your video credit is back, so please try again.");
     const recipe = planned ?? fallbackRecipe(moments, gameName, videoType, stats, recentPremises);
     // The server picks the track from the game's music vibe; the brain always says "auto".
     recipe.music.trackId = pickTrack((profile.contentSettings as { music?: string } | undefined)?.music);
 
-    // Only the first writer wins; a racing call returns what was saved.
-    const { data: saved } = await db.from("videos").update({ recipe, updated_at: new Date().toISOString() }).eq("id", v.id).is("recipe", null).select("id");
+    // Only the first writer wins; a racing call returns what was saved. Recipe and status go in one write, only while
+    // the video is still open: a refund during the AI step must win.
+    const { data: saved, error: saveError } = await db.from("videos")
+      .update({ recipe, updated_at: new Date().toISOString(), ...(v.is_trial && { status: "validating" }) })
+      .eq("id", v.id).is("recipe", null).in("status", OPEN).select("id");
+    if (saveError) throw new Error(`recipe save: ${saveError.message}`);
     if (!saved?.length) {
       const { data: cur } = await db.from("videos").select("recipe, is_trial").eq("id", v.id).maybeSingle();
-      return Response.json({ recipe: cur?.recipe ?? recipe, isTrial: cur?.is_trial ?? v.is_trial });
+      if (!cur?.recipe) return fail(409, "Video is not recording");
+      return Response.json({ recipe: cur.recipe, isTrial: cur.is_trial });
     }
     if (v.is_trial) {
-      await db.from("videos").update({ status: "validating" }).eq("id", v.id);
       try {
         await enqueue("render-trial", { videoId: v.id });
       } catch (e) {

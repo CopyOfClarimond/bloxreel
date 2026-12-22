@@ -13,7 +13,6 @@ export const IDS = {
   renewalReminders: "renewal-reminders",
   runwayAlerts: "runway-alerts",
   weeklyReports: "weekly-reports",
-  activationNudges: "activation-nudges",
   retentionEmails: "retention-emails",
   spendWatch: "spend-watch",
   studyGames: "study-games",

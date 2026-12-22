@@ -9,7 +9,7 @@ type Rule = { max: number; windowS: number; failClosed?: boolean };
 const RULES = {
   codeSend: { max: 5, windowS: 3600, failClosed: true }, // per email
   batchStart: { max: 100, windowS: 86400, failClosed: true }, // per user; a video takes 2 calls (reserve + recipe), so 40 a day plus retries. Credits cap the cost.
-  gameScan: { max: 30, windowS: 86400, failClosed: true }, // per user; a scan is 2 calls plus a few repairs, once per game version
+  gameScan: { max: 80, windowS: 86400, failClosed: true }, // per user; planning, one look per story, repairs; every call needs a reserved video
   uploadUrl: { max: 600, windowS: 3600 }, // a video is ~11 files with 2 calls each; uploadMb is the real guard
   uploadMb: { max: 10_000, windowS: 86400, failClosed: true }, // megabytes a user may start uploading; two weekly batches are ~5,000
   deviceStart: { max: 30, windowS: 3600 }, // per IP; each one writes a row without any sign-in

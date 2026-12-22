@@ -1,4 +1,5 @@
 // Pure logic (no Tauri imports) so vitest can run it.
+import type { FilmedPlan } from "@bloxreel/shared";
 
 /** studioId: the exact open Studio to film (test mode). */
 export type GameRef = { id: string; name: string; placeId: number | null; universeId: number; studioId?: string };
@@ -113,10 +114,12 @@ export const recipeFacts = (facts: Fact[], seconds: number) => ({
 // ---- recipe body size ----
 export type Frame = { momentId: string; jpegs: string[]; score: number };
 /** Body under maxBytes: first drop every third jpeg, then whole frames of the lowest-score moments. */
-export function fitRecipeBody(videoId: string, frames: Frame[], facts: unknown, maxBytes = 3_000_000) {
-  const body = (fs: Frame[]) => ({ videoId, frames: fs.map(({ momentId, jpegs }) => ({ momentId, jpegs })), facts });
+export function fitRecipeBody(videoId: string, frames: Frame[], facts: unknown, maxBytes = 3_000_000, plan?: FilmedPlan | null) {
+  const body = (fs: Frame[]) => ({ videoId, frames: fs.map(({ momentId, jpegs }) => ({ momentId, jpegs })), facts, ...(plan ? { plan } : {}) });
   const size = (fs: Frame[]) => JSON.stringify(body(fs)).length;
-  let fs = frames;
+  // The server refuses more than 12 frame sets: the best ones stay, in their order.
+  const best = new Set([...frames].sort((a, b) => b.score - a.score).slice(0, 12));
+  let fs = frames.filter((f) => best.has(f));
   if (size(fs) > maxBytes) fs = fs.map((f) => ({ ...f, jpegs: f.jpegs.slice(0, 2) }));
   while (size(fs) > maxBytes && fs.length > 1) {
     const low = fs.reduce((a, b) => (b.score < a.score ? b : a));
@@ -134,6 +137,7 @@ const sentence = (s: string) => s.length < 220 && /^[A-Z][^{}]*[a-z][^{}]*[.!?]$
 export const outOfVideos = (e: unknown) => raw(e).includes("no_videos_left");
 
 export function friendlyError(e: unknown): string {
+  if ((e as { name?: unknown } | null)?.name === "AbortError") return "Cancelled."; // signal.throwIfAborted()
   const r = raw(e);
   if (r === "signed_out") return "You were signed out. Link this PC again.";
   if (r.startsWith("network")) return "No internet connection. Check it and try again.";

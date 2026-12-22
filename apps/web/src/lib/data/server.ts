@@ -11,7 +11,7 @@ import { watchKey } from "@/lib/server/videos";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { gameLimitText } from "./plan";
-import { thinCurve } from "./retention";
+import { thinCurve, viewSeries } from "./retention";
 import type { Captions, DashboardData, Game, Lesson, Post, Stats, Video } from "./types";
 
 // Real-mode data layer. Reads use the signed-in user's session (RLS). Writes use the service role
@@ -94,12 +94,13 @@ export async function fetchDashboard(): Promise<DashboardData | null> {
   // Checkpoints merged per post; the series is cumulative views at 24h / 72h / 7d.
   const rank = { "24h": 0, "72h": 1, "7d": 2 } as const;
   const statByVideo: Record<string, Stats> = {};
+  const viewsByVideo: Record<string, Parameters<typeof viewSeries>[0]> = {};
   const rankOf = (s: Row) => rank[s.checkpoint as keyof typeof rank];
   for (const p of postRows) {
     const rows = [...(p.post_stats as Row[])].sort((a, b) => rankOf(a) - rankOf(b));
     if (!rows.length) continue;
-    const st = (statByVideo[p.video_id] ??= { perPlatform: {}, series: [0, 0, 0] });
-    for (const s of rows) st.series[rankOf(s)] += s.metrics?.views ?? 0;
+    const st = (statByVideo[p.video_id] ??= { perPlatform: {}, series: [] });
+    (viewsByVideo[p.video_id] ??= []).push(rows.map((s) => ({ at: rankOf(s), views: s.metrics?.views })));
     // A later reading can lack the deep numbers an earlier one had.
     const m = rows.reduce<Partial<Metrics>>((old, s) => mergeMetrics(old as Metrics, s.metrics ?? {}), {});
     st.perPlatform[p.platform as Platform] = {
@@ -107,6 +108,8 @@ export async function fetchDashboard(): Promise<DashboardData | null> {
       retention: m.retention && thinCurve(m.retention), drops: p.drops ?? undefined,
     };
   }
+
+  for (const [videoId, posts] of Object.entries(viewsByVideo)) statByVideo[videoId]!.series = viewSeries(posts);
 
   const lessonList: Lesson[] = (lessons.data ?? []).map((l: Row) => {
     const ev = Array.isArray(l.evidence) ? l.evidence : [];

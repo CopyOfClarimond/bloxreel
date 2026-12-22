@@ -1,6 +1,7 @@
 import { killSwitch } from "@/lib/server/kill";
 import "server-only";
 import { connection } from "next/server";
+import { PLANS } from "@bloxreel/shared";
 import { isDemo, serverEnv } from "@/lib/env";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import {
@@ -16,26 +17,42 @@ const CAP = 20000;
 const PLATFORM_LABEL: Record<string, Platform> = { tiktok: "TikTok", youtube: "YouTube Shorts", instagram: "Instagram Reels" };
 const dayStart = () => new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z");
 
+// Supabase silently returns at most 1000 rows per request, whatever .limit() says. Order by id so pages do not overlap.
+async function paged<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; from < CAP; from += 1000) {
+    const { data } = await page(from, from + 999);
+    rows.push(...(data ?? []));
+    if ((data?.length ?? 0) < 1000) break;
+  }
+  return rows;
+}
+
 export async function getUsers(): Promise<AdminUserRow[]> {
   const sb = db();
   if (!sb) return mockUsers;
   const monthStart = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const [profiles, subs, vids, usage] = await Promise.all([
     sb.from("profiles").select("id,email,created_at,blocked_at,upload_strikes").order("created_at", { ascending: false }).limit(2000),
-    sb.from("subscriptions").select("user_id,plan,status").in("status", ["active", "past_due", "paused"]),
-    sb.from("videos").select("user_id").not("status", "in", "(failed,refunded,rejected)").limit(CAP),
-    sb.from("ai_usage").select("user_id,cost_usd").gte("created_at", monthStart).limit(CAP),
+    sb.from("subscriptions").select("user_id,plan,status,billing_interval").in("status", ["active", "past_due", "paused"]),
+    paged((a, b) => sb.from("videos").select("user_id").not("status", "in", "(failed,refunded,rejected)").gte("created_at", monthStart).order("id").range(a, b)),
+    paged((a, b) => sb.from("ai_usage").select("user_id,cost_usd").gte("created_at", monthStart).order("id").range(a, b)),
   ]);
   const subOf = new Map((subs.data ?? []).map((s) => [s.user_id as string, s]));
   const count = new Map<string, number>();
-  for (const v of vids.data ?? []) count.set(v.user_id, (count.get(v.user_id) ?? 0) + 1);
+  for (const v of vids) count.set(v.user_id, (count.get(v.user_id) ?? 0) + 1);
   const spend = new Map<string, number>();
-  for (const u of usage.data ?? []) spend.set(u.user_id, (spend.get(u.user_id) ?? 0) + Number(u.cost_usd));
+  for (const u of usage) spend.set(u.user_id, (spend.get(u.user_id) ?? 0) + Number(u.cost_usd));
+  const monthly = (s?: { plan: string | null; status: string; billing_interval: string | null }) => {
+    if (!s || s.status === "paused" || !s.plan) return 0;
+    const p = PLANS[s.plan as keyof typeof PLANS];
+    return s.billing_interval === "year" ? p.priceYearlyUsd / 12 : p.priceMonthlyUsd;
+  };
   return (profiles.data ?? []).map((p) => {
     const s = subOf.get(p.id);
     const status: Status = p.blocked_at ? "blocked" : s?.status === "past_due" ? "past_due" : "active";
     return {
-      id: p.id, email: p.email, plan: (s?.plan ?? "none") as Plan, videos: count.get(p.id) ?? 0,
+      id: p.id, email: p.email, plan: (s?.plan ?? "none") as Plan, mrr: monthly(s), videos: count.get(p.id) ?? 0,
       spend: Math.round((spend.get(p.id) ?? 0) * 100) / 100, status, joined: String(p.created_at).slice(0, 10), strikes: p.upload_strikes,
     };
   });
@@ -75,12 +92,12 @@ export async function getOverview(): Promise<Overview> {
   const [users, failed, usage, today, intros] = await Promise.all([
     getUsers(),
     getFailedPosts(5),
-    sb.from("ai_usage").select("cost_usd,created_at").gte("created_at", since.toISOString()).limit(CAP),
+    paged((a, b) => sb.from("ai_usage").select("cost_usd,created_at").gte("created_at", since.toISOString()).order("id").range(a, b)),
     sb.from("videos").select("id", { count: "exact", head: true }).gte("created_at", since.toISOString()),
     sb.from("ai_jobs").select("id,error,created_at").in("status", ["failed", "nsfw"]).gte("created_at", new Date(Date.now() - 7 * 86_400_000).toISOString()).order("created_at", { ascending: false }).limit(5),
   ]);
   const spendByHour = Array<number>(24).fill(0);
-  for (const u of usage.data ?? []) spendByHour[new Date(u.created_at).getUTCHours()] += Number(u.cost_usd);
+  for (const u of usage) spendByHour[new Date(u.created_at).getUTCHours()] += Number(u.cost_usd);
   return {
     users, failed, spendByHour: spendByHour.map((v) => Math.round(v * 100) / 100), videosToday: today.count ?? 0,
     spendAlert: Number(process.env.AI_DAILY_ALERT_USD) || SPEND_ALERT, kill,
