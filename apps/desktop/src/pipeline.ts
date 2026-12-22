@@ -257,7 +257,7 @@ export async function runBatch(game: GameRef, count: number, signal: AbortSignal
         up({ id: videoId, stage: "scanning", p: 0, trial: isTrial });
         if (!scanned) {
           scanned = true;
-          await quietly("scan", () => scanGame({ ...scan, onProgress: (p) => up({ id: videoId, stage: "scanning", p, trial: isTrial }) }));
+          await quietly("scan", () => scanGame({ ...scan, free: isTrial, onProgress: (p) => up({ id: videoId, stage: "scanning", p, trial: isTrial }) }));
         }
         await quietly("plan", () => planStories({ ...scan, need: vids.length + 2 }));
       }

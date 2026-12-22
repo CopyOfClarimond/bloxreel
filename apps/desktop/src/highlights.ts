@@ -201,12 +201,12 @@ export const scanAllowed = () => store.get(SCAN_OFF_KEY) !== "1";
 export const setScanAllowed = (on: boolean) => store.set(SCAN_OFF_KEY, on ? "0" : "1");
 
 /** Reads the open place and asks the server for its highlights. Null when there is no AI or nothing was found: the video is then made without one. */
-export async function scanGame(a: { mcp: Mcp; api: ScanApi; gameId: string; game: string; onProgress?: (p: number) => void }): Promise<HighlightCache | null> {
+export async function scanGame(a: { mcp: Mcp; api: ScanApi; gameId: string; game: string; free?: boolean; onProgress?: (p: number) => void }): Promise<HighlightCache | null> {
   const up = a.onProgress ?? (() => {});
   const index = await collectIndex(a.mcp, a.game.slice(0, 100), (p) => up(p * 0.2));
   if (!index.scripts.length) return null;
   const print = fingerprint(index), old = loadCache(a.gameId);
-  const same = old?.fingerprint === print ? old : null;
+  const same = old?.fingerprint === print || (a.free && old?.fingerprint === `free:${print}`) ? old : null;
   // Without the script list there is nothing to plan stories from: such a cache is asked about again.
   if (same?.scripts.length) return same;
   const pick = (await a.api({ step: "pick", gameId: a.gameId, index })) as { scripts?: string[]; searches?: string[]; highlights?: unknown[] } | null;
@@ -220,6 +220,8 @@ export async function scanGame(a: { mcp: Mcp; api: ScanApi; gameId: string; game
     return keep(same?.highlights ?? pick.highlights, pick.scripts ?? []);
   }
   if (!pick?.scripts?.length) return null;
+  // Free videos: the stories come from the scripts, the search for rare moments (about $0.50) waits for a paid video.
+  if (a.free) return keep([], pick.scripts, `free:${print}`);
   up(0.35);
   const extra: ScanIndex["hits"] = [];
   // script_grep reads the query as a Luau pattern: escape it, or "Roll(" errors and is swallowed.

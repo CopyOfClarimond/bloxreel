@@ -141,6 +141,15 @@ describe("the scan", () => {
     expect(steps).toEqual(["pick", "highlights"]);
     expect(await scanGame({ mcp, api: async () => ({}), gameId: "g2", game: "G" })).toBeNull();
   });
+  it("free videos skip the search for rare moments once per game version, the first paid one does it", async () => {
+    const steps: string[] = [];
+    const api = async (b: any) => { steps.push(b.step); return b.step === "pick" ? { scripts: ["A.Config"], searches: [] } : { highlights: [H("x", 5)] }; };
+    await scanGame({ mcp, api, gameId: "g9", game: "G", free: true });
+    expect((await scanGame({ mcp, api, gameId: "g9", game: "G", free: true }))!.scripts).toEqual(["A.Config"]);
+    expect(steps).toEqual(["pick"]);
+    expect((await scanGame({ mcp, api, gameId: "g9", game: "G" }))!.highlights).toHaveLength(1);
+    expect(steps).toEqual(["pick", "pick", "highlights"]);
+  });
   it("asks again for a cache without scripts, and keeps what this PC learned", async () => {
     const print = fingerprint(await collectIndex(mcp, "G"));
     saveCache("g4", { fingerprint: print, used: ["x"], scripts: [], plans: [], highlights: [{ ...H("x", 5), verified: false, note: "broken" }] });
