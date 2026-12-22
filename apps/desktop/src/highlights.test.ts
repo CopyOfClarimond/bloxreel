@@ -6,7 +6,7 @@ const H = (id: string, oneIn: number | null, over: Partial<Highlight> = {}): Hig
   id, title: id, whyExciting: "w", oneIn, evidence: { script: "A.B", line: 1, quote: "q" }, whatTheViewerSees: "s", seconds: 2, camera: "game", group: "throws",
   steps: [{ do: "fire_client", remote: "ReplicatedStorage.Net.Event", args: ["Active", [{ $: "recorded", id: "throw", set: { Rarest: true, "Plan.D": 5, At: { $: "serverNow", plus: 1 } } }]] }], ...over,
 });
-const cache = (hs: Highlight[], used: string[] = []): HighlightCache => ({ fingerprint: "f", used, plans: [], scripts: [], highlights: hs.map((h) => ({ ...h, verified: false, note: "" })) });
+const cache = (hs: Highlight[], used: string[] = []): HighlightCache => ({ fingerprint: "f", used, told: [], plans: [], scripts: [], highlights: hs.map((h) => ({ ...h, verified: false, note: "" })) });
 
 describe("pickForVideo", () => {
   const all = [H("time", 10000), H("kraken", null, { group: "kraken" }), H("colossus", 1000), H("secret", 100)];
