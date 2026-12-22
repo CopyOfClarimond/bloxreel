@@ -13,6 +13,7 @@ it("finds the recording of a second, also in the gap between two recordings", ()
 
 it("splits a long take over its recordings and leaves a short one alone", () => {
   expect(splitSpan(recs, { t0: 12, t1: 50, label: "a" })).toEqual([{ t0: 12, t1: 35, label: "a" }, { t0: 36.5, t1: 50, label: "a" }]);
-  expect(splitSpan(recs, { t0: 12, t1: 37, label: "a" })).toEqual([{ t0: 12, t1: 37, label: "a" }]); // the rest is under 2 s
+  expect(splitSpan(recs, { t0: 12, t1: 37, label: "a" })).toEqual([{ t0: 12, t1: 35, label: "a" }]); // the rest is under 2 s
+  expect(splitSpan(recs, { t0: 33.5, t1: 45, label: "a" })).toEqual([{ t0: 36.5, t1: 45, label: "a" }]);
   expect(splitSpan(recs, { t0: 40, t1: 44, label: "b" })).toEqual([{ t0: 40, t1: 44, label: "b" }]);
 });

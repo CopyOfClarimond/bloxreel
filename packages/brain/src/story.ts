@@ -259,7 +259,7 @@ export async function planStory(cfg: BrainConfig, a: StoryInput, o: StoryOpts = 
         log(`critic failed: ${String(e).slice(0, 120)}`);
         return null;
       });
-      if (!v) return unread();
+      if (!v) return kept() ?? unread();
       rejects = v.rejects.map((r) => `rule ${r.rule}, "${r.line}": ${r.fix}`);
       if (rejects.length) {
         // story.goal and the like are notes to ourselves: nobody sees them, so they never sink a paid draft.

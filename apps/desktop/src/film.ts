@@ -22,7 +22,7 @@ export function recAt<R extends Pick<Rec, "startT" | "durS">>(recs: R[], t: numb
 /** A long take is filmed in several recordings: one span per recording, without rests under 2 s (buildMoments drops those). */
 export function splitSpan<S extends { t0: number; t1: number }>(recs: Pick<Rec, "startT" | "durS">[], s: S): S[] {
   const parts = recs.map((r) => ({ ...s, t0: Math.max(s.t0, r.startT), t1: Math.min(s.t1, r.startT + r.durS) })).filter((p) => p.t1 - p.t0 >= 2);
-  return parts.length > 1 ? parts : [s];
+  return parts.length ? parts : [s];
 }
 
 const MAX_S = 150; // longest recording
@@ -263,11 +263,14 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
     };
     /** Is the finished thing in the recordings of this shot, looked at these parts of it? Two tries. */
     const see = async (shot: PlannedShot, p: Played, result: string, ats: number[]) => {
+        // Only this shot's own recordings: the ending of another shot proves nothing.
+        const own = recs.filter((r) => r.startT < p.t1 && r.startT + r.durS > p.t0);
+        if (!own.length) return null;
         const dir = await invoke<string>("work_dir"), paths: string[] = [];
         for (const [n, at] of ats.entries()) {
           const jpg = `${dir}/clips/${uuid()}-${n + 1}.jpg`;
           files.push(jpg);
-          const t = p.t0 + (p.t1 - p.t0) * at, r = recAt(recs, t)!;
+          const t = p.t0 + (p.t1 - p.t0) * at, r = recAt(own, t)!;
           const s = Math.max(0, Math.min(t - r.startT, r.durS - 0.2));
           await invoke("ffmpeg_run", { job: `ff-${uuid()}`, args: ["-y", "-hide_banner", "-loglevel", "error", "-nostats", "-ss", String(s), "-i", r.path, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "6", jpg], totalS: 1 });
           paths.push(jpg);

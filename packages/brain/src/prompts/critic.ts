@@ -8,7 +8,7 @@ REJECT if any answer is yes:
 3. Is any line empty: hype, a request, a promise that something is coming, or a plain description of what the picture already shows? A step name, a label or the game's own on-screen instruction in other words is a plain description. A line that says the premise or an earlier line again in other words is empty too.
 4. Can you not say the goal and the problem after five seconds?
 5. Does any neighbouring pair of lines join only with "and then"? Or does a line before the last one close the story, so you do not want the next one?
-6. Is the result missing, unclear in the picture, or shown before its time?
+6. Is the result missing, unclear in the picture, or shown before its time? One short look at the finished thing in the very first shot is allowed: it is the hook.
 7. Does the premise promise more than the result delivers?
 8. Does the first picture fail to show what the premise names?
 9. Does a line talk about something that is not on screen at that second (a dance, a win, a sign)? Is the most spectacular thing in the frames missing from the video?
