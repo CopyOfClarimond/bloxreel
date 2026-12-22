@@ -212,8 +212,8 @@ export async function planStory(cfg: BrainConfig, a: StoryInput, o: StoryOpts = 
   // The latest draft the critic found true and ended: better than nothing when a rewrite cannot be had.
   let best: { d: Draft; rejects: { rule: number; line: string }[] } | undefined;
   /** Lines were dropped and too few jokes are left: worth one more draft, with this one kept in hand. */
-  const thin = (d: Draft, last: boolean) => {
-    if (last || d.lines.length >= 4) return false;
+  const thin = (d: Draft, last: boolean, dull = false) => {
+    if (last || (d.lines.length >= 4 && !dull)) return false;
     best = { d, rejects: [] };
     return true;
   };
@@ -272,7 +272,9 @@ export async function planStory(cfg: BrainConfig, a: StoryInput, o: StoryOpts = 
         else if (draft > 0 && !untrue.length) {
           const saved = dropDescribing(d, v.rejects);
           if (saved === d) log(`accepted with notes: ${rejects.join(" | ")}`);
-          if (saved === d || !thin(saved, last)) { d = saved; rejects = []; }
+          // Lines that only describe and could not be dropped: also worth one more draft.
+          const dull = saved === d && v.rejects.some((r) => r.rule === 3 && d.lines.some((l) => r.line.includes(l.text)));
+          if (saved === d && !dull || !thin(saved, last, dull)) { d = saved; rejects = []; }
         } else if (last || draft > 0) {
           const saved = untrue.every((t) => /^counter/i.test(t) || d.lines.some((l) => t.includes(l.text) && l.role !== "result")) ? salvage(d, ctx, untrue) : null;
           if (saved) { log(`dropped untrue lines: ${untrue.join(" | ")}`); if (!thin(saved, last)) { d = saved; rejects = []; } }
@@ -287,7 +289,7 @@ export async function planStory(cfg: BrainConfig, a: StoryInput, o: StoryOpts = 
         }
         const without = d.lines.filter((l) => l.text !== v.deleteLine.trim());
         const shorter = { ...d, lines: without };
-        return toRecipe(without.length < d.lines.length && !checkDraft(shorter, ctx).length ? shorter : d, a, f.evidence, experiment);
+        return toRecipe(without.length < d.lines.length && without.length >= 4 && !checkDraft(shorter, ctx).length ? shorter : d, a, f.evidence, experiment);
       }
     }
     log(`draft rejected: ${rejects.join(" | ")}`);

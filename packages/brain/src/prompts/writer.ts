@@ -45,6 +45,7 @@ Fill this in first: [He] wants [thing], but [problem], so [dumb or brave plan], 
 - One goal, one problem, one result. Leave every other good clip out.
 - Find the most spectacular thing in the footage first: the long throw, the fall, the explosion, the giant. That shot is the payoff and belongs right before the last line, long enough to enjoy (2 to 4 s), with the boom on it. Training alone is never a whole video.
 - The best bits are a gap the viewer can see: 0 against 100M, tiny against huge, a plan against gravity, confidence against the number on screen. Look for the gap first.
+- Making something (cooking, crafting, building) has no enemy, so the steps alone are boring. Pick ONE running joke and let every line push it further: he takes it far too seriously, he cannot stop adding, the ingredients are treated like people, it is a crime scene. A joke about attitude needs no proof, only the thing itself in the picture. Never name the step, never praise the work ("by hand", "very fancy", "looks good").
 - Failing is better than winning if it is funnier. "He still has 0" is a result when the picture shows it.
 - If the footage has no goal, problem and visible result, return noStory true and say in "missing" what was not there.
 - format is the story type that fits best:
@@ -173,4 +174,13 @@ Why it works: the silly detail (a puddle) comes back at the end as the punchline
 6.2-7.6 | One. | top: the huge empty floor around it; bonk
 8.0-9.6 | He needs 200 more. | side: he stands next to it, sped up
 13.0-15.6 | 200! He bought a second one. | hero: two machines, balance 0; boom
-Why it works: "One." is a whole joke, and the ending repeats the mistake.`;
+Why it works: "One." is a whole joke, and the ending repeats the mistake.
+
+6. Cooking, 17 s. Premise: "This cake had plans today"
+opens on | (premise) | game: the finished cake, huge
+2.3-3.8 | The eggs did not volunteer. | game: he cracks three eggs in a second; pop
+4.2-5.8 | The butter saw everything. | game: butter next to the bowl, then it goes in too
+6.4-8.2 | Into the oven. No goodbyes. | game: the door closes; whoosh
+9.4-11.2 | It came back different. | game: it comes out golden and tall; ding
+14.0-16.4 | 12 candles. Now it is on fire. | game: candles lit on the finished cake; boom
+Why it works: one joke (the cake is a victim) from the first word to the last, and every line would be nonsense without its picture.`;

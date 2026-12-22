@@ -255,9 +255,11 @@ describe("planStory", () => {
     expect(log).toContain("m1 cameras: 0-2 hero, 2-6 play HUD");
     expect(log).toContain("m1.e2 at 4s: need 40 wins");
   });
-  it("drops a line the critic calls dead", async () => {
-    const r = await planStory(fake(good, { ...pass, deleteLine: "It sinks." }).cfg, input);
-    expect(r!.lines.map((l) => l.text)).not.toContain("It sinks.");
+  it("drops a line the critic calls dead, but never below four lines", async () => {
+    const dead = { ...pass, deleteLine: "It sinks." };
+    const five = { ...good, lines: [...good.lines.slice(0, 3), line("The stone is not sorry.", 9, 2, "attempt", ["p1"]), good.lines[3]!] };
+    expect((await planStory(fake(five, dead).cfg, input))!.lines.map((l) => l.text)).not.toContain("It sinks.");
+    expect((await planStory(fake(good, dead).cfg, input))!.lines).toHaveLength(4);
   });
   it("noStory is null without a critic call; experiments need lessons", async () => {
     const f = fake({ ...good, noStory: true, missing: "no result" });
