@@ -14,6 +14,16 @@ type Action =
   | { kind: "camera"; style: "follow" | "orbit" | "closeup" | "wide" }
   | { kind: "wait"; seconds: number };
 type Rec = { id: string; path: string; startT: number; durS: number };
+/** The recording that runs at this second, or the closest one: between two recordings of a long take nothing is filmed. */
+export function recAt<R extends Pick<Rec, "startT" | "durS">>(recs: R[], t: number): R | undefined {
+  const off = (r: R) => Math.max(r.startT - t, t - r.startT - r.durS, 0);
+  return recs.reduce<R | undefined>((a, b) => (a && off(a) <= off(b) ? a : b), undefined);
+}
+/** A long take is filmed in several recordings: one span per recording, without rests under 2 s (buildMoments drops those). */
+export function splitSpan<S extends { t0: number; t1: number }>(recs: Pick<Rec, "startT" | "durS">[], s: S): S[] {
+  const parts = recs.map((r) => ({ ...s, t0: Math.max(s.t0, r.startT), t1: Math.min(s.t1, r.startT + r.durS) })).filter((p) => p.t1 - p.t0 >= 2);
+  return parts.length > 1 ? parts : [s];
+}
 
 const MAX_S = 150; // longest recording
 const PER_VIDEO_S = 45, GROUP_BASE_S = 60, MAX_GROUP_S = 420;
@@ -21,7 +31,8 @@ const MAX_PLAN_S = 900; // planned stories: setups and repairs take time
 const PLAN_START_S = 20; // free play first: many games hide things until a new player did their first step
 const HOLD_RENEW_MS = 40_000;
 const LONG_TAKE_S = 12; // from here a shot is a whole process
-const SEG_S = 30; // one capture segment
+const SEG_S = 30; // one capture segment: Studio ends every recording here by itself
+const SEG_SWAP_S = 25; // a long take gets a new recording from here, before Studio cuts it off
 const EARLY_S = 75; // may stop here once there are enough strong moments
 const ASK_GAP_S = 4;
 const HIGHLIGHT_AT_S = 16; // the Director shows the place first, then the highlight starts
@@ -208,6 +219,7 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
           const now = (await io.trigger({ do: "hold", seconds: 0 })) === "ok game view";
           open ||= now;
           shut = open && !now ? shut + 1 : 0;
+          if (recording && shut === 0 && dirT() - capStart >= SEG_SWAP_S && end - dirT() > 3) { await stopCap(); await startCap(); }
         }
         await io.trigger({ do: "hold", seconds: 60 });
       },
@@ -249,13 +261,14 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
       }
       return result;
     };
-    /** Is the finished thing in the last recording, looked at these parts of the shot? Two tries. */
-    const see = async (shot: PlannedShot, p: Played, result: string, r: (typeof recs)[number], ats: number[]) => {
+    /** Is the finished thing in the recordings of this shot, looked at these parts of it? Two tries. */
+    const see = async (shot: PlannedShot, p: Played, result: string, ats: number[]) => {
         const dir = await invoke<string>("work_dir"), paths: string[] = [];
         for (const [n, at] of ats.entries()) {
           const jpg = `${dir}/clips/${uuid()}-${n + 1}.jpg`;
           files.push(jpg);
-          const s = Math.max(0, Math.min(p.t0 + (p.t1 - p.t0) * at - r.startT, r.durS - 0.2));
+          const t = p.t0 + (p.t1 - p.t0) * at, r = recAt(recs, t)!;
+          const s = Math.max(0, Math.min(t - r.startT, r.durS - 0.2));
           await invoke("ffmpeg_run", { job: `ff-${uuid()}`, args: ["-y", "-hide_banner", "-loglevel", "error", "-nostats", "-ss", String(s), "-i", r.path, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "6", jpg], totalS: 1 });
           paths.push(jpg);
         }
@@ -269,10 +282,9 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
     };
     /** The ending is looked at while Studio still runs; an ending nobody could check does not count. */
     const look = async (shot: PlannedShot, p: Played, result: string | undefined): Promise<Played> => {
-      const r = recs.at(-1);
-      if (result === undefined || !p.works || !r) return p;
+      if (result === undefined || !p.works || !recs.length) return p;
       try {
-        const v = await see(shot, p, result, r, [0.4, 0.7, 0.95]);
+        const v = await see(shot, p, result, [0.4, 0.7, 0.95]);
         return v?.shown ? p : { ...p, works: false, measured: `the picture does not show it: ${v?.why ?? "nobody could check"}` };
       } catch (e) {
         if (signal.aborted) throw e;
@@ -282,11 +294,10 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
     };
     /** A long take of a making process ends on the finished thing itself. When (Director clock), or null. */
     const endingIn = async (shot: PlannedShot, p: Played, result: string): Promise<number | null> => {
-      const r = recs.at(-1);
-      if (!r || p.t1 - p.t0 < LONG_TAKE_S) return null;
+      if (!recs.length || p.t1 - p.t0 < LONG_TAKE_S) return null;
       const ats = [0.44, 0.52, 0.6, 0.68, 0.76, 0.84, 0.92, 0.98];
       try {
-        const v = await see(shot, p, result, r, ats);
+        const v = await see(shot, p, result, ats);
         return v?.shown ? p.t0 + (p.t1 - p.t0) * ats[(v.best || ats.length) - 1]! : null;
       } catch (e) {
         if (signal.aborted) throw e;
@@ -363,7 +374,7 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
           // a failed step comes back as a StepError, also when Studio is simply closed
           if (story.failed && storyState(filmed, plan.shots.length) === "bad") await studioGone(plan);
           if (storyState(filmed, plan.shots.length) === "good") {
-            spans.push(...mine);
+            spans.push(...mine.flatMap((s) => splitSpan(recs, s)));
             cache!.told = [...cache!.told, plan.premise].slice(-48);
             saveCache(gameId, cache!);
             stories[video] = {

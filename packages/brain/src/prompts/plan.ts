@@ -37,6 +37,8 @@ ${DATA_RULE}
 - "title": what is seen, 2 to 6 words. "whatTheViewerSees": one sentence, only what the code really shows.
 - "seconds": 3 to 50. A whole making process gets as long as it really takes, up to 50 (the edit speeds it up): the shot must not stop before the thing is finished. Count its steps in the code: about 4 seconds each plus the animations, and add 5. The app stops by itself when the game closes the view. A look at a thing gets 3 to 5.
 - A making process is ONE shot from the first step to the finished thing. The app looks for the finished thing near its end first, and only films the last shot when it is not there.
+- At most ONE making process per station and story. After it many games refuse the next one until the first is served, sold or carried away (a full counter, a hand that holds something): read the code for that. For a comparison, show the other thing where it already stands, or start it with an attribute or remote.
+- "setup" also does what the game wants first (open the shop, unlock the station), when the code has a switch for it; a new player may not have done it yet.
 - "setup": gets him there before the camera runs (teleport, set_attribute, wait). "steps": what happens on camera. "cleanup": leaves the station or closes what was opened, so the next shot can start.
 - "expect": "camera" when the game's own camera takes over (a cooking view, a cutscene), "change" when things appear or change, "none" when it is only a look at something that already stands there.
 - "camera": "game" if the game moves the camera itself, else hero, wide, follow or top; then use a "look" step so our camera knows what to film.
