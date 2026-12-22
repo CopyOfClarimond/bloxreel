@@ -36,6 +36,7 @@ ${STORY_TYPES.map((t) => `  - ${t.id}: ${t.name}. Needs ${t.needs}.`).join("\n")
 
 ## First 3 seconds
 - They decide if anyone stays. Show 2 or 3 different pictures in them, all with movement: the thing fans of this genre love most, close up, in strong colors that stand out from each other. Never a menu, a lobby or an empty place.
+- The very first second shows the single best picture of the whole recording, already there at second 0: the biggest, closest, most colorful one. It may be the payoff itself; then keep back only how it came to that.
 - Put one strong sound (hit) at second 0, with the first picture.
 - By second 10 show variety if the frames have it: two or three kinds of the thing the bit is about (other stones, other cars, a bigger size), one fast shot each. They must serve the bit. Never a tour of features.
 - About halfway, cut to one picture nobody expects from this kind of game, if the frames have one. The biggest one stays the payoff.
@@ -81,6 +82,8 @@ ${STORY_TYPES.map((t) => `  - ${t.id}: ${t.name}. Needs ${t.needs}.`).join("\n")
 - shots: startS and endS are seconds inside the moment. Follow the cameras: start and end a shot on camera edges (stay 0.1 s inside), or inside one camera. Never use a HUD camera unless the number on it is the joke.
 - 9 to 18 shots. Shots are 0.8 to 2.2 s. Faster in the build-up (0.7 to 1.1 s), longer for the result (2 to 4 s). Never the same camera name twice in a row. Nothing stands still for more than 2 s.
 - Open on the best picture, not on the beginning: a face, a fall, the huge thing. If the premise names a thing, open on it (an "over" camera shows him and the thing, then crashes into it). Then playing order.
+- When the log says something appears, lands or is placed, start that shot 0.1 to 0.25 s before it. Never show the empty spot first.
+- A line about a logged event plays over a shot of that same moment for its whole time. If the shot is too short for the line, make the shot longer.
 - End on movement and cut right after the punchline can be read. Never end on him standing still.
 - speed: 1 normally; 1.5, 2 or 3 for travel and repetition; 0.5 for one moment only.
 - frame: always "fill" (the picture fills the phone). "wide" only when a sign does not fit, at most once.

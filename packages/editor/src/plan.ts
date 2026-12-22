@@ -158,7 +158,7 @@ export function planEdit(recipe: Recipe, clips: Record<string, ClipInfo>, assets
     totalS, segments, assets, counters, musicFromS,
     hook: block(recipe.hookText, { size: 122, maxLines: 3, accent: GOLD, startS: 0, endS: hookEnd, gapS: 0.05, top: () => HOOK_Y }),
     lines: storyLines(recipe, at, totalS),
-    nameTag: showTag ? block(name, { size: 44, maxLines: 1, color: GOLD, startS: Math.max(0, totalS - TAG_S), endS: totalS + 1, gapS: 0, top: () => PREMISE_Y }) : undefined,
+    nameTag: showTag ? block(name, { size: 88, maxLines: 2, color: GOLD, startS: Math.max(0, totalS - TAG_S), endS: totalS + 1, gapS: 0, top: () => PREMISE_Y }) : undefined,
     flashes: effects.filter((e) => e.id === "boom" || e.id === "hit").map((e) => e.atS),
     sfx: assets.sfxDir ? effects.filter((s) => s.atS < totalS).map((s) => ({ ...s, path: `${assets.sfxDir}${sep}${s.id}.wav` })) : [],
     musicDipAtS: recipe.music.dipAtS === undefined ? undefined : at(recipe.music.dipAtS),

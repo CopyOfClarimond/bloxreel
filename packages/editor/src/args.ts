@@ -141,7 +141,7 @@ function build(plan: EditPlan, outPath: string, profile: Profile, simple: boolea
     filters.push(`[${mix}]${plan.sfx.map((_, i) => `[x${i}]`).join("")}amix=inputs=${plan.sfx.length + 1}:duration=first:normalize=0[ax]`);
     mix = "ax";
   }
-  filters.push(`[${mix}]loudnorm=I=-14:TP=-2:LRA=11,aresample=44100,alimiter=limit=0.75:level=false,atrim=duration=${n(plan.totalS)}[aout]`);
+  filters.push(`[${mix}]loudnorm=I=-14:TP=-2:LRA=11,aresample=176400,alimiter=limit=0.75:level=false,aresample=44100,atrim=duration=${n(plan.totalS)}[aout]`);
 
   args.push(
     "-filter_complex", filters.join(";"),

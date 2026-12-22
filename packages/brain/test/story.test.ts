@@ -85,6 +85,16 @@ it("tidyDraft repairs small slips and leaves big ones", () => {
   expect(tidyDraft(D({ shots: [shot("m1", 0, 8)] }), ctx).shots[0]!.endS).toBe(8);
 });
 
+it("no empty table before the thing appears, no line over another moment", () => {
+  const times = new Map([["m2.e1", 0.6], ["m1.e1", 2.5]]);
+  const t = tidyDraft(D({ shots: [...good.shots.slice(0, 4), shot("m2", 0.1, 1.3), shot("m2", 2, 5)] }), { ...ctx, times });
+  expect([t.shots[4]!.startS, t.shots[4]!.endS]).toEqual([0.35, 1.55]);
+  expect(t.shots[0]).toMatchObject({ startS: 0, endS: 3 }); // the event is too far in: a shot of its own
+  const bad = D({ lines: [good.lines[0], line("Then he wins one.", 6.5, 2, "attempt", ["m2.e1"]), ...good.lines.slice(2)] });
+  expect(checkDraft(bad, { ...ctx, times }).join()).toMatch(/plays over another moment; put it over a shot of m2/);
+  expect(checkDraft(D(), { ...ctx, times })).toEqual([]);
+});
+
 it("tidyDraft opens with a sound, and keeps one the writer already placed", () => {
   expect(tidyDraft(D(), ctx).sfx).toEqual([{ atS: 0, id: "hit" }, { atS: 13.4, id: "hit" }]);
   const early = [{ atS: 1.2, id: "whoosh" }, { atS: 13.4, id: "boom" }];
