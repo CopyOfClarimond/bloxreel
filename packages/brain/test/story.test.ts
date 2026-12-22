@@ -115,7 +115,7 @@ describe("planStory", () => {
     expect(JSON.stringify(f.calls[1].messages)).not.toContain("recentPremises"); // the critic does not see the writer's task
     expect(f.calls[0].opts.timeout).toBeGreaterThan(100_000);
     // cost: Sonnet writes with little thinking, Haiku judges; both prompts stay cached for an hour (a batch is minutes apart)
-    expect([f.calls[0].model, f.calls[0].output_config.effort, f.calls[1].model, f.calls[1].output_config.effort]).toEqual(["claude-sonnet-5-5", "low", "claude-haiku-5-5", "high"]);
+    expect([f.calls[0].model, f.calls[0].output_config.effort, f.calls[1].model, f.calls[1].output_config.effort]).toEqual(["claude-sonnet-5-6", "low", "claude-haiku-5-5", "high"]);
     expect(f.calls.flatMap((c: any) => c.system.map((b: any) => b.cache_control.ttl))).toEqual(["1h", "1h", "1h"]);
   });
   it("prompts are byte-stable across games and every system block is cached", async () => {

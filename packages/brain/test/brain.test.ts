@@ -36,7 +36,9 @@ describe("call helper", () => {
   it("cost math per model and onUsage", async () => {
     const u = { inputTokens: 1e6, outputTokens: 1e6, cacheReadTokens: 1e6, cacheWriteTokens: 1e6 };
     expect(costUsd(u)).toBeCloseTo(4 + 20 + 0.2 + 5);
-    expect(costUsd(u, DIRECTOR_MODEL)).toBeCloseTo(0.1 + 0.5 + 0.01 + 0.125);
+    expect(costUsd(u, DIRECTOR_MODEL)).toBeCloseTo(0.5 + 2.5 + 0.05 + 0.625); // over 100,000 prompt tokens
+    const short = { inputTokens: 3e4, outputTokens: 3e4, cacheReadTokens: 3e4, cacheWriteTokens: 3e4 };
+    expect(costUsd(short, DIRECTOR_MODEL)).toBeCloseTo((3e4 * (0.1 + 0.5 + 0.01 + 0.125)) / 1e6, 8);
     expect(costUsd(u, WRITER_MODEL)).toBeCloseTo(2 + 10 + 0.1 + 2.5);
     expect(costUsd({ ...u, cacheWrite1hTokens: 1e6 }, WRITER_MODEL)).toBeCloseTo(2 + 10 + 0.1 + 4); // an hour in the cache costs 2x input
     const seen: Usage[] = [];

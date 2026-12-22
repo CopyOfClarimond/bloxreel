@@ -1,0 +1,101 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { parseWeek, runWeek } from "./batch";
+
+const root = fileURLToPath(new URL("../../../", import.meta.url));
+const game = { name: "Sushi Game", genre: "tycoon", description: "Make sushi", mechanics: [], currencies: [], rarityWords: [] };
+const week = (dir: string) => ({
+  batch: "test-week", game, footageDir: dir,
+  videos: ["first", "second"].map((id) => ({ id, music: "funny-1", sources: [{ file: "x.mp4", cropTop: 0.1 }] })),
+});
+
+function fake(judge: () => boolean) {
+  const stories: string[] = [];
+  let watches = 0;
+  const premises = ["This roll fights back", "Knife meets big roll", "The roll will not quit", "A slow knife day"];
+  const create = async (p: any) => {
+    const has = p.output_config.format.schema.properties;
+    const asked = JSON.stringify(p.messages);
+    let out: unknown;
+    if (has.events) watches++;
+    if (has.events) out = { events: [{ atS: 10, kind: "action", strength: 0.8, text: "cuts the roll" }] };
+    else if (has.noStory) {
+      const ev = /(m\d+\.e1) at/.exec(asked)![1]!;
+      const shot = (moment: string) => ({ moment, startS: 0, endS: 2, speed: 1, frame: "fill", focusX: 0.5, focusY: 0.5, zoom: 1, freezeEndS: 0 });
+      const line = (text: string, atS: number, role: string) => ({ text, atS, durS: 2, role, evidence: [ev] });
+      stories.push(asked);
+      out = {
+        noStory: false, missing: "", format: "progression", story: { goal: "cut", obstacle: "slow", result: "done" },
+        premise: { text: premises[stories.length - 1], evidence: ["m1.f1"] },
+        shots: ["m1", "m2", "m3", "m4", "m5", "m1", "m2"].map(shot),
+        lines: [line("This roll looks huge.", 2.5, "goal"), line("So he starts cutting.", 5, "attempt"), line("The knife is slow.", 7.3, "obstacle"), line("Cut clean through.", 11.2, "result")],
+        resultAtS: 11, dipAtS: 10, sfx: [{ atS: 11, id: "hit" }], energy: "mid", otherPremises: [], counters: [],
+      };
+    } else if (has.rejects) out = { rejects: [], retell: "ok", swipeSecond: -1, bestPremise: "", deleteLine: "", pass: true };
+    else if (has.youtubeTitle) out = { youtubeTitle: "Roll", youtubeDescription: "A roll.", tiktokCaption: "A roll.", instagramCaption: "A roll.", hashtags: ["sushi"] };
+    else out = { problems: judge() ? [] : [{ atS: 0, what: "first picture is empty", fix: "start on the roll", blocking: true }] };
+    return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(out) }], usage: { input_tokens: 10, output_tokens: 10 } };
+  };
+  return { client: { messages: { create } }, stories, watches: () => watches };
+}
+
+it("parseWeek rejects duplicate ids and unknown music", () => {
+  const w = week("d");
+  expect(parseWeek(JSON.stringify(w)).videos).toHaveLength(2);
+  expect(() => parseWeek(JSON.stringify({ ...w, videos: [w.videos[0], w.videos[0]] }))).toThrow(/same id/);
+  expect(() => parseWeek(JSON.stringify({ ...w, videos: [{ ...w.videos[0], music: "nope" }] }))).toThrow(/manifest/);
+});
+
+describe.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)("runWeek", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "bloxreel-batch-"));
+  beforeAll(() => {
+    process.env.BLOXREEL_COSTS = join(tmp, "costs.jsonl");
+    const r = spawnSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=20", "-f", "lavfi", "-i", "sine=d=20", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", join(tmp, "x.mp4")]);
+    expect(r.status).toBe(0);
+  }, 60_000);
+  afterAll(() => { delete process.env.BLOXREEL_COSTS; rmSync(tmp, { recursive: true, force: true }); });
+  const run = (outDir: string, f: ReturnType<typeof fake>, extra = {}) => runWeek({ week: week(tmp), root, outDir, client: f.client, log: () => {}, ...extra });
+
+  it("makes one, then the rest, without touching the first", async () => {
+    const out = join(tmp, "a"), f = fake(() => true);
+    expect(await run(out, f, { count: 1 })).toEqual({ failed: [] });
+    const first = join(out, "test-week", "01-first.mp4"), before = statSync(first).mtimeMs;
+    expect(existsSync(join(out, "test-week", "02-second.mp4"))).toBe(false);
+    expect(await run(out, f)).toEqual({ failed: [] });
+    expect(statSync(first).mtimeMs).toBe(before);
+    expect(existsSync(join(out, "test-week", "02-second.txt"))).toBe(true);
+    expect(existsSync(join(out, "test-week", "work", "first"))).toBe(false);
+  }, 600_000);
+
+  it("uses the event log beside the footage instead of watching, and tells the writer the brief", async () => {
+    const out = join(tmp, "c"), f = fake(() => true), w = week(tmp), side = join(tmp, "x.events.json");
+    const ev = (atS: number, text: string) => ({ atS, kind: "rarity_popup", strength: 1, text });
+    writeFileSync(side, JSON.stringify({ events: [ev(1, "too early"), ev(13, "golden roll; very rare")] }));
+    const videos = [{ ...w.videos[0]!, brief: "Show the golden roll", sources: [{ file: "x.mp4", fromS: 3 }, { file: "x.mp4" }] }];
+    try {
+      expect(await runWeek({ week: { ...w, videos }, root, outDir: out, client: f.client, log: () => {} })).toEqual({ failed: [] });
+      expect(f.watches()).toBe(0);
+      expect(f.stories[0]).toContain("Show the golden roll");
+      const state = JSON.parse(readFileSync(join(out, "test-week", "batch.json"), "utf8"));
+      expect(state.videos.first.watched.clips).toEqual([[ev(10, "golden roll, very rare")], [ev(1, "too early"), ev(13, "golden roll, very rare")]]);
+      writeFileSync(side, "{");
+      expect(await runWeek({ week: { ...w, videos }, root, outDir: out, client: f.client, redo: "first", log: () => {} })).toEqual({ failed: ["first"] });
+    } finally {
+      rmSync(side);
+    }
+  }, 600_000);
+
+  it("gives up after two failed checks and still makes the other video", async () => {
+    const out = join(tmp, "b");
+    let n = 0;
+    const f = fake(() => ++n > 2);
+    expect(await run(out, f)).toEqual({ failed: ["first"] });
+    expect(f.stories[1]).toContain("first picture is empty -> start on the roll");
+    expect(existsSync(join(out, "test-week", "work", "first", "rejected.mp4"))).toBe(true);
+    expect(existsSync(join(out, "test-week", "02-second.mp4"))).toBe(true);
+  }, 600_000);
+});

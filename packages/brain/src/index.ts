@@ -134,3 +134,4 @@ export function createBrain(cfg: BrainConfig) {
 }
 export * from "./study";
 export * from "./scan";
+export * from "./footage";
