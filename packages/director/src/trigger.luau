@@ -357,20 +357,26 @@ elseif kind == "prompt" then
 		return "error: no prompt"
 	end
 	local prompt, pos, best = nil, nil, math.huge
-	for _, d in ipairs(workspace:GetDescendants()) do
-		if d:IsA("ProximityPrompt") and d.Enabled
-			and (not name or d.Name == name or d.Parent.Name == name)
-			and (not at or d == at or d.Parent == at)
-			and (not want or string.lower(d.ActionText) == want or string.lower(d.ObjectText) == want)
-		then
-			local p = d.Parent
-			local where = (p:IsA("Attachment") and p.WorldPosition) or (p:IsA("BasePart") and p.Position) or (p:IsA("Model") and p:GetPivot().Position)
-			local m = where and (where - root.Position).Magnitude
-			if m and m < best then
-				prompt, pos, best = d, where, m
+	local t0 = os.clock()
+	repeat -- a place that is still opening has no prompt yet
+		for _, d in ipairs(workspace:GetDescendants()) do
+			if d:IsA("ProximityPrompt") and d.Enabled
+				and (not name or d.Name == name or d.Parent.Name == name)
+				and (not at or d == at or d.Parent == at)
+				and (not want or string.lower(d.ActionText) == want or string.lower(d.ObjectText) == want)
+			then
+				local p = d.Parent
+				local where = (p:IsA("Attachment") and p.WorldPosition) or (p:IsA("BasePart") and p.Position) or (p:IsA("Model") and p:GetPivot().Position)
+				local m = where and (where - root.Position).Magnitude
+				if m and m < best then
+					prompt, pos, best = d, where, m
+				end
 			end
 		end
-	end
+		if not prompt then
+			task.wait(0.25)
+		end
+	until prompt or os.clock() - t0 > 6
 	if not prompt or denied(prompt:GetFullName()) or denied(prompt.ActionText) or denied(prompt.ObjectText) then
 		return "error: no prompt"
 	end
