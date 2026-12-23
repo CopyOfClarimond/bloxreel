@@ -94,13 +94,14 @@ describe("credits", () => {
     await expect(reserve(await uuid())).rejects.toThrow(/blocked/);
   });
 
-  it("a refund after the month is over: only past plain reservation, on the running plan or its own 35 days, once", async () => {
+  it("a refund after the month is over: only with a recipe, on the running plan or its own 35 days, once", async () => {
     const g = await newGame(db, u);
     const make = async (status: string) => (await svc("insert into videos(user_id, game_id, type, status) values ($1,$2,'progression',$3) returning id", [u, g, status]))[0].id as string;
     const refund = async (v: string) => (await svc("select refund_video($1) as r", [v]))[0].r;
     await grant(3, "plan", "old", days(1));
-    const [unused, filmed, late] = [await make("reserved"), await make("uploading"), await make("uploading")];
+    const [unused, filmed, late] = [await make("uploading"), await make("uploading"), await make("uploading")];
     for (const v of [unused, filmed, late]) await reserve(v);
+    await svc("update videos set recipe = '{}' where id in ($1, $2)", [filmed, late]); // a started upload alone can be faked
     await svc("update credit_ledger set expires_at = now() - interval '1 minute' where ref = 'old'");
     expect(await refund(unused)).toBe(true);
     expect(await balance()).toEqual({}); // no rolling over

@@ -1,8 +1,10 @@
 import "server-only";
 import * as Sentry from "@sentry/nextjs";
-import { anthropicClient, createBrain, type DirectorAction, type DirectorInput, type StoryInput, type Usage } from "@bloxreel/brain";
-import { AI_CAPS_USD, LIMITS, type Recipe } from "@bloxreel/shared";
+import { anthropicClient, createBrain, type DirectorAction, type DirectorInput, type TalkInput, type Usage } from "@bloxreel/brain";
+import { type Recipe } from "@bloxreel/shared";
 import { isDemo } from "@/lib/env";
+import { holdBudget } from "./budget";
+import { canSpeak } from "./voice";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 
 // Single integration point for jobs and the AI brain. Routes call only these functions.
@@ -32,21 +34,8 @@ export async function enqueue(jobName: string, payload: Record<string, unknown>,
   if (!res.ok) throw new Error(`enqueue ${jobName} failed: ${res.status}`);
 }
 
-type Db = NonNullable<ReturnType<typeof createAdminSupabase>>;
-// Booked before each call, so calls sent at the same time cannot all spend the same dollars.
-const HOLD_USD = { plan: 0.15, director: 0.02 };
-
-async function holdBudget(db: Db, step: keyof typeof HOLD_USD, userId: string, videoId: string): Promise<{ hold_id: number; left_usd: number } | null> {
-  const { data, error } = await db.rpc("ai_hold", {
-    p_user: userId, p_video: videoId, p_hold: HOLD_USD[step], p_video_cap: LIMITS.agentMaxUsdPerVideo, p_caps: AI_CAPS_USD,
-    p_day_cap: 2 * (Number(process.env.AI_DAILY_ALERT_USD) || LIMITS.aiDailyAlertUsd),
-  });
-  if (error) throw new Error(`ai_hold: ${error.message}`); // no AI without a budget check; callers have a no-AI answer
-  return data?.[0] ?? null;
-}
-
 type Steps = {
-  plan: { input: StoryInput; output: Recipe };
+  plan: { input: TalkInput; output: Recipe };
   director: { input: DirectorInput; output: { action: DirectorAction; plan: string } };
 };
 
@@ -79,7 +68,7 @@ export async function runBrain<K extends keyof Steps>(step: K, input: Steps[K]["
   };
   const brain = createBrain({ client: anthropicClient(apiKey), budget: { leftUsd: Number(hold.left_usd) }, onUsage });
   try {
-    return step === "plan" ? await brain.planStory(input as StoryInput) as Steps[K]["output"] | null : await brain.nextDirectorAction(input as DirectorInput) as Steps[K]["output"];
+    return step === "plan" ? await (canSpeak() ? brain.planTalk : brain.planStory)(input as TalkInput) as Steps[K]["output"] | null : await brain.nextDirectorAction(input as DirectorInput) as Steps[K]["output"];
   } finally {
     await Promise.all(writes);
     const { error } = await db.from("ai_usage").delete().eq("id", hold.hold_id); // after the real cost is in: never a moment with neither

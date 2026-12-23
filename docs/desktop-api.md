@@ -19,6 +19,9 @@ Res: `{ "status": "pending" | "slow_down" | "expired" | "denied" }` or `{ "statu
 `slow_down`: wait longer. Approved is returned once; store the token in the OS keychain.
 
 ## Device-token routes
+### POST /api/device/sign-out
+Req: `{}`. Ends this token on the server. The app forgets it locally even when this call fails.
+
 ### POST /api/me
 Req: `{}`
 Res: `{ "email": string, "plan": "cheap" | "pro" | "studio" | null, "credits": number, "freeVideos": number, "games": [{ "id": uuid, "name": string, "placeId": number | null, "universeId": number, "perDay": number, "times": string[] }] }`
@@ -83,7 +86,7 @@ Req (max 3.5 MB):
 - `facts`?: `{ "stats": [{ "name": string(<=40), "from": string(<=40) | number, "to": string(<=40) | number }] (max 40, the first 20 are used), "seconds": number 0-3600 }`
 - `clipIds`?: uuid[] (max 20, demo mode only)
 
-Res: `{ "recipe": Recipe, "isTrial": boolean }`. Recipe is the shared version 2 Recipe (`packages/shared/src/recipe.ts`). Every `shots[].clipId` is a `clip.id` you uploaded; `startS`/`endS` are seconds inside that clip file (max 8 s per shot); `lines`, `sfx` and `music.dipAtS` are seconds on the finished video. `music.trackId` is an id from `assets/music/manifest.json`. When the AI finds no story or is down, the answer is a plain edit built from the facts, not an error.
+Res: `{ "recipe": Recipe, "isTrial": boolean, "voice"?: string }`. `voice` is the recorded talk (mp3, base64), only with `isTrial: false` and a recipe that has `spoken`. Recipe is the shared version 2 Recipe (`packages/shared/src/recipe.ts`). Every `shots[].clipId` is a `clip.id` you uploaded; `startS`/`endS` are seconds inside that clip file (max 8 s per shot, longer only in a recipe with a `style`); `lines`, `sfx` and `music.dipAtS` are seconds on the finished video. `music.trackId` is an id from `assets/music/manifest.json`. When the AI finds no story or is down, the answer is a plain edit built from the facts, not an error.
 - `isTrial: true`: the server renders it (the clean master never reaches the PC). Poll `videos/status`.
 - `isTrial: false`: render locally with the recipe, then `uploads/start` with `kind: "final"`.
 

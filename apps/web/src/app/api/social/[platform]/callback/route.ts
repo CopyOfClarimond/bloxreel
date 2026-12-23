@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { publicEnv } from "@/lib/env";
+import { limit } from "@/lib/ratelimit";
 import { unavailable } from "@/lib/server/guard";
 import { ensureProfile, platformFromUrl, syncAccounts, zernio } from "@/lib/server/oauth";
 import { createAdminSupabase } from "@/lib/supabase/admin";
@@ -22,6 +23,8 @@ export async function GET(req: Request): Promise<Response> {
 
     const user = (await (await createServerSupabase())?.auth.getUser())?.data.user;
     if (!user) return NextResponse.redirect(new URL("/login", publicEnv.NEXT_PUBLIC_SITE_URL));
+
+    if (!(await limit("socialConnect", user.id)).ok) return back("error=failed");
 
     const set = (await cookies()).get("bx_set")?.value === "2" ? 2 : 1; // set by the connect route; the plan is checked again in syncAccounts
     const connected = await syncAccounts(db, zc, user.id, await ensureProfile(db, zc, user.id), { platform, set });

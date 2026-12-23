@@ -54,7 +54,7 @@ fn entry() -> Result<keyring::Entry, String> {
 
 /// The only server routes the app may call (docs/desktop-api.md). Exact match, all POST.
 const ROUTES: &[&str] = &[
-    "/api/device/start", "/api/device/poll", "/api/me", "/api/videos/reserve", "/api/videos/refund", "/api/videos/recipe",
+    "/api/device/start", "/api/device/poll", "/api/device/sign-out", "/api/me", "/api/videos/reserve", "/api/videos/refund", "/api/videos/recipe",
     "/api/agent/step", "/api/games/scan", "/api/uploads/start", "/api/uploads/complete", "/api/uploads/abort", "/api/videos/status",
 ];
 
@@ -66,7 +66,7 @@ pub async fn request(st: &ApiState, path: &str, body: Option<Value>, auth: bool)
     let mut rb = st.client.post(format!("{}{}", st.base, path)).json(&body.unwrap_or_else(|| json!({})));
     rb = rb.header("X-Install-Id", &st.install_id);
     if path == "/api/videos/recipe" || path == "/api/games/scan" {
-        rb = rb.timeout(std::time::Duration::from_secs(300)); // the AI reads the game, or writes and checks the story
+        rb = rb.timeout(std::time::Duration::from_secs(900)); // the AI reads the game, or writes and checks the story; the test kit also fetches the voice once
     }
     if auth {
         rb = rb.bearer_auth(st.token().ok_or("signed_out")?);
@@ -124,9 +124,10 @@ pub async fn device_poll(st: State<'_, ApiState>, device_code: String) -> Result
     Ok(status)
 }
 
-// shortcut: sign-out only forgets the token locally; a server-side revoke route is not specified yet.
+/// Ends the token on the server too. Without internet the PC still forgets it.
 #[tauri::command]
-pub fn sign_out(st: State<'_, ApiState>) -> Result<(), String> {
+pub async fn sign_out(st: State<'_, ApiState>) -> Result<(), String> {
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), request(&st, "/api/device/sign-out", None, true)).await;
     st.forget_token()
 }
 

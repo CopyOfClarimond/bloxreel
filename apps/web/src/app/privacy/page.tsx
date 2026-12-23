@@ -16,6 +16,7 @@ const SERVICES: [string, string][] = [
   ["Cloudflare", "stores clips and videos (R2) and checks that sign-ins come from people, not bots (Turnstile)."],
   ["Trigger.dev", "runs our background jobs: checking videos, making the free videos, posting on schedule, collecting stats and sending emails."],
   ["Anthropic (Claude)", "the AI that steers the filming, plans the edit, writes titles and captions and studies your stats. See section 4."],
+  ["ElevenLabs", "speaks the text of videos with a voice. It gets only the sentences that are said in the video."],
   ["Higgsfield", "makes AI video intros. Used only for videos with an AI intro on the Pro and Studio plans."],
   ["Zernio", "connects your TikTok, YouTube and Instagram accounts, holds the access they give, posts your videos and reads their stats for us."],
   ["YouTube (Google), TikTok and Instagram (Meta)", "receive the videos, titles and captions you post. Their own privacy policies apply there."],
@@ -61,7 +62,7 @@ export default function PrivacyPage() {
       <h2>4. AI</h2>
       <p>
         To plan a video we send Anthropic a few small still pictures from each clip, the notes about what happened, your game&apos;s public
-        details and what worked before. To write captions and study results we send text and numbers. A video with an AI intro also sends one picture and a short text about the scene to Higgsfield, which runs the Kling video model. We do not send your email address or payment details to either of them. AI makes mistakes, so you can check
+        details and what worked before. To write captions and study results we send text and numbers. A video with an AI intro also sends one picture and a short text about the scene to Higgsfield, which runs the Kling video model. For a video with a voice, ElevenLabs gets the sentences to speak; the voice is made by AI and we tell the platforms so when we post. We do not send your email address or payment details to any of them. AI makes mistakes, so you can check
         and change every video and caption before it is posted, unless you turn on autopilot.
       </p>
 

@@ -46,6 +46,8 @@ if ($Launch) {
     @{ Name = "PADDLE_PRICE_PACK30";             Where = "Paddle > Catalog > 30-video pack price id"; Starts = "pri_" },
     @{ Name = "PADDLE_PRICE_PACK90";             Where = "Paddle > Catalog > 90-video pack price id"; Starts = "pri_" },
     @{ Name = "ANTHROPIC_API_KEY";               Where = "console.anthropic.com > API Keys (sk-ant-...)"; Starts = "sk-ant-" },
+    @{ Name = "ELEVENLABS_API_KEY";              Where = "elevenlabs.io > Developers > API Keys (Starter plan or higher)"; Starts = "" },
+    @{ Name = "ELEVENLABS_VOICE_ID";             Where = "elevenlabs.io > Voices > My Voices > ... > Copy voice ID (not a Default voice)"; Starts = "" },
     @{ Name = "HIGGSFIELD_KEY";                  Where = "Higgsfield > API > key"; Starts = "" },
     @{ Name = "HIGGSFIELD_SECRET";               Where = "Higgsfield > API > secret"; Starts = "" },
     @{ Name = "TRIGGER_PROJECT_REF"; Where = "Trigger.dev > Project settings > Project ref (proj_...)"; Starts = "proj_" },

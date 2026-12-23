@@ -89,7 +89,7 @@ export async function publishPost(d: Deps, postId: string, runId: string): Promi
         title: post.title || (post.caption ?? "").slice(0, 100), // YouTube refuses an empty title
         description: post.caption ?? undefined,
         tags: post.hashtags,
-        isAi: video.hasAi,
+        isAi: video.hasAi || !!(video.recipe as { spoken?: unknown } | null)?.spoken, // a made voice is AI content too
       },
       opts: toPublishOpts(post.platformOpts),
       // Same key on every retry of this post, so a lost response never double-posts. A new key only after a confirmed failure.

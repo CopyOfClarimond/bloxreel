@@ -7,6 +7,7 @@ import {
   GetObjectCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
+  PutObjectCommand,
   S3Client,
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
@@ -82,6 +83,20 @@ export async function completeMultipart(key: string, uploadId: string, parts: { 
     // Already completed by an earlier try whose answer got lost; headSize right after proves the file is there.
     if ((e as Error)?.name !== "NoSuchUpload") throw e;
   }
+}
+
+export async function putObject(key: string, body: Buffer, contentType: string) {
+  const r = s3();
+  if (!r) throw new Error("storage is not configured");
+  await r.s3.send(new PutObjectCommand({ Bucket: r.bucket, Key: key, Body: body, ContentType: contentType }));
+}
+
+export async function getObject(key: string, maxBytes: number): Promise<Buffer> {
+  const r = s3();
+  if (!r) throw new Error("storage is not configured");
+  const o = await r.s3.send(new GetObjectCommand({ Bucket: r.bucket, Key: key }));
+  if (!o.Body || (o.ContentLength ?? 0) > maxBytes) throw new Error("stored file is empty or too big");
+  return Buffer.from(await o.Body.transformToByteArray());
 }
 
 export async function headSize(key: string): Promise<number | null> {

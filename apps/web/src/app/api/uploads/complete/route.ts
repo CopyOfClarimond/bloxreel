@@ -65,7 +65,15 @@ export const POST = desktopRoute({
     }
     const clip = body.clip!;
     const { error } = await db.from("moments").insert({ id: clip.id, video_id: k.videoId, user_id: userId, clip_key: body.key, start_s: clip.startS, end_s: clip.endS, signals: clip.signals ?? [], heuristic_score: clip.score ?? null, note: clip.note ?? null });
-    if (error && error.code !== "23505") throw new Error(`moments insert: ${error.message}`);
+    if (error?.code === "23505") {
+      // The first answer got lost: fine. The same id for another file: nothing would ever delete that file, so it goes now.
+      const { data: had, error: hadError } = await db.from("moments").select("clip_key").eq("id", clip.id).maybeSingle();
+      if (hadError) throw new Error(`moments read: ${hadError.message}`);
+      if (had?.clip_key !== body.key) {
+        await deleteObject(body.key);
+        return fail(409, "This clip id is already used");
+      }
+    } else if (error) throw new Error(`moments insert: ${error.message}`);
     return Response.json({ ok: true });
   },
 });

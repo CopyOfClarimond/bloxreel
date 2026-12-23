@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,13 +81,15 @@ describe.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)("runWeek", () =>
     expect(r.status).toBe(0);
   }, 60_000);
   afterAll(() => { delete process.env.BLOXREEL_COSTS; rmSync(tmp, { recursive: true, force: true }); });
+  /** The file name ends with what the video cost. */
+  const made = (out: string, name: string) => readdirSync(join(out, "test-week")).find((f) => f.startsWith(`${name} $`) && /\$\d+\.\d\d\.mp4$/.test(f));
   const run = (outDir: string, f: ReturnType<typeof fake>, extra = {}) => runWeek({ week: week(tmp), root, outDir, client: f.client, log: () => {}, ...extra });
 
   it("makes one, then the rest, without touching the first", async () => {
     const out = join(tmp, "a"), f = fake();
     expect(await run(out, f, { count: 1 })).toEqual({ failed: [], look: [] });
-    const first = join(out, "test-week", "01-first.mp4"), before = statSync(first).mtimeMs;
-    expect(existsSync(join(out, "test-week", "02-second.mp4"))).toBe(false);
+    const first = join(out, "test-week", made(out, "01-first")!), before = statSync(first).mtimeMs;
+    expect(!!made(out, "02-second")).toBe(false);
     expect(await run(out, f)).toEqual({ failed: [], look: [] });
     expect(statSync(first).mtimeMs).toBe(before);
     expect(existsSync(join(out, "test-week", "02-second.txt"))).toBe(true);
@@ -123,9 +125,9 @@ describe.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)("runWeek", () =>
     expect(f.stories[1]).toContain("first picture is empty -> start on the roll");
     expect(JSON.parse(f.stories[1]!)).toHaveLength(3);
     expect(steps(out)).toEqual(["full", "story"]);
-    expect(existsSync(join(out, "test-week", "01-first.needs-a-look.mp4"))).toBe(true);
+    expect(!!made(out, "01-first.needs-a-look")).toBe(true);
     expect(existsSync(join(out, "test-week", "01-first.needs-a-look.txt"))).toBe(true);
-    expect(existsSync(join(out, "test-week", "02-second.mp4"))).toBe(true);
+    expect(!!made(out, "02-second")).toBe(true);
     const asked = f.asks.length;
     expect(await run(out, f)).toEqual({ failed: [], look: [] });
     expect(f.asks).toHaveLength(asked);
@@ -145,7 +147,7 @@ describe.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)("runWeek", () =>
     expect(await run(out, f, { client })).toEqual({ failed: [], look: ["first"] });
     expect(f.count("story")).toBe(2);
     expect(stateOf(out).first.error).toMatch(/stopped at the \$0\.25 limit, spent \$0\.19/);
-    expect(existsSync(join(out, "test-week", "02-second.mp4"))).toBe(true);
+    expect(!!made(out, "02-second")).toBe(true);
     await expect(run(out, f, { client, redo: "first" })).rejects.toThrow(/cannot be redone/);
     // Only the owner's own redo gets a fresh $0.25, and it says so.
     const said: string[] = [];
@@ -199,7 +201,7 @@ describe.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)("runWeek", () =>
       await run(out, f, { rerender: "first" });
       const s = JSON.parse(readFileSync(join(out, "test-week", "batch.json"), "utf8")).videos.first;
       expect(f.asks).toEqual([]);
-      expect([s.status, s.byHand, existsSync(s.file), existsSync(join(out, "test-week", "01-first.needs-a-look.mp4"))]).toEqual(["done", true, true, false]);
+      expect([s.status, s.byHand, existsSync(s.file), !!made(out, "01-first.needs-a-look")]).toEqual(["done", true, true, false]);
       await expect(run(out, f, { rerender: "second" })).rejects.toThrow(/no saved recipe/);
     } finally { rmSync(out, { recursive: true, force: true }); }
   }, 120_000);

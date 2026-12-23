@@ -1,6 +1,6 @@
 import { escapeDrawtext, escapeFilterPath } from "./escape";
 import type { SfxId } from "@bloxreel/shared";
-import { FPS, STROKE, WIDE } from "./plan";
+import { END_BUTTON, FPS, STROKE, WIDE } from "./plan";
 import type { EditPlan, Profile, Rect, Segment, TextBlock } from "./types";
 
 // Only filters of an LGPL ffmpeg build are used here (the Windows app ships one): no eq, boxblur, geq or perspective.
@@ -37,11 +37,13 @@ function frameTo(seg: Segment, W: number, H: number, still: boolean): string {
     `zoompan=z='${zoom}':x='${at(seg.zoom.x, "iw", 71)}':y='${at(seg.zoom.y, "ih", 59)}':d=1:s=${W}x${H}:fps=${FPS}`;
 }
 
-function videoChain(seg: Segment, i: number, W: number, H: number, still: boolean): string[] {
+function videoChain(seg: Segment, i: number, W: number, H: number, still: boolean, whip = false): string[] {
   // Clone past the end covers the freeze and a clip that is a frame short; trim then makes the length exact.
   const tail = `tpad=stop_mode=clone:stop_duration=${n(seg.durS)},trim=end_frame=${Math.round(seg.durS * FPS)},setpts=N/${FPS}/TB,format=yuv420p[v${i}]`;
   const head = `[${i}:v]setpts=(PTS-STARTPTS)/${seg.speed},fps=${FPS}`;
-  if (!seg.backdrop) return [`${head},${frameTo(seg, W, H, still)},${tail}`];
+  // A smear of three frames on both sides of a cut reads as one fast swing of the camera.
+  const smear = whip ? `gblur=sigma=${Math.round(W / 16)}:sigmaV=0.1:enable='lt(t,0.1)${seg.durS > 0.5 ? `+gt(t,${n(seg.durS - 0.1)})` : ""}',` : "";
+  if (!seg.backdrop) return [`${head},${frameTo(seg, W, H, still)},${smear}${tail}`];
   const small = Math.round(W / 20) * 2, smallH = Math.round((small * 16) / 18) * 2;
   const fh = Math.round(W / WIDE / 2) * 2, edge = Math.max(2, Math.round((W * 6) / 1080));
   return [
@@ -70,7 +72,8 @@ function joinLines(b: TextBlock): TextBlock {
 
 export function buildFfmpegArgs(plan: EditPlan, outPath: string, profile: Profile): string[] {
   const full = build(plan, outPath, profile, false);
-  return full.join(" ").length < MAX_COMMAND ? full : build(plan, outPath, profile, true);
+  // render() hands the long graph of a talk video over in a file.
+  return plan.plain?.talk || full.join(" ").length < MAX_COMMAND ? full : build(plan, outPath, profile, true);
 }
 function build(plan: EditPlan, outPath: string, profile: Profile, simple: boolean): string[] {
   const master = profile === "master";
@@ -83,10 +86,19 @@ function build(plan: EditPlan, outPath: string, profile: Profile, simple: boolea
 
   plan.segments.forEach((s, i) => {
     args.push("-ss", n(s.inS), "-t", n(s.outS - s.inS), "-i", s.path);
-    filters.push(...videoChain(s, i, W, H, simple), audioChain(s, i));
+    filters.push(...videoChain(s, i, W, H, simple || (!!plan.plain && !plan.plain.talk), plan.plain?.talk?.whip), audioChain(s, i));
   });
   let next = plan.segments.length;
-  filters.push(`${plan.segments.map((_, i) => `[v${i}][a${i}]`).join("")}concat=n=${plan.segments.length}:v=1:a=1[vc][ac]`);
+  if (plan.endCard) {
+    // Flat, and only our own shapes: a loud colour, the name, one button.
+    const d = n(plan.totalS - plan.endCard.startS), b = END_BUTTON, r = (x: number) => Math.round(x * k);
+    const box = (x: number, y: number, w: number, h: number, c: string) => `drawbox=x=${r(x)}:y=${r(y)}:w=${r(w)}:h=${r(h)}:color=${c}:t=fill`;
+    filters.push(`color=c=0x1E7BFF:s=${W}x${H}:r=${FPS}:d=${d},${[
+      box(b.x + 2, b.y + 6, b.w + 16, b.h + 16, "black"), box(b.x - 10, b.y - 10, b.w + 20, b.h + 20, "black"),
+      box(b.x, b.y, b.w, b.h, "0x2BC24A"), box(b.x, b.y, b.w, b.h * 0.45, "0x52E06C"),
+    ].join(",")},setsar=1,format=yuv420p[ev]`, `anullsrc=r=44100:cl=stereo,atrim=duration=${d}[ea]`);
+  }
+  filters.push(`${plan.segments.map((_, i) => `[v${i}][a${i}]`).join("")}${plan.endCard ? "[ev][ea]" : ""}concat=n=${plan.segments.length + (plan.endCard ? 1 : 0)}:v=1:a=1[vc][ac]`);
 
   // A word grows into its own place and never over its neighbours. The shadow sits a little lower, outline included.
   const text = (o: { text: string; cx: number; y: number; size: number; color: string }, from: number, to: number, pop: number): string[] => {
@@ -118,10 +130,71 @@ function build(plan: EditPlan, outPath: string, profile: Profile, simple: boolea
       draw.push(`drawtext=${font}:text=${escapeDrawtext(plan.watermark.accountCode)}:fontsize=${Math.round(28 * k)}:fontcolor=white@0.25:x=w-text_w-16:y=h-text_h-16`);
     }
   }
-  filters.push(`[vc]${[GRADE, ...draw, "format=yuv420p"].join(",")}[vout]`);
+  let picture = "vc";
+  if (plan.plain) {
+    // Pictures first, letters over them: the text of a bubble lies on the bubble.
+    plan.plain.overlays.forEach((o, i) => {
+      args.push("-i", o.path);
+      const sway = o.bob ? `+${n(12 * k)}*sin(t*11)` : "";
+      filters.push(`[${next++}:v]scale=${Math.round(o.w * k)}:${Math.round(o.h * k)},format=rgba${o.flip ? ",hflip" : ""}[o${i}]`,
+        `[${picture}][o${i}]overlay=${o.bob ? `x='${Math.round(o.x * k)}${sway}':y=` : `${Math.round(o.x * k)}:`}${Math.round(o.y * k)}:enable='between(t,${n(o.startS)},${n(o.endS - 0.01)})'[p${i}]`);
+      picture = `p${i}`;
+    });
+    (plan.plain.cards ?? []).forEach((c, i) => {
+      const size = Math.round((c.size * k) / 2) * 2, edge = Math.max(2, Math.round(10 * k));
+      args.push("-ss", n(c.atS), "-i", c.path);
+      filters.push(`[${next++}:v]trim=end_frame=1,${crop(c.crop)},scale=${size}:${size},setsar=1,drawbox=x=0:y=0:w=iw:h=ih:color=black:t=${edge},format=rgba[c${i}]`,
+        `[${picture}][c${i}]overlay=${Math.round(c.x * k)}:${Math.round(c.y * k)}:enable='between(t,${n(c.startS)},${n(c.endS - 0.01)})'[pc${i}]`);
+      picture = `pc${i}`;
+    });
+    if (plan.plain.tag) {
+      const g = plan.plain.tag, w = Math.round((g.w * k) / 2) * 2, h = Math.round((g.h * k) / 2) * 2, sep = g.dir.includes("\\") ? "\\" : "/", d = n(plan.totalS);
+      const label = (color: string, text: string, size: number, ink: string) =>
+        `color=c=${color}:s=${w}x${h}:r=${FPS}:d=${d},drawtext=${font}:text=${escapeDrawtext(text)}:fontsize=${Math.round(size * k)}:fontcolor=${ink}:x=(w-text_w)/2:y=(h-max_glyph_a)/2,format=rgba`;
+      args.push("-i", `${g.dir}${sep}tag.png`, "-i", `${g.dir}${sep}wipe.png`);
+      const wipeW = Math.round(760 * (w / 640));
+      filters.push(
+        `${label("white", g.label, 74, "black")}[ta]`, `${label("0xE8141C", g.name, g.size, "white")}[tb]`,
+        // The slanted edge starts left of the tag and ends right of it.
+        `[${next + 1}:v]scale=${wipeW}:${h},format=rgba[tw]`, `color=c=black:s=${w}x${h}:r=${FPS}:d=${d}[tk]`,
+        `[tk][tw]overlay=x='-${wipeW}+${wipeW}*clip((t-${n(g.startS)})/${n(Math.max(0.1, g.fullS - g.startS))},0,1)':y=0,format=gray[tm]`,
+        `[tb][tm]alphamerge[tr]`, `[ta][tr]overlay=0:0,format=rgba[tt]`,
+        `[${next}:v]scale=${w}:${h},format=rgba,alphaextract,format=gray,loop=loop=-1:size=1,trim=duration=${d}[tc]`, `[tt][tc]alphamerge[tag]`,
+        `[${picture}][tag]overlay=${Math.round(g.x * k)}:${Math.round(g.y * k)}:enable='gte(t,${n(g.startS)})'[pt]`,
+      );
+      next += 2;
+      picture = "pt";
+    }
+    const fonts = { own: plan.assets.captionFontPath ?? plan.assets.fontPath, black: plan.assets.fontPath, comic: plan.assets.comicFontPath ?? plan.assets.fontPath };
+    draw.unshift(...plan.plain.captions.flatMap((c) => {
+      const size = Math.round(c.size * k);
+      const one = (color: string, dy: number) =>
+        `drawtext=fontfile=${escapeFilterPath(fonts[c.font ?? "own"])}:text=${escapeDrawtext(c.text)}:fontsize=${c.pop ? `'max(${size}*(1-0.22*exp(-28*max(t-${n(c.startS)},0))),4)'` : size}:fontcolor=${color}${c.outline ? `:borderw=${Math.max(1, Math.round(c.outline * k))}:bordercolor=black` : ""}` +
+        `:x=${Math.round(c.cx * k)}-text_w/2:y=${Math.round((c.y + dy) * k)}-max_glyph_a:enable='between(t,${n(c.startS)},${n(c.endS - 0.01)})'`;
+      return c.shadow ? [one("black", c.shadow), one(c.color, 0)] : [one(c.color, 0)];
+    }));
+  }
+  filters.push(`[${picture}]${[...(plan.plain ? [] : [GRADE]), ...draw, "format=yuv420p"].join(",")}[vout]`);
 
   // Audio: game sound in front, music ducked under it (and gone for a moment before the result), one effect per story event.
   let mix = "ac";
+  if (plan.plain) {
+    filters.push(`[${mix}]${GAME_LEVEL}${plan.plain.talk ? ",volume=0.5" : ""}[gl]`);
+    mix = "gl";
+    if (plan.plain.voice.length) {
+      plan.plain.voice.forEach((v, i) => {
+        args.push("-i", v.path);
+        filters.push(`[${next++}:a]aresample=44100,aformat=channel_layouts=stereo,adelay=${Math.round(v.atS * 1000)}:all=1[s${i}]`);
+      });
+      // The game steps back while somebody talks.
+      filters.push(
+        `${plan.plain.voice.map((_, i) => `[s${i}]`).join("")}amix=inputs=${plan.plain.voice.length}:duration=longest:normalize=0,apad,atrim=duration=${n(plan.totalS)},asplit=2[va][vb]`,
+        `[${mix}][vb]sidechaincompress=threshold=0.03:ratio=8:attack=15:release=300[gd]`,
+        `[gd][va]amix=inputs=2:duration=first:normalize=0[gv]`,
+      );
+      mix = "gv";
+    }
+  }
   if (plan.assets.musicPath) {
     const d = plan.musicDipAtS;
     const dip = d === undefined ? "" : `*(1-0.95*clip((t-${n(d)})/0.2,0,1)*clip((${n(d + DIP_S)}-t)/0.12,0,1))`;

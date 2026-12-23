@@ -9,8 +9,9 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { BrainError, createBrain, GameProfileSchema, judgeVideo, watchFootage, WRITER_MODEL, type BrainClient, type CaptionSet, type Lesson, type MomentCandidate, type WatchedEvent } from "@bloxreel/brain";
 import { buildMoments } from "@bloxreel/director/src/moments";
-import { planEdit, probe, render, validateOutput, type ClipInfo } from "@bloxreel/editor";
-import { type MomentSignal, type Recipe } from "@bloxreel/shared";
+import { fitTalk, planEdit, probe, render, validateOutput, type ClipInfo } from "@bloxreel/editor";
+import { LOOKS, STYLES, type MomentSignal, type Recipe, type Style } from "@bloxreel/shared";
+import { canSpeak, speakAll } from "@bloxreel/voice";
 import tracks from "../../../assets/music/manifest.json";
 import { cliClient, isLimitError, isLoginError } from "./claude-cli";
 
@@ -31,7 +32,13 @@ const WeekSchema = z.object({
   /** What the owner said about earlier weeks. The story writer gets every note. */
   ownerNotes: z.array(z.string().min(1).max(400)).max(8).optional(),
   videos: z.array(z.object({
-    id: NAME, music: z.string().refine((m) => tracks.some((t) => t.trackId === m), "not a track in assets/music/manifest.json"), sources: z.array(Source).min(1),
+    id: NAME,
+    /** Only for the older silent story with big texts. Without it the video is made like a player's own post: a clip, a voice or a skit, with the game's own sound. */
+    music: z.string().refine((m) => tracks.some((t) => t.trackId === m), "not a track in assets/music/manifest.json").optional(),
+    /** Leave out to let the writer choose. */
+    style: z.enum(STYLES).optional(),
+    /** Only for style talk: how it looks. Leave out to let the writer choose. */
+    look: z.enum(LOOKS).optional(), sources: z.array(Source).min(1),
     brief: z.string().min(1).max(500).optional(),
   })).min(1).max(7).refine((v) => new Set(v.map((x) => x.id)).size === v.length, "two videos have the same id"),
 });
@@ -130,6 +137,8 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
   const seenFile = join(outDir, ".used-stories.json");
   const premises: string[] = (() => { try { const j: unknown = JSON.parse(readFileSync(seenFile, "utf8")); return Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []; } catch { return []; } })();
 
+  const recentLooks = week.videos.flatMap((v) => state.videos[v.id]?.recipe?.look ?? []);
+  const recentStyles: Style[] = week.videos.flatMap((v) => state.videos[v.id]?.recipe?.style ?? []);
   const typical = (step: Step) => { const l = attemptsOf(state, step); return l.length ? mean(l) : TYPICAL[step]; };
   if (o.ownerRedo && !o.redo) throw new Error("--owner-redo needs --redo <id>.");
   // A redo the owner asked for himself gets its own $0.25, for this run only; any other redo stays inside the first one.
@@ -190,7 +199,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
       const top = src.cropTop ?? 0, keep = 1 - top - (src.cropBottom ?? 0);
       const sounds = `${file.replace(/\.[^.\\/]*$/, "")}.sounds.wav`;
       const sound = !week.gameMusic ? [] : existsSync(sounds) ? ["-ss", String(from), "-t", String(len), "-i", sounds, "-map", "0:v", "-map", "1:a"] : ["-an"];
-      await ffmpeg([...input, ...sound, "-vf", `crop=iw:2*floor(ih*${keep.toFixed(4)}/2):0:2*floor(ih*${top.toFixed(4)}/2),scale=-2:'min(1080,ih)',fps=30`,
+      await ffmpeg([...input, ...sound, "-vf", `crop=iw:2*floor(ih*${keep.toFixed(4)}/2):0:2*floor(ih*${top.toFixed(4)}/2),scale='if(gt(ih,iw),min(1080,iw),-2)':'if(gt(ih,iw),-2,min(1080,ih))',fps=30`,
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out]);
       const p = await probe(out);
       // Stable over reruns, so a saved story still points at its clips.
@@ -199,19 +208,32 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
     }
 
     const number = `${String(week.videos.indexOf(video) + 1).padStart(2, "0")}-${video.id}`;
+    if (video.style && video.style !== "clip" && !canSpeak()) throw new Error("This computer has no voice yet. Run: node packages/voice/setup.mjs");
     const lookFile = join(dir, `${number}.needs-a-look`);
-    const edit = async (r: Recipe, out: string) => {
-      const assets = join(root, "assets");
-      const plan = planEdit(r, Object.fromEntries(clips.map((c) => [c.id, c])), { fontPath: join(assets, "fonts", "font.ttf"), musicPath: join(assets, "music", `${video.music}.mp3`), sfxDir: join(assets, "sfx") });
+    // The price is in the name, every try counted. A redo changes it: the earlier file takes the new name and is replaced.
+    const put = (from: string, base: string) => {
+      const old = s.file;
+      s.file = `${base} $${s.usd.toFixed(2)}.mp4`;
+      if (old && old !== s.file && existsSync(old)) renameSync(old, s.file);
+      renameSync(from, s.file);
+    };
+    let heard: Recipe["voice"];
+    const edit = async (story: Recipe, out: string) => {
+      const assets = join(root, "assets"), sources = Object.fromEntries(clips.map((c) => [c.id, c])), voice = story.style ? await speakAll(story, join(work, "voice")) : [];
+      const r = story.style === "talk" ? fitTalk(story, sources, voice) : story;
+      const plan = planEdit(r, sources, {
+        fontPath: join(assets, "fonts", "font.ttf"), musicPath: r.style ? undefined : join(assets, "music", `${video.music}.mp3`), sfxDir: join(assets, "sfx"),
+        ...(r.style ? { captionFontPath: join(assets, "fonts", "caption.ttf"), emojiDir: join(assets, "emoji"), bubbleDir: join(assets, "bubble"), comicFontPath: join(assets, "fonts", "comic.ttf"), talkDir: join(assets, "talk"), voice } : {}),
+      });
       await render(plan, out, "master");
       const valid = await validateOutput(out);
       if (!valid.ok) throw new Error(`The rendered video is not valid: ${valid.problems.join(", ")}`);
+      heard = r.voice; // the real times: the checker would call the planned ones a delay
     };
     if (o.rerender) {
       const out = join(work, "render.mp4");
       await edit(s.recipe!, out);
-      s.file = join(dir, `${number}.mp4`);
-      renameSync(out, s.file);
+      put(out, join(dir, number));
       writeFileSync(join(dir, `${number}.txt`), s.captions ? captionText(s.captions) : "");
       for (const ext of ["mp4", "txt"]) rmSync(`${lookFile}.${ext}`, { force: true });
       Object.assign(s, { status: "done", byHand: true, premise: s.recipe!.hookText, lines: s.recipe!.lines, lengthS: s.recipe!.lengthS });
@@ -241,7 +263,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
     let passed = false, stopped = false, whole = false;
     try {
       // b. What happens, read from the uncropped picture: the game's own on-screen text is the evidence.
-      if (s.watched?.key !== key) {
+      if (video.music && s.watched?.key !== key) {
         const watched: LogEvent[][] = [];
         for (const c of clips) {
           if (c.log) { watched.push(c.log); continue; }
@@ -255,14 +277,21 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
       // c. Moments, on one clock with a gap between the clips.
       let total = 0;
       const timed = clips.map((c, k) => ({ id: c.id, durS: c.durationS, startT: clips.slice(0, k).reduce((n, x) => n + x.durationS + 5, 0) }));
-      const events = s.watched.clips.flatMap((list, k) => list.map((e) => ({ t: timed[k]!.startT + e.atS, kind: e.kind, strength: e.strength, detail: e.text })));
+      const events = (s.watched?.clips ?? []).flatMap((list, k) => list.map((e) => ({ t: timed[k]!.startT + e.atS, kind: e.kind, strength: e.strength, detail: e.text })));
       for (const c of clips) total += c.durationS;
       // Marks the game's own camera, as the app does while filming: those shots stay wide.
       const shots = week.gameCamera ? timed.map((c) => ({ t: c.startT, name: "game", hud: false })) : undefined;
-      const moments: MomentCandidate[] = buildMoments(events, timed, { max: 12, min: 8, shots })
-        .map((m) => ({ id: randomUUID(), clipId: m.clipId, startS: m.startS, endS: m.endS, signals: m.signals as MomentSignal[], score: m.score, note: m.note }));
-      const frames: { momentId: string; jpegs: string[] }[] = [];
-      for (const m of moments) {
+      // A clip lives from one long take, so the new styles get whole recordings with a still every 1.25 s; the old story gets short moments.
+      const moments: MomentCandidate[] = !video.music ? clips.map((c) => ({ id: randomUUID(), clipId: c.id, startS: 0, endS: Math.floor(c.durationS * 100) / 100, signals: [], score: 1, note: c.log?.map((e) => `${e.atS.toFixed(1)}s ${e.text}`).join("; ") }))
+        : buildMoments(events, timed, { max: 12, min: 8, shots }).map((m) => ({ id: randomUUID(), clipId: m.clipId, startS: m.startS, endS: m.endS, signals: m.signals as MomentSignal[], score: m.score, note: m.note }));
+      const frames: { momentId: string; jpegs: string[]; atS?: number[] }[] = [];
+      if (!video.music) {
+        const step = Math.max(1.25, total / 80);
+        for (const m of moments) {
+          const list = await stills(["-i", clips.find((x) => x.id === m.clipId)!.path], join(work, "watch"), step, 270);
+          frames.push({ momentId: m.id, jpegs: list.map((f) => f.jpeg), atS: list.map((f) => f.atS) });
+        }
+      } else for (const m of moments) {
         const c = clips.find((x) => x.id === m.clipId)!, jpegs: string[] = [];
         for (const at of [0.15, 0.5, 0.85]) {
           const jpg = join(work, "still.jpg");
@@ -294,18 +323,20 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
           const reused = reuse;
           reuse = undefined;
           const revise = step === "story";
-          const story = reused ?? await brain.planStory({
+          // Somebody telling about the game is what the client asked for (2026-12-23); the other styles are made when the week file names them.
+          const talk = !video.music && (video.style === "talk" || (!video.style && canSpeak()));
+          const story = reused ?? await (video.music ? brain.planStory : talk ? brain.planTalk : brain.planShort)({
             game: week.game, lessons: revise ? noted : [...noted, ...fix.map(lesson)], recentPremises: premises.slice(-20), plan: "cheap", videoType: "gameplay_highlight",
-            moments, facts: { stats: [], seconds: total }, frames,
+            moments, facts: { stats: [], seconds: total }, frames, recentStyles, styles: video.style ? [video.style] : ["clip"], looks: video.look ? [video.look] : undefined, recentLooks,
           }, {
             thread,
-            problems: revise ? { final: JSON.stringify({ premise: recipe!.hookText, lines: recipe!.lines.map(({ text, atS }) => ({ text, atS })) }), list: fix } : undefined,
+            problems: revise ? { final: JSON.stringify({ premise: recipe!.hookText, lines: (recipe!.voice ?? recipe!.lines).map(({ text, atS }) => ({ text, atS })) }), list: fix } : undefined,
             // The brief is a lesson: never "experiment" against the plan.
             rand: () => 1,
           });
           if (!story) { s.error = "no story"; step = "full"; thread = []; continue; }
           recipe = story;
-          recipe.music.trackId = video.music;
+          if (video.music) recipe.music.trackId = video.music;
           s.draft = { key: draftKey, recipe };
           save();
           // e. The edit.
@@ -322,7 +353,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
         }
         // The check of the finished video.
         const verdict = await judgeVideo(cfg, {
-          game: week.game, premise: recipe!.hookText, lines: recipe!.lines, captions: captionText(captions),
+          game: week.game, style: recipe!.style, premise: recipe!.hookText, lines: heard ?? recipe!.lines, captions: captionText(captions),
           // Only what the filming log measured: never the story, the brief or what Haiku guessed from pictures.
           facts: [...new Set(clips.flatMap((c) => c.log?.map((e) => e.text) ?? []))],
           // Half a second in: the hook pops in word by word, so the very first frame looks like it has no text.
@@ -354,8 +385,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
     delete s.byHand;
     Object.assign(s, { premise: best.recipe.hookText, lines: best.recipe.lines, captions: best.captions, lengthS: best.recipe.lengthS, recipe: best.recipe, problems: best.problems });
     const out = passed ? join(dir, number) : lookFile;
-    s.file = `${out}.mp4`;
-    renameSync(best.file, s.file);
+    put(best.file, out);
     writeFileSync(`${out}.txt`, best.captions ? captionText(best.captions) : "");
     delete s.draft;
     if (passed) {
@@ -363,6 +393,8 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
       delete s.error;
       for (const ext of ["mp4", "txt"]) rmSync(`${lookFile}.${ext}`, { force: true });
       premises.push(best.recipe.hookText);
+      if (best.recipe.style) recentStyles.push(best.recipe.style);
+      if (best.recipe.look) recentLooks.push(best.recipe.look);
       try { writeFileSync(seenFile, JSON.stringify(premises.slice(-50))); } catch { /* only a memory aid */ }
     } else {
       s.status = "look";

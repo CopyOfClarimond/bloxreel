@@ -8,7 +8,8 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { anthropicClient, createBrain, findHighlights, findStories, pickScripts, repairHighlight, seeShot, type BrainClient } from "@bloxreel/brain";
-import { FilmedPlanSchema, HighlightSchema, LIMITS, SCAN_MAX_BYTES, ScanBodySchema, type MomentSignal, type Recipe } from "@bloxreel/shared";
+import { canSpeak, speakAll, type Spoken } from "@bloxreel/voice";
+import { FilmedPlanSchema, HighlightSchema, LIMITS, SCAN_MAX_BYTES, ScanBodySchema, type MomentSignal, type Recipe, type Style } from "@bloxreel/shared";
 import { fallbackRecipe, pickTrack } from "../../web/src/lib/server/recipe";
 import { claudeState, cliClient, isLimitError, isLoginError, type ClaudeState } from "./claude-cli";
 
@@ -26,7 +27,7 @@ const NOTES: Record<Exclude<ClaudeState, "ok"> | "limit", string> = {
 };
 
 type Clip = { id: string; startS: number; endS: number; signals?: string[]; score?: number; note?: string };
-type Video = { id: string; game: string; status: "reserved" | "uploading" | "ready" | "refunded"; clips: Clip[]; recipe?: Promise<Recipe>; simple?: boolean; file?: string };
+type Video = { id: string; game: string; status: "reserved" | "uploading" | "ready" | "refunded"; clips: Clip[]; recipe?: Promise<Recipe>; voice?: Spoken[]; simple?: boolean; file?: string };
 type Upload = { id: string; key: string; video: Video; kind: "clip" | "final"; bytes: number; etags: Map<number, string> };
 
 class Fail extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -101,6 +102,7 @@ export async function startServer(o: Options = {}) {
   const seenFile = join(outDir, ".used-stories.json");
   const premises: string[] = (() => { try { const j: unknown = JSON.parse(readFileSync(seenFile, "utf8")); return Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []; } catch { return []; } })();
   let opened = false, port = 0;
+  const recentStyles: Style[] = [];
 
   const key = process.env.ANTHROPIC_API_KEY;
   let ai: Ai = { mode: "none" }, checked = 0;
@@ -129,13 +131,24 @@ export async function startServer(o: Options = {}) {
     if (ai.mode !== "none") {
       const t0 = Date.now();
       log("Writing the story with Claude. This takes one to four minutes.");
-      recipe = await brain().planStory({
+      const input = {
         game: { name: v.game, genre: "", description: "", mechanics: [], currencies: [], rarityWords: [] },
-        lessons: [], recentPremises: premises.slice(-20), plan: "cheap", videoType: "gameplay_highlight",
+        lessons: [], recentPremises: premises.slice(-20), plan: "cheap" as const, videoType: "gameplay_highlight" as const,
         moments: v.clips.map((c) => ({ id: c.id, clipId: c.id, startS: c.startS, endS: c.endS, signals: (c.signals ?? []) as MomentSignal[], score: c.score, note: c.note })),
         facts: b.facts && { stats, seconds: b.facts.seconds }, frames: b.frames,
         storyPlan: b.plan,
+      };
+      // Like a player's own post first; the older silent story when this recording carries no such idea.
+      recipe = await brain().planShort({ ...input, recentStyles, styles: canSpeak() ? undefined : ["clip"] }).then(async (r) => {
+        if (r?.voice?.length) { log("Recording the voice. This takes one to four minutes."); v.voice = await speakAll(r, join(tmp, `voice-${v.id}`)); }
+        if (r?.style) recentStyles.push(r.style);
+        return r;
       }).catch((e: unknown) => {
+        const msg = e instanceof Error ? e.message : String(e);
+        if (isLoginError(msg) || isLimitError(msg)) throw e;
+        log(`The new style did not work out: ${msg.slice(0, 300)}`);
+        return null;
+      }).then((r) => r ?? brain().planStory(input)).catch((e: unknown) => {
         const msg = e instanceof Error ? e.message : String(e);
         log(`Claude could not write the story: ${msg}`);
         if (ai.mode === "claude" && (isLoginError(msg) || isLimitError(msg))) { ai = { mode: "none", note: NOTES[isLoginError(msg) ? "login" : "limit"] }; checked = Date.now(); }
@@ -146,7 +159,7 @@ export async function startServer(o: Options = {}) {
     if (!recipe && b.plan) throw new Fail(422, "We could not make a good story from this recording. Your video credit is back, so please try again.");
     v.simple = !recipe;
     recipe ??= fallbackRecipe(v.clips.map((c) => ({ id: c.id, start_s: c.startS, end_s: c.endS, heuristic_score: c.score ?? null, note: c.note })), v.game, "gameplay_highlight", stats, premises.slice(-20));
-    recipe.music.trackId = pickTrack("hype");
+    if (!recipe.style) recipe.music.trackId = pickTrack("hype");
     premises.push(recipe.hookText);
     try { mkdirSync(outDir, { recursive: true }); writeFileSync(seenFile, JSON.stringify(premises.slice(-50))); } catch { /* only a memory aid */ }
     return recipe;
@@ -216,13 +229,13 @@ export async function startServer(o: Options = {}) {
     },
     "/api/videos/recipe": async (b) => {
       const body = BODY.recipe.parse(b), v = video(body.videoId);
-      if (v.recipe) return { recipe: await v.recipe, isTrial: false };
+      if (v.recipe) return { recipe: await v.recipe, isTrial: false, voice: v.voice };
       if (v.status === "ready" || v.status === "refunded") throw new Fail(409, "Video is not recording");
       if (!v.clips.length) throw new Fail(409, "Upload the clips first");
       if (body.frames.some((f) => !v.clips.some((c) => c.id === f.momentId))) throw new Fail(400, "Invalid request");
       v.recipe = writeRecipe(v, body);
       v.recipe.catch(() => { v.recipe = undefined; });
-      return { recipe: await v.recipe, isTrial: false };
+      return { recipe: await v.recipe, isTrial: false, voice: v.voice };
     },
     // Steering through the Claude Code program takes many seconds per step, too slow to be useful: the Director plays by itself.
     "/api/agent/step": async (b) => {

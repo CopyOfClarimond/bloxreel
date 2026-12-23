@@ -39,7 +39,7 @@ Click "copy" on the site, press Enter. Type `s` to skip one. Keys are never show
 | 1 | `node scripts/launch-check.mjs` | It says READY |
 | 2 | `npm ci`, then `npm run typecheck`, `npm test`, `npm run lint`, `npm run build` | All pass |
 | 3 | Login. `npx supabase login`, `npx supabase link --project-ref <ref>`, `npx supabase migration list` | The list shows |
-| 4 | Back up the database, then `npx supabase db push` (see "Migration markers") | Both lists match |
+| 4 | Back up the database, then `npx supabase db push` (see "Migration markers") | Both lists match. **The database goes before the website:** the site needs `20261224000000_third_review.sql` |
 | 5 | OK. Supabase: private bucket `videos` (200 MB file limit), Auth settings (see "Supabase mail") | A code reaches an address that is not the owner's |
 | 6 | OK. Make the Zernio webhook (`docs/SETUP.md` section 6, must be v2). Save the secret as `ZERNIO_WEBHOOK_SECRET`, do not show it | A secret comes back |
 | 7 | `node scripts/sync-trigger.mjs`. Login, then in `packages/jobs`: `$env:TRIGGER_PROJECT_REF="proj_..."; npx trigger.dev@latest deploy` | 17 tasks, 10 schedules, a `dispatch` run works, one `render-trial` finds fonts and music |
@@ -92,6 +92,7 @@ The check script cannot see them:
 | **Resend** | free to 3k emails/mo, then $20/mo | Add the domain and copy the DNS records it shows into the domain. Without this, sign-in codes reach only the account owner | `RESEND_API_KEY`, `EMAIL_FROM` |
 | **Paddle live** | 5% + 50c per sale, no monthly | See "Paddle setup" below | `PADDLE_API_KEY`, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN`, `PADDLE_WEBHOOK_SECRET`, the 9 `PADDLE_PRICE_*` |
 | **Anthropic** (console.anthropic.com) | pay per use, plan for ~$0.33 per video (measured 2026-12-22: $0.19 to write it, the rest to plan it from the game's code) | Add $20 credit and set a monthly spend limit in the console | `ANTHROPIC_API_KEY` |
+| **ElevenLabs** (the voice of the videos) | Starter plan ~$6/mo, ~$0.05 per video on top of it at API prices | Make an API key (only "Text to Speech", with a monthly limit). Add a young, fast English voice from the Voice Library to My Voices and copy its ID. Not a Default voice: those stop on 2026-12-31. Without it videos have no voice | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` |
 | **Higgsfield** (AI intros on Pro and Studio) | pay per use, ~$0.50–1.50 per AI intro | Make an API key and add balance. Without it, live Paddle sells only Starter and packs: Pro and Studio cannot be bought | `HIGGSFIELD_KEY`, `HIGGSFIELD_SECRET` |
 | **Zernio** paid plan | $1–6 per connected social account/mo | Buy the paid plan (posting for more than 2 accounts) and make an API key | `ZERNIO_API_KEY` |
 | **Trigger.dev** | check the site | Project > Production > API Keys: copy the secret key | `TRIGGER_SECRET_KEY` (starts `tr_prod_`) |

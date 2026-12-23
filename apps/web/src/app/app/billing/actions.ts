@@ -146,6 +146,7 @@ export async function portalLink(): Promise<{ ok: true; url: string } | { ok: fa
   if (isDemo) return { ok: false, error: "Not available in demo" };
   const c = await mine();
   if (!c) return down;
+  if (!(await limit("billing", c.id)).ok) return { ok: false, error: "Too many requests. Try again later." };
   try {
     const { data: prof } = await c.db.from("profiles").select("paddle_customer_id").eq("id", c.id).maybeSingle();
     if (!prof?.paddle_customer_id) return { ok: false, error: "No billing profile yet" };

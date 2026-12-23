@@ -6,8 +6,9 @@ import { desktopRoute, fail, killSwitch, unavailable } from "@/lib/server/guard"
 import { enqueue, runBrain } from "@/lib/server/hooks";
 import { fallbackRecipe, fetchGameInfo, pickTrack, rankLessons, type MomentRow } from "@/lib/server/recipe";
 import { UUID_RE } from "@/lib/server/uploads";
+import { speak, voiceFor } from "@/lib/server/voice";
 import { createAdminSupabase } from "@/lib/supabase/admin";
-import { AI_CAPS_USD, FilmedPlanSchema, isPlanId, type MomentSignal } from "@bloxreel/shared";
+import { AI_CAPS_USD, FilmedPlanSchema, isPlanId, type Look, type MomentSignal, type Recipe } from "@bloxreel/shared";
 
 async function outOfAi(db: NonNullable<ReturnType<typeof createAdminSupabase>>, userId: string): Promise<boolean> {
   const { data, error } = await db.rpc("ai_left", { p_user: userId, p_caps: AI_CAPS_USD });
@@ -57,7 +58,9 @@ export const POST = desktopRoute({
 
     const { data: v } = await db.from("videos").select("id, status, recipe, is_trial, has_ai, game_id, type").eq("id", body.videoId).eq("user_id", userId).maybeSingle();
     if (!v) return fail(404, "Video not found");
-    if (v.recipe) return Response.json({ recipe: v.recipe, isTrial: v.is_trial });
+    // The PC of a free video renders nothing, so it gets no sound either.
+    const answer = async (recipe: unknown, isTrial: boolean) => Response.json({ recipe, isTrial, ...(!isTrial && { voice: await voiceFor(recipe as Recipe, userId, v.id) }) });
+    if (v.recipe) return answer(v.recipe, v.is_trial);
     if (!OPEN.includes(v.status)) return fail(409, "Video is not recording");
 
     const { data: rows } = await db.from("moments").select("id, start_s, end_s, heuristic_score, signals, note").eq("video_id", v.id);
@@ -96,6 +99,7 @@ export const POST = desktopRoute({
       game: { name: gameName, genre: text("genre"), description: text("description"), mechanics: list("mechanics"), currencies: list("currencies"), rarityWords: list("rarityWords") },
       lessons: rankLessons(lessons ?? []),
       recentPremises,
+      recentLooks: (recent ?? []).map((r) => (r.recipe as { look?: Look } | null)?.look).filter((l): l is Look => !!l).reverse(),
       plan: isPlanId(sub?.plan) ? sub.plan : "cheap",
       videoType,
       moments: moments.map((m) => ({ id: m.id, clipId: m.id, startS: m.start_s, endS: m.end_s, signals: (m.signals ?? []) as MomentSignal[], score: m.heuristic_score ?? undefined, note: m.note ?? undefined })),
@@ -112,6 +116,7 @@ export const POST = desktopRoute({
     if (!planned && body.plan && !(noBudget && (await outOfAi(db, userId)))) return fail(422, "We could not make a good story from this recording. Your video credit is back, so please try again.");
     const recipe = planned ?? fallbackRecipe(moments, gameName, videoType, stats, recentPremises);
     // The server picks the track from the game's music vibe; the brain always says "auto".
+    if (recipe.style === "talk") Object.assign(recipe, await speak(recipe, userId, v.id));
     recipe.music.trackId = pickTrack((profile.contentSettings as { music?: string } | undefined)?.music);
 
     // Only the first writer wins; a racing call returns what was saved. Recipe and status go in one write, only while
@@ -123,7 +128,7 @@ export const POST = desktopRoute({
     if (!saved?.length) {
       const { data: cur } = await db.from("videos").select("recipe, is_trial").eq("id", v.id).maybeSingle();
       if (!cur?.recipe) return fail(409, "Video is not recording");
-      return Response.json({ recipe: cur.recipe, isTrial: cur.is_trial });
+      return answer(cur.recipe, cur.is_trial);
     }
     if (v.is_trial) {
       try {
@@ -136,6 +141,6 @@ export const POST = desktopRoute({
         return fail(502, "We could not start making your video. Your video credit is back, so please try again.");
       }
     }
-    return Response.json({ recipe, isTrial: v.is_trial });
+    return answer(recipe, v.is_trial);
   },
 });

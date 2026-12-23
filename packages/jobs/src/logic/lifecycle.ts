@@ -19,13 +19,18 @@ export async function lifecycle(d: Deps): Promise<{ clips: number; previews: num
     return done;
   };
 
-  const clips = await tryEach(await d.db.listOldRawClips(now - 7 * DAY), "raw clip", (c) => d.storage.deleteObject(c.key));
+  const voices = new Set<string>();
+  const clips = await tryEach(await d.db.listOldRawClips(now - 7 * DAY), "raw clip", async (c) => {
+    await d.storage.deleteObject(c.key);
+    if (!voices.has(c.voiceDir)) await d.storage.deletePrefix(c.voiceDir);
+    voices.add(c.voiceDir);
+  });
   if (clips.length) await d.db.deleteMoments(clips.map((c) => c.momentId));
   out.clips = clips.length;
 
   out.previews = (await tryEach(await d.db.listOldTrialPreviews(now - 7 * DAY), "preview", async (p) => {
-    await d.storage.deleteObject(p.key);
-    await d.db.markVideo(p.videoId, { previewKey: null });
+    for (const key of p.keys) await d.storage.deleteObject(key);
+    await d.db.markVideo(p.videoId, { previewKey: null, ...(p.gone && { masterKey: null, bytes: null }) });
   })).length;
 
   // BACKEND 8: posted masters go 30 days after posting. They count toward the storage quota, so keeping them would block uploads one day.

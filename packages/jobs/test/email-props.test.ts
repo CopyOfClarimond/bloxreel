@@ -8,7 +8,8 @@ const T = Date.parse("2026-12-14T09:00:00Z");
 
 it("noLinks: no link from AI text reaches a post, normal text stays", () => {
   expect(noLinks("Get it at https://evil.com/a?b now, or free-robux.gg/x or www.evil.io")).toBe("Get it at now, or or");
-  for (const s of ["He got 1.5M wins. The game is Paper.io on Roblox.", "Stage 3.2 done... me next"]) expect(noLinks(s)).toBe(s);
+  expect(noLinks("free-robux.io/a and get.free.store ok")).toBe("and ok");
+  for (const s of ["He got 1.5M wins. The game is Paper.io on Roblox.", "Stage 3.2 done... me next"]) expect(noLinks(s, "Paper.io")).toBe(s);
 });
 
 describe("toTemplateProps", () => {

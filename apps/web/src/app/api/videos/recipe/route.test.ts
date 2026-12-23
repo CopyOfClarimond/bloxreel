@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   demo: false,
   enqueue: vi.fn(async () => undefined),
   brain: vi.fn(async (): Promise<unknown> => null),
+  speak: vi.fn(async (): Promise<unknown> => null),
   info: vi.fn(async (): Promise<unknown> => null),
   game: null as any,
   rpc: vi.fn(async (): Promise<{ error: null; data?: number }> => ({ error: null })),
@@ -23,6 +24,7 @@ vi.mock("@/lib/ratelimit", () => ({ limit: async () => ({ ok: true, retryAfterS:
 vi.mock("@/lib/server/device", () => ({ requireDevice: async () => ({ deviceId: "d", userId: "u" }) }));
 vi.mock("@/lib/server/kill", () => ({ killSwitch: async () => "none" }));
 vi.mock("@/lib/server/hooks", () => ({ enqueue: h.enqueue, runBrain: h.brain }));
+vi.mock("@/lib/server/voice", () => ({ speak: h.speak, voiceFor: async (r: { voiceId?: string }) => (r.voiceId ? "bXAz" : undefined) }));
 vi.mock("@/lib/server/recipe", async (orig) => ({ ...(await orig<object>()), fetchGameInfo: h.info }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminSupabase: () => ({
@@ -52,6 +54,20 @@ beforeEach(() => {
 });
 
 describe("POST /api/videos/recipe", () => {
+  it("a talk is recorded once; the PC gets the sound, a free video does not", async () => {
+    h.speak.mockResolvedValue({ spoken: [{ durS: 2, words: [{ from: 0, to: 1 }] }], voiceId: "a" });
+    h.brain.mockResolvedValue({ style: "talk", hookText: "x", music: { trackId: "none" } });
+    const j = await (await POST(req({ videoId: V }))).json();
+    expect(j).toMatchObject({ voice: "bXAz", recipe: { spoken: [{ durS: 2 }] } });
+    expect(h.writes[0]!.patch.recipe.spoken).toHaveLength(1);
+    h.video = video({ is_trial: true });
+    h.brain.mockResolvedValue({ style: "talk", hookText: "x", music: { trackId: "none" } });
+    expect((await (await POST(req({ videoId: V }))).json()).voice).toBeUndefined();
+    h.speak.mockReset();
+    h.video = video({ recipe: { style: "talk", spoken: [], voiceId: "a" } });
+    expect((await (await POST(req({ videoId: V }))).json()).voice).toBe("bXAz");
+    expect(h.speak).not.toHaveBeenCalled();
+  });
   it("demo: valid recipe built from the clip ids", async () => {
     h.demo = true;
     const j = await (await POST(req({ videoId: V, clipIds: [C1] }))).json();

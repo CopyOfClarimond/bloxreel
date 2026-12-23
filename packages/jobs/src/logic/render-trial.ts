@@ -21,16 +21,21 @@ export async function renderTrial(d: Deps, videoId: string): Promise<RenderOutco
   const previewKey = `${base}/preview.mp4`;
 
   const { durationS, masterBytes } = await d.media.withTempDir(async (dir) => {
-    const local = await Promise.all(clips.map(async (c, i) => {
+    // Only what the video shows: the rest would only fill the disk.
+    const used = new Set(((v.recipe as { shots?: { clipId: string }[] }).shots ?? []).map((s) => s.clipId));
+    const local = await Promise.all(clips.filter((c) => used.has(c.clipId)).map(async (c, i) => {
       const path = `${dir}/clip${i}.mp4`;
       await d.storage.download(c.key, path);
       return { clipId: c.clipId, path };
     }));
+    const { voiceId } = v.recipe as { voiceId?: string }, voicePath = `${dir}/voice.mp3`;
+    if (voiceId) await d.storage.download(`${base}/voice/${voiceId}.mp3`, voicePath);
     const previewOut = `${dir}/preview.mp4`;
     const masterOut = `${dir}/master.mp4`;
     const r = await d.media.renderTrial({
       recipe: v.recipe,
       clips: local,
+      ...(voiceId && { voicePath }),
       watermark: { text: "FREE PREVIEW \u00B7 BloxReel", accountCode: accountCode(v.userId) },
       previewOut,
       masterOut,

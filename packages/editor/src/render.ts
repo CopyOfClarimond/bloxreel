@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { buildFfmpegArgs } from "./args";
 import type { EditPlan, Profile } from "./types";
 
@@ -9,7 +9,16 @@ export function render(plan: EditPlan, outPath: string, profile: Profile, opts: 
   const { signal, onProgress } = opts;
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error("render aborted"));
-    const child = spawn("ffmpeg", buildFfmpegArgs({ ...plan, sfx: plan.sfx.filter((s) => existsSync(s.path)) }, outPath, profile), { stdio: ["ignore", "pipe", "pipe"] });
+    const args = buildFfmpegArgs({ ...plan, sfx: plan.sfx.filter((s) => existsSync(s.path)) }, outPath, profile);
+    // A long graph goes through a file beside the video. Windows refuses a line over 32,767 letters and Linux one text over 131,071.
+    // The option changed its name in ffmpeg 7; our render server has 5.1.
+    const graph = args.indexOf("-filter_complex"), win = process.platform === "win32", graphFile = args.join(" ").length > (win ? 30_000 : 120_000) ? `${outPath}.graph` : undefined;
+    if (graphFile) {
+      writeFileSync(graphFile, args[graph + 1]!);
+      args.splice(graph, 2, win ? "-/filter_complex" : "-filter_complex_script", graphFile);
+    }
+    const tidy = () => { if (graphFile) rmSync(graphFile, { force: true }); };
+    const child = spawn("ffmpeg", args, { stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";
     let buf = "";
     let aborted = false;
@@ -33,10 +42,12 @@ export function render(plan: EditPlan, outPath: string, profile: Profile, opts: 
       stderr = (stderr + d.toString()).slice(-4000);
     });
     child.on("error", (e) => {
+      tidy();
       signal?.removeEventListener("abort", onAbort);
       reject(e);
     });
     child.on("close", (code) => {
+      tidy();
       signal?.removeEventListener("abort", onAbort);
       if (aborted) return reject(new Error("render aborted"));
       if (code !== 0) return reject(new Error(`ffmpeg exited ${code}: ${stderr.trim()}`));

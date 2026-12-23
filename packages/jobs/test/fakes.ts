@@ -30,9 +30,9 @@ export class FakeDb implements Db {
   strikes = 0;
   audits: string[] = [];
   statsTargets: StatsTarget[] = [];
-  oldClips: { momentId: string; key: string }[] = [];
+  oldClips: { momentId: string; key: string; voiceDir: string }[] = [];
   deletedMoments: string[] = [];
-  oldPreviews: { videoId: string; key: string }[] = [];
+  oldPreviews: { videoId: string; keys: string[]; gone: boolean }[] = [];
   softDeleted: string[] = [];
   hardDeleted: string[] = [];
   renewing: RenewingSub[] = [];

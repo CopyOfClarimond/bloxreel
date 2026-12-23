@@ -189,9 +189,10 @@ export interface Db {
   /** editingBefore applies to 'uploading' videos that already have a recipe: the PC is still rendering those. */
   listStuckVideos(o: { processingBefore: number; recordingBefore: number; editingBefore: number }): Promise<VideoRow[]>;
 
-  listOldRawClips(beforeMs: number): Promise<{ momentId: string; key: string }[]>;
+  listOldRawClips(beforeMs: number): Promise<{ momentId: string; key: string; /** The video's recorded voice, deleted with its clips. */ voiceDir: string }[]>;
   deleteMoments(ids: string[]): Promise<void>;
-  listOldTrialPreviews(beforeMs: number): Promise<{ videoId: string; key: string }[]>;
+  /** gone = nobody paid, so the clean video goes with the preview. */
+  listOldTrialPreviews(beforeMs: number): Promise<{ videoId: string; keys: string[]; gone: boolean }[]>;
   /** Masters nobody needs: rejected/refunded/failed before closedBefore, or posted before postedBefore with no post still open. */
   listDeadMasters(o: { closedBefore: number; postedBefore: number }): Promise<{ videoId: string; keys: string[] }[]>;
   /** Folders of deleted video rows. */
@@ -245,6 +246,8 @@ export interface Media {
   renderTrial(a: {
     recipe: unknown;
     clips: { clipId: string; path: string }[];
+    /** The recorded talk; its times are in recipe.spoken. */
+    voicePath?: string;
     watermark: { text: string; accountCode: string };
     previewOut: string;
     masterOut: string;

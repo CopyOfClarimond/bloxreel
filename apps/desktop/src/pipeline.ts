@@ -3,9 +3,10 @@ import { listen } from "@tauri-apps/api/event";
 import { resolveResource } from "@tauri-apps/api/path";
 import music from "../../../assets/music/manifest.json";
 import { planEdit } from "@bloxreel/editor/src/plan";
+import { fitTalk } from "@bloxreel/editor/src/talk";
 import { buildFfmpegArgs } from "@bloxreel/editor/src/args";
 import type { ClipInfo } from "@bloxreel/editor/src/types";
-import type { Recipe } from "@bloxreel/shared";
+import { parseRecipe, type Recipe } from "@bloxreel/shared";
 import { buildMoments } from "@bloxreel/director/src/moments";
 import { call, errText } from "./api";
 import { filming, mcp, probeClip, studioText, textOf, uuid, wait } from "./film";
@@ -153,7 +154,7 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
       const facts = recipeFacts(stats, recs.reduce((a, r) => a + r.durS, 0));
       // The server answers a second call with the saved recipe.
       const body = fitRecipeBody(videoId, frames, facts, undefined, stories[i]);
-      const r = await online(() => call<{ recipe: Recipe; isTrial: boolean }>("/api/videos/recipe", body), "editing");
+      const r = await online(() => call<{ recipe: Recipe; isTrial: boolean; /** The recorded talk (mp3, base64), or files on this computer from the test kit's own server. */ voice?: string | { path: string; durS: number }[] }>("/api/videos/recipe", body), "editing");
       signal.throwIfAborted();
 
       if (r.isTrial) {
@@ -178,12 +179,22 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
       const pool = music.filter((t) => t.trackId === id).length ? music.filter((t) => t.trackId === id)
         : music.filter((t) => t.vibe === id).length ? music.filter((t) => t.vibe === id) : music;
       const track = pool[Math.floor(Math.random() * pool.length)];
+      const sources = Object.fromEntries(small.map((s) => [s.id, infos[s.id]!]));
+      // Checked here too: whatever a server sends, no text of it may reach ffmpeg as a command or a file name.
+      let recipe = parseRecipe(r.recipe), voice = Array.isArray(r.voice) && (await invoke<{ testMode: boolean }>("config")).testMode ? r.voice : undefined;
+      if (typeof r.voice === "string" && recipe.spoken) {
+        const path = await invoke<string>("save_voice", { id: videoId, bytes: Array.from(atob(r.voice), (c) => c.charCodeAt(0)) });
+        files.push(path);
+        voice = recipe.spoken.map((l) => ({ path, ...l }));
+        recipe = fitTalk(recipe, sources, voice); // the cuts land on the words
+      }
       const assets = {
         fontPath: "font.ttf", // bare: ffmpeg_run starts ffmpeg in the fonts folder
-        musicPath: track ? await resolveResource(`assets/music/${track.trackId}.mp3`) : undefined,
+        musicPath: track && !r.recipe.style ? await resolveResource(`assets/music/${track.trackId}.mp3`) : undefined,
         sfxDir: await resolveResource("assets/sfx"),
+        ...(r.recipe.style ? { captionFontPath: "caption.ttf", comicFontPath: "comic.ttf", talkDir: await resolveResource("assets/talk"), emojiDir: await resolveResource("assets/emoji"), bubbleDir: await resolveResource("assets/bubble"), voice } : {}),
       };
-      const plan = planEdit(r.recipe, Object.fromEntries(small.map((s) => [s.id, infos[s.id]!])), assets, {});
+      const plan = planEdit(recipe, sources, assets, {});
       const out = `${dir}/${videoId}-final.mp4`;
       files.push(out);
       const job = `render-${videoId}`;

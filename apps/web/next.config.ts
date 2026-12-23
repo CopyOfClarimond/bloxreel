@@ -8,6 +8,9 @@ const dev = process.env.NODE_ENV === "development";
 if (process.env.VERCEL_ENV === "production") {
   const missing = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "HASH_PEPPER", "TRIGGER_SECRET_KEY", "NEXT_PUBLIC_SITE_URL"].filter((k) => !process.env[k]);
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY && !process.env.SUPABASE_ADMIN_KEY) missing.push("SUPABASE_SERVICE_ROLE_KEY");
+  // A typing mistake here would silently mean test payments, or no emergency stop.
+  if (process.env.PADDLE_API_KEY && !["sandbox", "production"].includes(process.env.PADDLE_ENV ?? "")) missing.push("PADDLE_ENV (sandbox or production)");
+  if (!["", "batches", "signups", "all"].includes(process.env.KILL_SWITCH ?? "")) missing.push("KILL_SWITCH (empty, batches, signups or all)");
   if (missing.length) throw new Error(`Live build stopped. Missing on Vercel: ${missing.join(", ")}`);
 }
 

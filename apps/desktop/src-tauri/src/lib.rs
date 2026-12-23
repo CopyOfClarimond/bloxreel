@@ -148,7 +148,7 @@ pub fn run() {
             api::config, api::api_call, api::device_start, api::device_poll, api::sign_out,
             mcp::studio_status, mcp::mcp_connect, mcp::mcp_call, mcp::director_run, mcp::trigger_run, mcp::studio_press,
             media::work_dir, media::ffmpeg_run, media::ffmpeg_cancel, media::ffprobe,
-            media::import_clip, media::free_space_gb, media::remove_files, media::read_jpegs, media::log_error,
+            media::import_clip, media::free_space_gb, media::remove_files, media::read_jpegs, media::save_voice, media::log_error,
             media::copy_problem_report, media::local_video, media::keep_awake,
             upload::upload_video, open_preview, take_film_week,
         ])

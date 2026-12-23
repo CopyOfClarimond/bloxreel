@@ -12,7 +12,10 @@ export function platformErrorKind(e: unknown): ErrorKind | null {
 }
 
 /** AI text goes out on the user's channel, without a look when autopilot is on: text in a game can talk the AI into a link, so links go. */
-export const noLinks = (s: string) => s.replace(/(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]{1,63}\.(?:com|net|org|gg|co|xyz|link|shop|app|me|ly|tk|ru|site|online|info)\b\S*/gi, "").replace(/ {2,}/g, " ").trim();
+export const noLinks = (s: string, gameName = "") =>
+  s.replace(/(?:https?:\/\/|www\.)\S+|\b(?:[a-z0-9-]{1,63}\.)+(?:com|net|org|gg|co|xyz|link|shop|app|me|ly|tk|ru|site|online|info|io|tv|cc|to|ai|dev|live|store|us|uk|eu|de|fun|top|club|pro|vip|click|games?|space|website|biz)\b\S*/gi,
+    // A game may be called "Paper.io".
+    (m) => (gameName.toLowerCase().includes(m.toLowerCase().replace(/[.,!?]+$/, "")) ? m : "")).replace(/ {2,}/g, " ").trim();
 
 export const dayKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 

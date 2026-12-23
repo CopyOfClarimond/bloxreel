@@ -18,7 +18,7 @@ export type StoryInput = {
   /** The story these clips were filmed for (`plan` above is the subscription). */
   storyPlan?: FilmedPlan;
   /** JPEG stills per moment, at 15/50/85 % of the clip. */
-  frames: { momentId: string; jpegs: string[] }[];
+  frames: { momentId: string; jpegs: string[]; /** Seconds inside the moment, when there are more than those three stills. */ atS?: number[] }[];
 };
 
 const FRAME_AT = [0.15, 0.5, 0.85];
@@ -90,7 +90,7 @@ function gameCamera(note: string | undefined, t: number): boolean {
 }
 
 /** The recording as content blocks (shared by writer and critic) and the evidence table the checks use. */
-function footage(a: StoryInput) {
+export function footage(a: StoryInput) {
   const evidence = new Map<string, string>();
   const moments = new Map<string, number>(), times = new Map<string, number>(), camEnds = new Map<string, number[]>();
   const content: Record<string, unknown>[] = [];
@@ -133,11 +133,11 @@ function footage(a: StoryInput) {
     const i = index.get(f.momentId);
     if (i === undefined) continue;
     const id = `m${i + 1}`;
-    f.jpegs.slice(0, 3).forEach((data, k, all) => {
-      if (!best.has(f.momentId) && k !== Math.min(1, all.length - 1)) return;
+    (f.atS ? f.jpegs : f.jpegs.slice(0, 3)).forEach((data, k, all) => {
+      if (!f.atS && !best.has(f.momentId) && k !== Math.min(1, all.length - 1)) return;
       evidence.set(`${id}.f${k + 1}`, "");
       content.push(
-        { type: "text", text: `${id}.f${k + 1} at ${(FRAME_AT[k]! * moments.get(id)!).toFixed(1)}s` },
+        { type: "text", text: `${id}.f${k + 1} at ${(f.atS?.[k] ?? FRAME_AT[k]! * moments.get(id)!).toFixed(1)}s` },
         { type: "image", source: { type: "base64", media_type: "image/jpeg", data } },
       );
     });

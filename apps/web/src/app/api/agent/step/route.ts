@@ -39,9 +39,10 @@ export const POST = desktopRoute({
     if (!["reserved", "recording"].includes(v.status)) return fail(409, "Video is not recording");
 
     // Steps per video, counted in audit_log so that calls the brain failed count too. runBrain checks the dollar caps.
-    const { count } = await db.from("audit_log").select("id", { count: "exact", head: true }).eq("action", "agent_step").eq("meta->>videoId", v.id);
-    if ((count ?? 0) >= LIMITS.agentMaxStepsPerVideo) return autopilot();
-    await db.from("audit_log").insert({ user_id: userId, action: "agent_step", meta: { videoId: v.id } });
+    // Written before it is counted: calls sent at the same moment then see each other.
+    const { error: logErr } = await db.from("audit_log").insert({ user_id: userId, action: "agent_step", meta: { videoId: v.id } });
+    const { count, error: countErr } = await db.from("audit_log").select("id", { count: "exact", head: true }).eq("action", "agent_step").eq("meta->>videoId", v.id);
+    if (logErr || countErr || (count ?? 0) > LIMITS.agentMaxStepsPerVideo) return autopilot(); // no count, no paid call
 
     const step = await runBrain("director", { plan: body.plan, state: body.state }, userId, v.id).catch((e) => {
       Sentry.captureException(e);

@@ -12,7 +12,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import Anthropic from "@anthropic-ai/sdk";
 import { createBrain, studyLessons } from "@bloxreel/brain";
-import { planEdit, probe, render, validateOutput, type ClipInfo } from "@bloxreel/editor";
+import { fitTalk, planEdit, probe, render, validateOutput, type ClipInfo } from "@bloxreel/editor";
 import { createMailer } from "@bloxreel/emails";
 import { createZernio, mergeMetrics, type Metrics, type Platform, type PlatformAdapter } from "@bloxreel/platforms";
 import { AI_CAPS_USD, LIMITS, PLATFORMS, VIDEOS_PER_MONTH, parseRecipe } from "@bloxreel/shared";
@@ -84,8 +84,12 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
   // A read error must throw (and retry), not look like "row is gone".
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const one = async (table: string, cols: string, id: string): Promise<any> => must(await s.from(table).select(cols).eq("id", id).maybeSingle(), `read ${table}`);
-  const paidUsers = async (ids: string[]) =>
-    new Set((await inChunks(ids, (c, f, t) => s.from("credit_ledger").select("user_id").in("user_id", c).like("ref", "paddle:%").is("grant_id", null).order("id").range(f, t), "paid users")).map((x) => x.user_id as string));
+  /** Bought something and did not get the money back. */
+  const paidUsers = async (ids: string[]) => {
+    const out = new Set<string>();
+    for (let i = 0; i < ids.length; i += 100) for (const id of must(await s.rpc("paying_users", { p_users: ids.slice(i, i + 100), p_bought: true }), "paid users") as string[]) out.add(id);
+    return out;
+  };
   return {
     async getPost(id) {
       const r = await one("posts", "*", id);
@@ -261,15 +265,19 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
     },
 
     async listOldRawClips(beforeMs) {
-      const rows = await allRows((f, t) => s.from("moments").select("id, clip_key, videos!inner(created_at)").lt("videos.created_at", iso(beforeMs)).order("id").range(f, t), "listOldRawClips");
-      return rows.map((m) => ({ momentId: m.id as string, key: m.clip_key as string }));
+      const rows = await allRows((f, t) => s.from("moments").select("id, clip_key, video_id, user_id, videos!inner(created_at)").lt("videos.created_at", iso(beforeMs)).order("id").range(f, t), "listOldRawClips");
+      return rows.map((m) => ({ momentId: m.id as string, key: m.clip_key as string, voiceDir: `u/${m.user_id}/v/${m.video_id}/voice/` }));
     },
     async deleteMoments(ids) {
       for (let i = 0; i < ids.length; i += 100) ok(await s.from("moments").delete().in("id", ids.slice(i, i + 100)), "deleteMoments");
     },
     async listOldTrialPreviews(beforeMs) {
-      const r = await s.from("videos").select("id, preview_key").eq("is_trial", true).not("preview_key", "is", null).lt("created_at", iso(beforeMs));
-      return must(r, "listOldTrialPreviews").map((v) => ({ videoId: v.id as string, key: v.preview_key as string }));
+      const rows = await allRows((f, t) => s.from("videos").select("id, user_id, status, preview_key, master_key").eq("is_trial", true).or("preview_key.not.is.null,and(status.eq.ready,master_key.not.is.null)").lt("created_at", iso(beforeMs)).order("id").range(f, t), "listOldTrialPreviews");
+      const paid = await paidUsers([...new Set(rows.map((v) => v.user_id as string))]);
+      return rows.map((v) => {
+        const gone = v.status === "ready" && !paid.has(v.user_id); // nobody paid: the clean copy goes too
+        return { videoId: v.id as string, keys: [v.preview_key, gone ? v.master_key : null].filter((k): k is string => !!k), gone };
+      });
     },
     async listDeadMasters({ closedBefore, postedBefore }) {
       const closed = await allRows((f, t) => s.from("videos").select("id, master_key, preview_key, has_ai").in("status", ["rejected", "refunded", "failed"]).not("master_key", "is", null).lt("updated_at", iso(closedBefore)).order("id").range(f, t), "dead masters");
@@ -488,14 +496,16 @@ export function makeMedia(): Media {
       const [p, v] = await Promise.all([probe(path), validateOutput(path)]);
       return { ok: v.ok, problems: v.problems, durationS: p.durationS };
     },
-    async renderTrial({ recipe, clips, watermark, previewOut, masterOut }) {
-      const r = parseRecipe(recipe);
+    async renderTrial({ recipe, clips, voicePath, watermark, previewOut, masterOut }) {
+      let r = parseRecipe(recipe);
       const info: Record<string, ClipInfo> = {};
       for (const c of clips) {
         const p = await probe(c.path);
         info[c.clipId] = { path: c.path, durationS: p.durationS, width: p.width, height: p.height, fps: p.fps, hasAudio: p.acodec !== "" };
       }
-      const assets = editorAssets(r.music.trackId);
+      const voice = voicePath && r.spoken ? r.spoken.map((l) => ({ path: voicePath, ...l })) : undefined;
+      if (voice) r = fitTalk(r, info, voice);
+      const assets = { ...editorAssets(r.music.trackId), ...(r.style && { musicPath: undefined }), voice };
       const plan = planEdit(r, info, assets, { watermark });
       await render(plan, previewOut, "preview");
       await render({ ...plan, watermark: undefined }, masterOut, "master");
@@ -509,7 +519,7 @@ export function editorAssets(trackId: string, dirs = [process.env.EDITOR_ASSETS_
   const dir = dirs.find((d): d is string => !!d && existsSync(join(d, "fonts", "font.ttf")));
   if (!dir) throw new Error("editor assets not found (set EDITOR_ASSETS_DIR)");
   const music = join(dir, "music", `${trackId}.mp3`);
-  return { fontPath: join(dir, "fonts", "font.ttf"), musicPath: existsSync(music) ? music : undefined, sfxDir: join(dir, "sfx") };
+  return { captionFontPath: join(dir, "fonts", "caption.ttf"), comicFontPath: join(dir, "fonts", "comic.ttf"), talkDir: join(dir, "talk"), emojiDir: join(dir, "emoji"), bubbleDir: join(dir, "bubble"), fontPath: join(dir, "fonts", "font.ttf"), musicPath: existsSync(music) ? music : undefined, sfxDir: join(dir, "sfx") };
 }
 
 // ---------- Paddle ----------
@@ -598,7 +608,7 @@ export function makeBrain(s: SupabaseClient): Brain {
       const copy = { youtube: { title: c.youtube.title, caption: c.youtube.description }, tiktok: { title: null, caption: c.tiktok.caption }, instagram: { title: null, caption: c.instagram.caption } };
       const hashtags = c.hashtags.map((t) => t.replace(/[^\p{L}\p{N}_]/gu, "")).filter(Boolean);
       for (const p of ["youtube", "tiktok", "instagram"] as const) {
-        ok(await s.from("posts").update({ title: copy[p].title && noLinks(copy[p].title), caption: noLinks(copy[p].caption), hashtags }).eq("video_id", videoId).eq("platform", p).eq("status", "draft"), "writePostCopy update");
+        ok(await s.from("posts").update({ title: copy[p].title && noLinks(copy[p].title, game.name), caption: noLinks(copy[p].caption, game.name), hashtags }).eq("video_id", videoId).eq("platform", p).eq("status", "draft"), "writePostCopy update");
       }
     },
   };

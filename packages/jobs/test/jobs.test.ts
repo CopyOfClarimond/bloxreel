@@ -26,6 +26,16 @@ describe("publish-post", () => {
     expect(adapter.calls[0]!.videoUrl).toContain("u/u1/v/v1/master.mp4");
   });
 
+  it("tells the platform when the voice is made by AI", async () => {
+    for (const [recipe, isAi] of [[{ spoken: [] }, true], [{}, false]] as const) {
+      const { deps, db, adapter } = makeDeps();
+      db.videos.get("v1")!.recipe = recipe;
+      db.videos.get("v1")!.hasAi = false;
+      await publishPost(deps, "p1", "run1");
+      expect(adapter.calls[0]!.meta.isAi).toBe(isAi);
+    }
+  });
+
   it("does nothing without a Zernio key", async () => {
     const { deps, db, adapter } = makeDeps();
     deps.config.postingEnabled = false;
@@ -455,18 +465,18 @@ describe("spend-watch", () => {
 describe("lifecycle + cleanup-failed", () => {
   it("deletes the selected keys and hard-deletes aged accounts", async () => {
     const { deps, db, deleted, deletedPrefixes } = makeDeps();
-    db.oldClips = [{ momentId: "m1", key: "clip/1" }, { momentId: "m2", key: "clip/2" }];
-    db.oldPreviews = [{ videoId: "v1", key: "prev/1" }];
+    db.oldClips = [{ momentId: "m1", key: "clip/1", voiceDir: "u/u1/v/v1/voice/" }, { momentId: "m2", key: "clip/2", voiceDir: "u/u1/v/v1/voice/" }];
+    db.oldPreviews = [{ videoId: "v1", keys: ["prev/1", "master/1"], gone: true }];
     db.softDeleted = ["uX"];
     db.deadMasters = [{ videoId: "v1", keys: ["master/1"] }];
     db.trash = [{ id: 1, prefix: "u/u1/gone/" }];
     const r = await lifecycle(deps);
     expect(r).toEqual({ clips: 2, previews: 1, masters: 1, folders: 1, users: 1 });
-    expect(deleted).toEqual(["clip/1", "clip/2", "prev/1", "master/1"]);
+    expect(deleted).toEqual(["clip/1", "clip/2", "prev/1", "master/1", "master/1"]);
     expect(db.trash).toEqual([]);
     expect(db.deletedMoments).toEqual(["m1", "m2"]);
     expect(db.videos.get("v1")!.previewKey).toBeNull();
-    expect(deletedPrefixes).toEqual(["u/u1/gone/", "u/uX/"]);
+    expect(deletedPrefixes).toEqual(["u/u1/v/v1/voice/", "u/u1/gone/", "u/uX/"]); // two clips of one video: its voice goes once
     expect(db.hardDeleted).toEqual(["uX"]);
   });
 
@@ -498,7 +508,7 @@ describe("lifecycle + cleanup-failed", () => {
 
   it("a file that cannot be deleted keeps its row and does not stop the rest", async () => {
     const { deps, db } = makeDeps();
-    db.oldClips = [{ momentId: "m1", key: "bad" }, { momentId: "m2", key: "good" }];
+    db.oldClips = [{ momentId: "m1", key: "bad", voiceDir: "u/u1/v/v1/voice/" }, { momentId: "m2", key: "good", voiceDir: "u/u1/v/v1/voice/" }];
     deps.storage.deleteObject = async (k) => { if (k === "bad") throw new Error("503"); };
     expect((await lifecycle(deps)).clips).toBe(1);
     expect(db.deletedMoments).toEqual(["m2"]);

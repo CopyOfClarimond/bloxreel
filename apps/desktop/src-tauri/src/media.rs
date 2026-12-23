@@ -25,8 +25,30 @@ pub fn work_dir(app: AppHandle) -> Result<String, String> {
     Ok(work_dir_path(&app)?.to_string_lossy().into_owned())
 }
 
+struct Tidy(PathBuf);
+impl Drop for Tidy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Windows refuses a command line over 32,767 letters, so a long filter graph goes through a file.
+fn long_graph(mut args: Vec<String>, dir: &std::path::Path) -> Result<(Vec<String>, Option<PathBuf>), String> {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let Some(i) = args.iter().position(|a| a == "-filter_complex").filter(|i| args.get(i + 1).is_some_and(|g| g.len() > 8000)) else {
+        return Ok((args, None));
+    };
+    let file = dir.join(format!("graph-{}-{}.txt", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::write(&file, &args[i + 1]).map_err(e2s)?;
+    args[i] = "-/filter_complex".into();
+    args[i + 1] = file.to_string_lossy().into_owned();
+    Ok((args, Some(file)))
+}
+
 #[tauri::command]
 pub async fn ffmpeg_run(app: AppHandle, jobs: State<'_, Jobs>, job: String, args: Vec<String>, total_s: f64) -> Result<(), String> {
+    let (args, graph) = long_graph(args, &work_dir_path(&app)?)?;
+    let _tidy = graph.map(Tidy);
     let mut cmd = app.shell().sidecar("ffmpeg").map_err(e2s)?.args(args);
     // drawtext gets the bare name "font.ttf": on Windows it silently uses another font when the path has non-ASCII letters.
     if let Ok(d) = app.path().resolve("assets/fonts", BaseDirectory::Resource) {
@@ -141,7 +163,10 @@ pub fn sweep_leftovers(app: &AppHandle) {
 }
 fn sweep(work: &std::path::Path) {
     let files = |d: PathBuf| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path());
-    let finals = files(work.to_path_buf()).filter(|p| p.to_string_lossy().ends_with("-final.mp4"));
+    let finals = files(work.to_path_buf()).filter(|p| {
+        let n = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        n.ends_with("-final.mp4") || n.ends_with("-voice.mp3") || (n.starts_with("graph-") && n.ends_with(".txt"))
+    });
     for p in files(work.join("clips")).chain(files(work.join("uploads"))).chain(finals) {
         let _ = std::fs::remove_file(p);
     }
@@ -197,6 +222,17 @@ fn b64(data: &[u8]) -> String {
         }
     }
     s
+}
+
+/// The voice our server recorded for one video, as a file ffmpeg can read.
+#[tauri::command]
+pub fn save_voice(app: AppHandle, id: String, bytes: Vec<u8>) -> Result<String, String> {
+    if !uuid_ok(&id) || bytes.is_empty() || bytes.len() > 4 * 1024 * 1024 {
+        return Err("not a voice".into());
+    }
+    let file = work_dir_path(&app)?.join(format!("{id}-voice.mp3"));
+    std::fs::write(&file, bytes).map_err(e2s)?;
+    Ok(file.to_string_lossy().into_owned())
 }
 
 /// Small .jpg frames inside the work folder (max 200 KB each) as base64 strings.
@@ -315,6 +351,18 @@ pub fn local_video(app: AppHandle, st: State<'_, crate::api::ApiState>, file: St
 #[cfg(test)]
 mod tests {
     #[test]
+    fn long_graphs_go_through_a_file() {
+        let dir = std::env::temp_dir();
+        let run = |g: &str| super::long_graph(["-i", "a.mp4", "-filter_complex", g, "o.mp4"].map(String::from).to_vec(), &dir).unwrap();
+        assert!(run("[0:v]null[v]").1.is_none());
+        let (args, file) = run(&"x".repeat(9000));
+        let file = file.unwrap();
+        assert_eq!((args[2].as_str(), args[3].as_str()), ("-/filter_complex", file.to_str().unwrap()));
+        assert_eq!(std::fs::read_to_string(&file).unwrap().len(), 9000);
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
     fn report_text_has_no_private_parts() {
         let r = |s: &str| super::redact(s, "/Users/cool dog");
         assert_eq!(r("open /Users/cool dog/Movies/a.mp4 failed"), "open ~/Movies/a.mp4 failed");
@@ -331,7 +379,7 @@ mod tests {
         for d in ["clips", "uploads", "assets"] {
             std::fs::create_dir_all(work.join(d)).unwrap();
         }
-        let gone = ["clips/a-raw.mp4", "clips/a-1.jpg", "uploads/v-final.json", "v-final.mp4"];
+        let gone = ["clips/a-raw.mp4", "clips/a-1.jpg", "uploads/v-final.json", "v-final.mp4", "v-voice.mp3", "graph-1-0.txt"];
         let kept = ["bloxreel.log", "assets/x-final.mp4", "other.mp4"];
         for f in gone.iter().chain(&kept) {
             std::fs::write(work.join(f), "x").unwrap();

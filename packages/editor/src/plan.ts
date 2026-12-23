@@ -2,6 +2,8 @@ import { readS, type Recipe, type SfxId, type Shot } from "@bloxreel/shared";
 import tracks from "../../../assets/music/manifest.json";
 import { EditError } from "./errors";
 import { fitText, printable, textWidth } from "./metrics";
+import { planPlain } from "./plain";
+import { planTalk } from "./talk";
 import type { Assets, ClipInfo, Counter, EditPlan, PlanOpts, Rect, Segment, TextBlock, Word } from "./types";
 
 export const FPS = 30;
@@ -21,10 +23,15 @@ const LINE_H = 1.08;
 export const STROKE = 0.1;
 const WORD_GAP_S = 0.07;
 const TAG_S = 1.6;
+/** The flat last screen: long enough to read a name and "play now", too short to swipe on. */
+export const END_CARD_S = 2.2;
 const EPS = 0.25;
 const WHITE = "white", GOLD = "0xFFD60A", GREEN = "0x5CFF5C", RED = "0xFF4B4B";
 /** How hard an effect hits the picture. */
 const POWER: Partial<Record<SfxId, number>> = { boom: 0.2, hit: 0.15, thud: 0.13, bonk: 0.1, fail: 0.08, level: 0.07, ding: 0.06 };
+
+/** The play button of the last screen. */
+export const END_BUTTON = { x: 175, y: 1000, w: 730, h: 190 } as const;
 
 const frames = (s: number) => Math.round(s * FPS) / FPS;
 const clamp = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi);
@@ -150,6 +157,16 @@ function storyLines(recipe: Recipe, segments: Segment[], at: (t: number) => numb
   });
 }
 
+const sfxOf = (effects: Recipe["sfx"], { sfxDir }: Assets, totalS: number) =>
+  // Windows \\?\ paths take no forward slash
+  sfxDir ? effects.filter((s) => s.atS < totalS).map((s) => ({ ...s, path: `${sfxDir}${sfxDir.includes("\\") ? "\\" : "/"}${s.id}.wav` })) : [];
+
+/** In a plain video the zoom is a fixed closer crop (it also hides the bars of a cutscene), never a move. */
+function cropToZoom(s: Segment): Segment {
+  const w = even(s.crop.w / s.zoom.to), h = even(s.crop.h / s.zoom.to);
+  return { ...s, hits: [], zoom: { to: 1, x: 0.5, y: 0.5 }, crop: { w, h, x: even(s.crop.x + (s.crop.w - w) * s.zoom.x), y: even(s.crop.y + (s.crop.h - h) * s.zoom.y) } };
+}
+
 export function planEdit(recipe: Recipe, clips: Record<string, ClipInfo>, assets: Assets, opts: PlanOpts = {}): EditPlan {
   // Also reached with recipes saved by an older version of the app.
   if (recipe.version !== 2) throw new EditError("BAD_RECIPE", "this recipe version is not supported");
@@ -164,6 +181,27 @@ export function planEdit(recipe: Recipe, clips: Record<string, ClipInfo>, assets
     const hits = effects.flatMap((e) => (POWER[e.id] && e.atS >= from - 0.01 && e.atS < from + dur - 0.01 ? [{ atS: Math.max(0, e.atS - from), power: POWER[e.id]! }] : []));
     segments.push(segment(shot, clips[shot.clipId]!, from, hits));
     totalS = frames(from + dur);
+  }
+
+  if (recipe.style === "talk" && recipe.look !== "punch") {
+    // These looks say the name themselves, so nothing comes after the last word.
+    const { flashes, ...plain } = planTalk(recipe, segments.map((s) => s.startS), totalS, assets, clips);
+    const cuts = segments.filter((s, i) => i > 0 && s.clipId !== segments[i - 1]!.clipId).map((s) => s.startS);
+    return {
+      totalS, segments: segments.map(cropToZoom), assets, counters: [], lines: [], flashes, musicFromS, plain, watermark: opts.watermark,
+      sfx: sfxOf([...effects, ...(plain.talk!.whip ? cuts.filter((_, i) => i % 2 === 0).map((atS) => ({ id: "whoosh" as const, atS })) : [])], assets, totalS),
+    };
+  }
+  if (recipe.style) {
+    const name = printable(recipe.ending.nameTag), endS = name ? frames(totalS + END_CARD_S) : totalS;
+    const card = (text: string, size: number, maxLines: number, startS: number, top: (h: number) => number) => block(text, { size, maxLines, startS, endS: endS + 1, gapS: 0, top })!;
+    return {
+      totalS: endS, segments: segments.map(cropToZoom), assets, counters: [], flashes: [], musicFromS, watermark: opts.watermark,
+      ...(name ? { endCard: { startS: totalS }, nameTag: card(name, 165, 3, totalS, (h) => 900 - h) } : {}),
+      lines: name ? [card("PLAY NOW", 112, 1, totalS, (h) => END_BUTTON.y + (END_BUTTON.h - h) / 2), card("on Roblox", 66, 1, totalS, () => END_BUTTON.y + END_BUTTON.h + 64)] : [],
+      sfx: sfxOf(name ? [...effects, { id: "pop", atS: totalS }] : effects, assets, endS),
+      plain: recipe.style === "talk" ? planTalk(recipe, segments.map((s) => s.startS), totalS, assets, clips) : planPlain(recipe, segments.map((s) => s.startS), totalS, assets),
+    };
   }
 
   // Huge while the first shot grabs the viewer, then small so late viewers still get it.
@@ -186,14 +224,13 @@ export function planEdit(recipe: Recipe, clips: Record<string, ClipInfo>, assets
     const y = COUNTER_Y + Math.round(size * 0.35);
     return [{ cx: CENTER_X, y, size, from: c.from, to: c.to, unit, startS, endS, label: block(c.label, { size: 58, maxLines: 1, startS, endS, top: () => y + 34 })?.words.length ? { text: printable(c.label), cx: CENTER_X, y: y + 75, size: 58, w: textWidth(printable(c.label), 58), color: WHITE, atS: startS } : undefined }];
   });
-  const sep = assets.sfxDir?.includes("\\") ? "\\" : "/"; // Windows \\?\ paths take no forward slash
   return {
     totalS, segments, assets, counters, musicFromS,
     hook,
     lines: lines.map(({ words, startS, endS }) => ({ words, startS, endS })),
     nameTag: showTag ? block(name, { size: 88, maxLines: 2, color: GOLD, startS: tagStart, endS: totalS + 1, gapS: 0, top: (h) => (tagLow ? LOW_TAG_BOTTOM - 88 * (0.25 + STROKE) - h : PREMISE_Y) }) : undefined,
     flashes: effects.filter((e) => e.id === "boom" || e.id === "hit").map((e) => e.atS),
-    sfx: assets.sfxDir ? effects.filter((s) => s.atS < totalS).map((s) => ({ ...s, path: `${assets.sfxDir}${sep}${s.id}.wav` })) : [],
+    sfx: sfxOf(effects, assets, totalS),
     musicDipAtS: recipe.music.dipAtS === undefined ? undefined : at(recipe.music.dipAtS),
     watermark: opts.watermark,
   };

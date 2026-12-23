@@ -44,6 +44,8 @@ const TABLE = [
   ["ANTHROPIC_API_KEY", "must", starts("sk-ant-"), "Anthropic key (sk-ant-)", "AI stories; plain edits only"],
   ["ZERNIO_API_KEY", "must", starts("sk_"), "Zernio key (sk_)", "Connecting and posting"],
   ["ZERNIO_WEBHOOK_SECRET", "should", any, "agent makes it in step 6", "Lost logins are not noticed early"],
+  ["ELEVENLABS_API_KEY", "should", pair("ELEVENLABS_VOICE_ID"), "set both ElevenLabs values", "videos have no voice"],
+  ["ELEVENLABS_VOICE_ID", "should", pair("ELEVENLABS_API_KEY"), "set both ElevenLabs values", "videos have no voice"],
   ["HIGGSFIELD_KEY", "should", pair("HIGGSFIELD_SECRET"), "set both Higgsfield values", "Pro and Studio cannot be bought"],
   ["HIGGSFIELD_SECRET", "should", pair("HIGGSFIELD_KEY"), "set both Higgsfield values", "Pro and Studio cannot be bought"],
   ["OPS_EMAILS", "should", (v) => v.split(",").every(at), "emails, comma separated", "Spend alert mails"],

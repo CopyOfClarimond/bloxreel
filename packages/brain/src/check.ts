@@ -30,7 +30,7 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), h
 export const draftLength = (d: Pick<Draft, "shots">) => d.shots.reduce((n, s) => n + shownS(s as never), 0);
 
 /** The model sometimes adds a name to an id ("m2 burger wrap"): keep the known leading id. */
-const bareId = (id: string, lead: RegExp, known: ReadonlyMap<string, unknown>) => {
+export const bareId = (id: string, lead: RegExp, known: ReadonlyMap<string, unknown>) => {
   const short = lead.exec(id)?.[0];
   return !known.has(id) && short && known.has(short) ? short : id;
 };
@@ -94,10 +94,12 @@ export function tidyDraft(d: Draft, ctx: CheckCtx): Draft {
 }
 
 const plain = (s: string) => ` ${s.toLowerCase().replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+/** The phrases of a list that a text contains, without case or punctuation. */
+export const saysAny = (text: string, phrases: readonly string[]) => phrases.filter((p) => plain(text).includes(` ${p} `));
 const PROVABLE: readonly string[] = BANNED.named;
 const ALWAYS = Object.entries(BANNED).flatMap(([k, v]) => (k === "named" ? [] : [...v]));
 export const bannedIn = (text: string, shown = ""): string[] => [
-  ...ALWAYS.filter((p) => plain(text).includes(` ${p} `)),
+  ...saysAny(text, ALWAYS),
   ...PROVABLE.filter((p) => plain(text).includes(` ${p} `) && !plain(shown).includes(` ${p} `)),
 ];
 

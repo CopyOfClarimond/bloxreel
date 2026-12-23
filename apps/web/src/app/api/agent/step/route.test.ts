@@ -45,7 +45,7 @@ describe("POST /api/agent/step", () => {
     h.brain.mockRejectedValue(new Error("down"));
     expect(await post({ videoId: V, state })).toEqual(auto);
     h.brain.mockClear();
-    h.steps = 60;
+    h.steps = 61; // this call included
     expect(await post({ videoId: V, state })).toEqual(auto);
     expect(h.brain).not.toHaveBeenCalled();
   });

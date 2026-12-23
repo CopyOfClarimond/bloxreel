@@ -51,8 +51,8 @@ function world(over: Record<string, (a: any) => any> = {}) {
     "/api/videos/recipe": (b) => ({
       isTrial: false,
       recipe: {
-        version: 2, format: "x", hookText: "Can I win?", hookEvidence: [], videoType: "gameplay_highlight", story: { goal: "", obstacle: "", result: "" },
-        shots: b.frames.slice(0, 8).map((f: any) => ({ clipId: f.momentId, startS: 0, endS: 2, speed: 1, frame: "fill" })),
+        version: 2, format: "challenge", hookText: "Can I win?", hookEvidence: [], videoType: "gameplay_highlight", story: { goal: "", obstacle: "", result: "" },
+        shots: Array.from({ length: 8 }, (_, i) => ({ clipId: b.frames[i % b.frames.length].momentId, startS: 0, endS: 2, speed: 1, frame: "fill" })),
         lines: [], sfx: [], music: { trackId: "auto", energy: "mid" }, ending: { nameTag: "Tycoon" }, lengthS: 16, experimental: false, language: "en",
       },
     }),
@@ -323,8 +323,8 @@ it("three videos from one recording: one Play session, disjoint moments, three f
     "/api/videos/recipe": (b) => {
       bodies.push(b);
       return { isTrial: false, recipe: {
-        version: 2, format: "x", hookText: "Can I win?", hookEvidence: [], videoType: "gameplay_highlight", story: { goal: "", obstacle: "", result: "" },
-        shots: b.frames.slice(0, 8).map((f: any) => ({ clipId: f.momentId, startS: 0, endS: 2, speed: 1, frame: "fill" })),
+        version: 2, format: "challenge", hookText: "Can I win?", hookEvidence: [], videoType: "gameplay_highlight", story: { goal: "", obstacle: "", result: "" },
+        shots: Array.from({ length: 8 }, (_, i) => ({ clipId: b.frames[i % b.frames.length].momentId, startS: 0, endS: 2, speed: 1, frame: "fill" })),
         lines: [], sfx: [], music: { trackId: "auto", energy: "mid" }, ending: { nameTag: "Tycoon" }, lengthS: 16, experimental: false, language: "en",
       } };
     },
@@ -348,6 +348,25 @@ it("Studio fails late in the recording: the video is made from what was recorded
   expect(w.count("/api/videos/refund")).toBe(0);
   clean(w);
 });
+
+it("a recipe that is not a recipe never reaches ffmpeg, and file names from the server are ignored", async () => {
+  const w = world({ "/api/videos/recipe": (b) => {
+    const r = w.routes["/api/videos/recipe"]!(b);
+    return { ...r, recipe: { ...r.recipe, counters: [{ from: "0',movie=C\\:/secret.txt" }] } };
+  } });
+  expect(await make(w)).toMatchObject({ stage: "failed" });
+  expect(w.count("ffmpeg_run")).toBeGreaterThan(0); // the clips were cut
+  expect(w.count("upload:final")).toBe(0);
+  const args: string[] = [];
+  const v = world({
+    "/api/videos/recipe": (b) => { const r = v.routes["/api/videos/recipe"]!(b); return { ...r, recipe: { ...r.recipe, style: "clip" }, voice: [{ path: "C:/secret.txt", durS: 1 }] }; },
+    config: () => ({ testMode: false }),
+    ffmpeg_run: (a) => { args.push(...a.args); v.written.add(a.args.at(-1)); },
+  });
+  await make(v);
+  expect(args.length).toBeGreaterThan(0);
+  expect(args.join(" ")).not.toContain("secret");
+}, 20_000);
 
 it("the internet drops during the recipe: asked again, one video", async () => {
   let drops = 2;
