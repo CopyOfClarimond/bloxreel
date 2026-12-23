@@ -19,7 +19,9 @@ export type Draft = {
 /** evidence: id -> its text ("" for a frame). moments: alias -> clip length. */
 export type CheckCtx = { evidence: Map<string, string>; moments: Map<string, number>; recentPremises: string[];
   /** Log line id -> second in its moment. Only for recordings without camera cuts of our own. */
-  times?: Map<string, number> };
+  times?: Map<string, number>;
+  /** Moment -> seconds where the game's own camera (a cooking view, a cutscene) ends. */
+  camEnds?: Map<string, number[]> };
 
 /** Seconds of empty picture allowed before something appears. */
 const LEAD_S = 0.25;
@@ -46,6 +48,14 @@ export function tidyDraft(d: Draft, ctx: CheckCtx): Draft {
     const by = late > 0 && late <= 1 && first < endS ? Math.min(late, Math.max(0, (max ?? endS) - endS)) : 0;
     return { ...s, moment, startS: r2(Math.max(0, s.startS) + by), endS: r2(endS + by), focusX: clamp(s.focusX, 0, 1), focusY: clamp(s.focusY, 0, 1), zoom: clamp(s.zoom, 1, 1.6), freezeEndS: clamp(s.freezeEndS, 0, 1) };
   });
+  // The ending stays on the finished thing: when the game's camera lets go, hold the last picture instead of showing the room after it.
+  const last = shots[shots.length - 1];
+  const camEnd = last && ctx.camEnds?.get(last.moment)?.find((t) => t >= last.startS + 0.6 && t < last.endS);
+  if (last && camEnd !== undefined) {
+    const endS = r2(camEnd - 0.1);
+    last.freezeEndS = r2(clamp(last.freezeEndS + (last.endS - endS) / last.speed, 0, 1));
+    last.endS = endS;
+  }
   let total = draftLength({ shots });
   const lines = [...d.lines].map((l) => ({ ...proof(l), text: l.text.trim() })).sort((a, b) => a.atS - b.atS);
   const firstAt = readS(d.premise.text) - 0.05;

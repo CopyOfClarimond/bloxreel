@@ -24,7 +24,7 @@ REJECT if any answer is yes:
 THEN answer:
 - swipeSecond: the exact second you would leave. Use -1 only if you would finish.
 - retell: the story in one sentence, told back from the pictures and text alone. If all you can say is "it's an ad for a game", reject under rule 3.
-- bestPremise: the draft has a premise and otherPremises. Copy, letter by letter, the one that would stop your thumb and still fits the lines and the first picture. It must be true.
+- bestPremise: the draft has a premise and otherPremises. Give each one a point for every yes: 1) Does a stranger who never played this game understand it in one second? 2) Is it about one exact thing or number, not a mood? 3) Does it leave one clear question open, without giving the answer away? 4) Is something odd or wrong in it? 5) Is every word needed and plain? 6) Does the first picture show it? Copy, letter by letter, the one with the most points that still fits the lines. It must be true.
 - deleteLine: the exact text of one line that can go without losing the story, or "" if every line is needed.
 
 Every reject names the rule number, the line or part it is about, and a concrete fix that the footage can support. Do not reject for taste, and do not ask for footage that does not exist. Set pass to true only with zero rejects.`;

@@ -77,6 +77,7 @@ ${STORY_TYPES.map((t) => `  - ${t.id}: ${t.name}. Needs ${t.needs}.`).join("\n")
 ## Premise (the first thing on screen, huge)
 - At most 32 characters. 3 to 6 words is best. It sets up the gap: a thing and what is wrong with it.
 - Good: "He has 0. It costs 100M." "This noob found a cliff" "That guard is 2x his size". Bad: "The journey begins", "An amazing game", "You won't believe this".
+- Test: a stranger who never played this game understands it in one second and wants one exact answer. Curious, never confused.
 - Keep back only the outcome. The first shot must show the thing or the face the premise talks about.
 - Write it, then write 3 really different ones in otherPremises (another angle, not other words). Somebody else picks the best, so every one must fit the same lines and be true.
 
@@ -102,7 +103,7 @@ ${STORY_TYPES.map((t) => `  - ${t.id}: ${t.name}. Needs ${t.needs}.`).join("\n")
 - shots: startS and endS are seconds inside the moment. Follow the cameras: start and end a shot on camera edges (stay 0.1 s inside), or inside one camera. Never use a HUD camera unless the number on it is the joke.
 - 9 to 18 shots. Shots are 0.8 to 2.2 s. Faster in the build-up (0.7 to 1.1 s), longer for the result (2 to 4 s). Never the same camera name twice in a row. Nothing stands still for more than 2 s.
 - Open on the best picture, not on the beginning: a face, a fall, the huge thing. If the premise names a thing, open on it (an "over" camera shows him and the thing, then crashes into it). Then playing order.
-- Making something (cooking, crafting, building): show the whole process in order, one quick shot per step (0.6 to 1.1 s, speed 2 or 3 for slow steps), then the finished thing, then who gets it or what it pays. One step alone is never a video. Stay on the work: cut away only to a moment where something happens (a customer reacts, a thing falls, money lands). Never to an empty room or to him standing still.
+- Making something (cooking, crafting, building): show the whole process in order, one quick shot per step (0.6 to 1.1 s, speed 2 or 3 for slow steps), and end on the finished thing itself: it fills the last shot, under the last line. Never end on him or the room after it. One step alone is never a video. Stay on the work: cut away only to a moment where something happens (a customer reacts, a thing falls, money lands). Never to an empty room or to him standing still.
 - When the log says something appears, lands or is placed, start that shot 0.1 to 0.25 s before it. Never show the empty spot first.
 - A line about a logged event plays over a shot of that same moment for its whole time. If the shot is too short for the line, make the shot longer.
 - End on movement and cut right after the punchline can be read. Never end on him standing still.

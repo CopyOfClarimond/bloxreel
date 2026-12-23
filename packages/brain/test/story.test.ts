@@ -93,6 +93,15 @@ it("tidyDraft drops a name the writer added to an id, and leaves unknown ids", (
   expect(checkDraft(unknown, ctx).join()).toMatch(/does not exist/);
 });
 
+it("the ending holds the finished thing when the game's camera lets go", () => {
+  const shots = [...good.shots.slice(0, 4), shot("m2", 2, 5)];
+  const at = (t: number) => tidyDraft(D({ shots }), { ...ctx, camEnds: new Map([["m2", [t]]]) }).shots[4]!;
+  expect(at(4.3)).toMatchObject({ endS: 4.2 });
+  expect(at(4.3).freezeEndS).toBeGreaterThanOrEqual(0.8);
+  expect(at(2.3).endS).toBe(5); // it lets go as the shot starts: the shot is about what comes after
+  expect(at(5.2).endS).toBe(5);
+});
+
 it("no empty table before the thing appears, no line over another moment", () => {
   const times = new Map([["m2.e1", 0.6], ["m1.e1", 2.5]]);
   const t = tidyDraft(D({ shots: [...good.shots.slice(0, 4), shot("m2", 0.1, 1.3), shot("m2", 2, 5)] }), { ...ctx, times });
