@@ -283,12 +283,15 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
         }
         return v;
     };
-    /** The ending is looked at while Studio still runs; an ending nobody could check does not count. */
+    /**
+     * The ending is looked at while Studio still runs; an ending nobody could check does not count.
+     * So is a shot the measurements missed: games that move what is already there (a wave, a bridge) add nothing new.
+     */
     const look = async (shot: PlannedShot, p: Played, result: string | undefined): Promise<Played> => {
-      if (result === undefined || !p.works || !recs.length) return p;
+      if (p.error || !recs.length || (p.works && result === undefined)) return p;
       try {
-        const v = await see(shot, p, result, [0.4, 0.7, 0.95]);
-        return v?.shown ? p : { ...p, works: false, measured: `the picture does not show it: ${v?.why ?? "nobody could check"}` };
+        const v = await see(shot, p, result ?? shot.whatTheViewerSees.slice(0, 200), [0.4, 0.7, 0.95]);
+        return v?.shown ? { ...p, works: true } : { ...p, works: false, measured: `the picture does not show it: ${v?.why ?? "nobody could check"}` };
       } catch (e) {
         if (signal.aborted) throw e;
         void invoke("log_error", { msg: `look: ${errText(e)}` });

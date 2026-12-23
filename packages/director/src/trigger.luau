@@ -381,10 +381,33 @@ elseif kind == "prompt" then
 		c:PivotTo(CFrame.lookAt(spot, Vector3.new(pos.X, spot.Y, pos.Z)))
 		task.wait(0.3)
 	end
-	prompt:InputHoldBegin()
-	task.wait(prompt.HoldDuration + 0.1)
-	prompt:InputHoldEnd()
-	return "ok"
+	local done = false
+	local heard = prompt.Triggered:Connect(function()
+		done = true
+	end)
+	local function press()
+		local till = os.clock() + prompt.HoldDuration + 0.4
+		prompt:InputHoldBegin()
+		repeat
+			task.wait()
+		until done or os.clock() > till
+		prompt:InputHoldEnd()
+	end
+	press()
+	if not done then
+		-- Roblox ignores a prompt the camera does not see: look at it for a moment
+		local RunService = game:GetService("RunService")
+		local eye = root.Position + Vector3.new(0, 4, 0)
+		eye += (Vector3.new(eye.X - pos.X, 0, eye.Z - pos.Z) + Vector3.new(0, 0, 0.01)).Unit * 6
+		RunService:BindToRenderStep("BloxReelPrompt", Enum.RenderPriority.Last.Value, function()
+			workspace.CurrentCamera.CFrame = CFrame.lookAt(eye, pos)
+		end)
+		task.wait(0.3)
+		press()
+		RunService:UnbindFromRenderStep("BloxReelPrompt")
+	end
+	heard:Disconnect()
+	return done and "ok" or "error: the prompt did not react"
 elseif kind == "equip" then
 	local p = thePlayer()
 	local hum = p and p.Character and p.Character:FindFirstChildOfClass("Humanoid")
