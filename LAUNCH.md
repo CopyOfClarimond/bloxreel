@@ -30,6 +30,17 @@ Click "copy" on the site, press Enter. Type `s` to skip one. Keys are never show
 | Google client secret | Goes into Supabase Auth with the client ID. The ID alone gives a broken button |
 | Sentry | Make the project in the US region. An EU address loses browser errors |
 
+## Log in once (only the owner can)
+
+Run each one in a terminal and finish the login in the browser. Do this after the accounts below exist.
+
+| What | Command | When |
+|---|---|---|
+| Trigger.dev | `npx trigger.dev@latest login` | Any time. Without it the background jobs cannot be put live |
+| Supabase | `npx supabase login` | After Supabase Pro is bought. Nothing in the live database changes before that |
+| Vercel | `npx vercel login` | Only if Claude says it is logged out |
+| GitHub | `gh auth login` | Only if Claude says it is logged out |
+
 ## After "keys are in" (Claude does this)
 
 "OK" means: ask the owner first. "Login" means: the owner logs in first.
@@ -52,6 +63,23 @@ Click "copy" on the site, press Enter. Type `s` to skip one. Keys are never show
 | 14 | Full test: sign up, link PC, film, upload, recipe, render, connect a social account, approve, post | The video is posted, stats show. If upload to Supabase fails, move to R2 |
 | 15 | Owner pays one real purchase, Claude checks it, owner refunds it | Unused videos expire after the refund |
 | 16 | Kill switch is off, Sentry gets a test error, alert mail arrives | All yes |
+
+### The big check once the keys work
+
+Never tested for real until now, because the keys were missing. Claude tests each one and fixes what breaks:
+
+| Service | Test | Good when |
+|---|---|---|
+| Resend | Sign up with an address that is not the owner's | The code arrives and is not in spam |
+| Anthropic | Make one video, then a batch of 7 | The stories come from the AI, the cost per video is noted in COSTS.md |
+| ElevenLabs | Listen to one video | The voice is there and fits |
+| Paddle | Buy each plan and one pack in the sandbox, then one real purchase and refund | Plan, videos left and refund are right; a webhook sent twice counts once |
+| Zernio | Connect TikTok, YouTube and Instagram, post one private or unlisted video to each | It is posted once, at the right time, and the stats come back |
+| Trigger.dev | Run every task once | No task fails |
+| Supabase | Restore a backup into a test project | The data is there |
+| Phone | Sign up, watch, approve and pay on a real iPhone and a real Android | Nothing is cut off |
+
+Posting anything public: ask the owner first.
 
 ### Migration markers
 
@@ -101,9 +129,9 @@ The check script cannot see them:
 | **ElevenLabs** (the voice of the videos) | Starter plan ~$6/mo, ~$0.05 per video on top of it at API prices | Make an API key (only "Text to Speech", with a monthly limit). Add a young, fast English voice from the Voice Library to My Voices and copy its ID. Not a Default voice: those stop on 2026-12-31. Without it videos have no voice | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` |
 | **Zernio** paid plan | $1–6 per connected social account/mo | Buy the paid plan (posting for more than 2 accounts) and make an API key | `ZERNIO_API_KEY` |
 | **Trigger.dev** | check the site | Project > Production > API Keys: copy the secret key | `TRIGGER_SECRET_KEY` (starts `tr_prod_`) |
-| **Supabase Pro** | $25/mo | Upgrade the project (backups, no pausing, more storage) | none new |
+| **Supabase Pro** | $25/mo | Upgrade the project (backups, no pausing, more storage) | none new (already pasted: `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `STORAGE_S3_REGION`) |
 | **Vercel Pro** | $20/mo | Upgrade: the free plan is not for commercial use | none |
-| **Company details** | no purchase | Have the registered company name, postal address and support email ready | `COMPANY_NAME`, `COMPANY_ADDRESS`, `SUPPORT_EMAIL` |
+| **Company details** | no purchase | Have the registered company name, postal address and support email ready | `COMPANY_NAME`, `COMPANY_ADDRESS`, `SUPPORT_EMAIL`, `OPS_EMAILS` (your own email, for alerts) |
 | **Legal check** | one-off | A lawyer checks the Terms and Privacy pages | none |
 
 ### Paddle setup
@@ -124,7 +152,7 @@ The check script cannot see them:
 | What | Cost | What to do there | Keys it gives |
 |---|---|---|---|
 | **Code signing for Windows** (Azure Trusted Signing) | ~$10/mo | Set up signing (removes "Windows protected your PC") | none to paste, Claude wires it into the app build |
-| **Sentry** | free plan | Make a project (error alerts) and copy its DSN | `SENTRY_DSN` |
+| **Sentry** | free plan | Make a project (error alerts) and copy its DSN | `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN` (the script fills it from the same paste) |
 | **Upstash** | free plan | Make a Redis database (abuse limits) | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` |
 | **Turnstile** (Cloudflare) | check the site | Add the domain as a site (blocks bots) | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` |
 | **PostHog** | check the site | Make a project (analytics) | `NEXT_PUBLIC_POSTHOG_KEY` |
