@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Ask, QuitAsk } from "./Ask";
 import { call, errText, isSignedOut } from "./api";
-import { QUIT, resumeUploads, runBatch, stopBatch } from "./pipeline";
+import { FINISHING, QUIT, resumeUploads, runBatch, stopBatch } from "./pipeline";
 import { track, type Tracked } from "./progress";
 import { CopyReport, Progress, TestMode, type StudioStatus as Studio, ScanSwitch } from "./TestMode";
 import { pollLink, REVISE_FIRST, WrongPlaceError } from "./studio";
@@ -111,6 +111,7 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
   // quiet: a failed refresh must not put an error over a working screen. Signed out still signs out.
   const resumed = useRef(false);
   const [resume, setResume] = useState<string>();
+  const finishing = resume === FINISHING; // ends both when the upload works and when it fails
   const loadGames = useCallback((quiet = false) => {
     call<Me>("/api/me").then((r) => {
       // Once, as soon as the server answers: a start without internet must not lose the upload.
@@ -162,6 +163,7 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
   const game = games.find((g) => g.id === gameId);
   const weekTotal = me && game ? Math.min((game.perDay ?? 0) * 7, me.credits) : 0;
   const weekBlock = !me || !studio ? "Loading…"
+    : finishing ? FINISHING
     : !studio.running ? "Open Roblox Studio with your game first."
     : !studio.mcpFound || !studio.directorOk ? "Studio is not ready. See the status above."
     : me.credits <= 0 ? "No videos left — get more on the website"
@@ -240,13 +242,13 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
         {notice === REVISE_FIRST && <button className="btn" onClick={() => void invoke("open_site")}>Open the website</button>}
         {err && <p className="err" role="alert">{err} <button className="btn" onClick={() => loadGames()}>Retry</button></p>}
         {wrong && <p className="err" role="alert">{wrong.msg} {wrong.canForce && !running && (
-          <button className="btn" onClick={() => void run(last.current.n, last.current.soft, true)}>Film it anyway</button>)}</p>}
+          <button className="btn" disabled={finishing} onClick={() => void run(last.current.n, last.current.soft, true)}>Film it anyway</button>)}</p>}
         {Object.values(videos).some((v) => v.stage === "scanning") && <p className="muted">Claude is reading your game to find its craziest moments. This happens once per game and changes nothing in it.</p>}
         {Object.values(videos).some((v) => v.stage === "recording") && <p className="muted">Studio is playing by itself. Your mouse is free, just keep Studio open.</p>}
         {running && <p className="muted">You can minimize this window, but keep the Studio window open (other windows on top are fine).</p>}
         {running
           ? <button className="btn" onClick={() => { if (Date.now() - made.current >= 800) abort.current?.abort(); }}>Cancel batch</button>
-          : <button className="btn" disabled={!ready} onClick={make}>Make videos</button>}
+          : <button className="btn" disabled={!ready || finishing} onClick={make}>Make videos</button>}
         {!studio?.running && <span className="muted">Open Roblox Studio with your game first.</span>}
         {game && !running && !localStorage.getItem(`filmed:${game.id}`) && (
           <span className="muted small">Filming presses Play in Studio, so your game's own scripts run. If Studio API access is on, they can write to live data, like any playtest.</span>

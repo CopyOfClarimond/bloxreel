@@ -44,6 +44,9 @@ async function withSub(work: (c: NonNullable<Awaited<ReturnType<typeof mine>>>, 
   if (!c) return down;
   if (!(await limit("billing", c.id)).ok) return { ok: false, error: "Too many requests. Try again later." };
   if (!c.sub) return { ok: false, error: "No active plan" };
+  // One plan write per user at a time: parallel calls would all read the old plan from Paddle.
+  const lock = await limit("planChange", c.id);
+  if (!lock.ok) return lock.down ? down : { ok: false, error: "Your plan change is still being processed." };
   try {
     const refused = await work(c, c.sub.paddle_subscription_id, c.sub.plan ?? "", c.sub.billing_interval ?? "month");
     return refused ? { ok: false, error: refused } : { ok: true };

@@ -18,13 +18,15 @@ const RULES = {
   socialConnect: { max: 10, windowS: 3600 },
   downloadLink: { max: 3, windowS: 86400 },
   billing: { max: 10, windowS: 3600 },
+  planChange: { max: 1, windowS: 30, failClosed: true }, // per user; a lock, so two clicks cannot both reach Paddle
   api: { max: 300, windowS: 60 }, // per IP
   wishDay: { max: LIMITS.wishesPerDay, windowS: 86400, failClosed: true }, // per user; each text read costs an AI call
   wishMinute: { max: 3, windowS: 60 },
 } satisfies Record<string, Rule>;
 
 export type LimitName = keyof typeof RULES;
-export type LimitResult = { ok: boolean; retryAfterS: number };
+/** down: refused because no store could count, not because of the caller. */
+export type LimitResult = { ok: boolean; retryAfterS: number; down?: boolean };
 
 // In-memory, one server instance only: enough for the per-minute rule, and for demo mode.
 const hits = new Map<string, number[]>();
@@ -73,16 +75,18 @@ export async function limit(name: LimitName, rawKey: string, n = 1): Promise<Lim
   if (features.upstash) {
     try {
       const r = await upstashFor(name).limit(key, { rate: n });
+      // Upstash lets a slow call through; that is not a count, so use the fallback.
+      if (r.reason === "timeout") throw new Error("timeout");
       return { ok: r.success, retryAfterS: r.success ? 0 : Math.max(1, Math.ceil((r.reset - Date.now()) / 1000)) };
     } catch {
       // down: use the fallback below
     }
   }
-  const db = rule.windowS >= 3600 ? createAdminSupabase() : null;
+  const db = rule.windowS >= 3600 || rule.failClosed ? createAdminSupabase() : null;
   if (db) {
     const { data, error } = await db.rpc("rate_hit", { p_key: `${name}:${key}`, p_n: n, p_max: rule.max, p_window_s: rule.windowS });
     if (!error) return { ok: data === 0, retryAfterS: Number(data) };
-    if (rule.failClosed) return { ok: false, retryAfterS: 60 };
+    if (rule.failClosed) return { ok: false, retryAfterS: 60, down: true };
   }
   return memoryLimit(`${name}:${key}`, rule, n);
 }

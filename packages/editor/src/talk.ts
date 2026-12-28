@@ -46,7 +46,9 @@ export function fitTalk(recipe: Recipe, clips: Record<string, ClipInfo>, voice: 
     const goesOn = prev && prev.shot.clipId === s.clipId && Math.abs(prev.planned - s.startS) < 0.6;
     // Said slower than planned: start a little earlier, so the shot does not run on after its thing has left the picture.
     const early = Math.min(0.6, Math.max(0, durS - (s.endS - s.startS)));
-    const lengthS = clips[s.clipId]!.durationS, startS = Math.max(0, Math.min(goesOn ? prev!.shot.endS : s.startS - early, lengthS - durS));
+    // Planned after the shot before it: starting early must not show its seconds again.
+    const floor = prev && prev.shot.clipId === s.clipId && s.startS >= prev.planned ? prev.shot.endS : 0;
+    const lengthS = clips[s.clipId]!.durationS, startS = Math.max(0, Math.min(goesOn ? prev!.shot.endS : Math.max(floor, s.startS - early), lengthS - durS));
     const over = durS - lengthS; // a clip shorter than its words: its last picture stays
     const shot: Shot = { ...s, speed: 1, freezeEndS: over > 0 ? over : undefined, startS, endS: startS + Math.min(durS, lengthS) };
     prev = { shot, planned: s.endS };

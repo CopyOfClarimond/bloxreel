@@ -29,6 +29,13 @@ it("a line said slower than planned starts its shot earlier instead of running o
   expect(s.startS).toBeCloseTo(0.6); expect(s.endS).toBeCloseTo(2);
 });
 
+it("starting early never shows the previous shot's seconds again", () => {
+  const r = recipe("punch"), shots = r.shots.map((s, i) => (i === 0 ? { ...s, startS: 1, endS: 2 } : i === 1 ? { ...s, startS: 2.7, endS: 3.2 } : s));
+  const [a, b] = fitTalk({ ...r, shots }, clips, [{ durS: 2 }, { durS: 2 }, voice[2]!]).shots;
+  expect(a!.endS).toBeCloseTo(2.4);
+  expect(b!.startS).toBeCloseTo(a!.endS);
+});
+
 describe("planTalk", () => {
   const plan = (look: "punch" | "reveal" | "comic") => planEdit(fitTalk(recipe(look), clips, voice), clips, assets);
   it("lights up each word while it is heard, and the key word in red", () => {

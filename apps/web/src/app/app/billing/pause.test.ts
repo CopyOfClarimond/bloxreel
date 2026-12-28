@@ -1,8 +1,13 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ sub: {} as Record<string, unknown>, more: [] as Record<string, unknown>[], fail: "", log: [] as Record<string, unknown>[], logError: false, orders: [] as unknown[], calls: [] as unknown[][], paddle: null as null | { price: string; scheduled?: unknown; end?: string } }));
+const h = vi.hoisted(() => ({ sub: {} as Record<string, unknown>, more: [] as Record<string, unknown>[], fail: "", log: [] as Record<string, unknown>[], logError: false, orders: [] as unknown[], calls: [] as unknown[][], locked: null as null | Set<string>, paddle: null as null | { price: string; scheduled?: unknown; end?: string } }));
 vi.mock("@/lib/env", () => ({ isDemo: false, serverEnv: () => ({ PADDLE_PRICE_CHEAP_MONTHLY: "pri_c", PADDLE_PRICE_PRO_MONTHLY: "pri_p", PADDLE_PRICE_STUDIO_MONTHLY: "pri_s", PADDLE_PRICE_CHEAP_YEARLY: "pri_cy", PADDLE_PRICE_PRO_YEARLY: "pri_py" }) }));
-vi.mock("@/lib/ratelimit", () => ({ limit: async () => ({ ok: true }) }));
+vi.mock("@/lib/ratelimit", () => ({ limit: async (name: string, key: string) => {
+  if (name !== "planChange" || !h.locked) return { ok: true };
+  if (h.locked.has(key)) return { ok: false };
+  h.locked.add(key);
+  return { ok: true };
+} }));
 vi.mock("@/lib/server/hooks", () => ({ enqueue: vi.fn() }));
 vi.mock("@/lib/server/paddle", async (real) => ({
   ...(await real<typeof import("@/lib/server/paddle")>()),
@@ -40,7 +45,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminSupabase: () => ({ from: (ta
 vi.mock("@/lib/supabase/server", () => ({ createServerSupabase: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "u" } } }) } }) }));
 import { cancelPlan, changePlan, confirmAdult, keepPlan, pausePlan } from "./actions";
 
-beforeEach(() => { h.calls = []; h.log = []; h.logError = false; h.more = []; h.fail = ""; h.paddle = null; h.sub = { status: "active", current_period_end: "2027-01-31T10:00:00+00:00", resumes_at: null }; });
+beforeEach(() => { h.calls = []; h.log = []; h.logError = false; h.more = []; h.fail = ""; h.paddle = null; h.locked = null; h.sub = { status: "active", current_period_end: "2027-01-31T10:00:00+00:00", resumes_at: null }; });
 
 it("a pause counts from the renewal date, not from today", async () => {
   expect(await pausePlan({ months: 1 })).toEqual({ ok: true });
@@ -134,6 +139,13 @@ it("a second switch before the webhook is refused, then works", async () => {
   expect(h.calls).toHaveLength(1);
   h.sub = { ...h.sub, plan: "studio" };
   expect(await changePlan({ plan: "pro" })).toEqual({ ok: true });
+});
+it("two switches at once: exactly one reaches Paddle", async () => {
+  month("cheap"); h.locked = new Set();
+  const r = await Promise.all([changePlan({ plan: "studio" }), changePlan({ plan: "pro" })]);
+  expect(r.filter((x) => x.ok)).toHaveLength(1);
+  expect(r).toContainEqual({ ok: false, error: "Your plan change is still being processed." });
+  expect(h.calls).toHaveLength(1);
 });
 it("Starter, Studio, Starter, Studio is charged once", async () => {
   month("cheap");

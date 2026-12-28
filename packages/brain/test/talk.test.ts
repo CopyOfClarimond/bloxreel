@@ -46,6 +46,7 @@ describe("checkTalk", () => {
     const t = (text: string) => tidyTalk(draft(change(9, { text, key: text.split(" ")[2]! })), c);
     expect(t("It costs 250,000,000,000,000 wins!").beats[9]).toMatchObject({ text: "It costs 250 trillion wins!", key: "250 trillion" });
     expect(t("It costs 1500000 coins!").beats[9]!.text).toBe("It costs 1.5 million coins!");
+    for (const text of ["It costs 1000000m now!", "It costs 1,000,000M now!"]) expect(t(text).beats[9]!.text).toBe(text);
     expect(t("It costs 1,234,567 or 10,000!").beats[9]!.text).toBe("It costs 1,234,567 or 10,000!");
     const loose = (text: string) => checkTalk(t(text), c, "+1 Stone Skipping").join("; ").includes("trillion wins!\": the number");
     expect([loose("It costs 250,000,000,000,000 wins!"), loose("It costs 260 trillion wins!")]).toEqual([false, true]);

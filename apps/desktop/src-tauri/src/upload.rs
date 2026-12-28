@@ -52,6 +52,15 @@ fn sha_file(path: &std::path::Path) -> Result<String, String> {
     Ok(format!("{:x}", h.finalize()))
 }
 
+/// Before the slow hashing: a quit in the middle must still find this render at the next start (media.rs resumable).
+/// The empty state does not parse, so that upload starts from the beginning.
+fn mark_pending(state_path: &std::path::Path) -> Result<(), String> {
+    if state_path.exists() {
+        return Ok(());
+    }
+    std::fs::write(state_path, "{}").map_err(e2s)
+}
+
 fn is_uuid(s: &str) -> bool {
     s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
@@ -106,11 +115,13 @@ async fn upload_once(app: &AppHandle, st: &ApiState, video_id: &str, kind: &str,
         return Err("file must be inside the work folder".into());
     }
     let bytes = std::fs::metadata(&file).map_err(e2s)?.len();
-    let sha256 = { let f = file.clone(); tokio::task::spawn_blocking(move || sha_file(&f)).await.map_err(e2s)?? };
-
     std::fs::create_dir_all(work.join("uploads")).map_err(e2s)?;
     let label = clip.as_ref().map(|c| c.id.clone()).unwrap_or_else(|| "final".into());
     let state_path = work.join("uploads").join(format!("{video_id}-{label}.json"));
+    if clip.is_none() {
+        mark_pending(&state_path)?;
+    }
+    let sha256 = { let f = file.clone(); tokio::task::spawn_blocking(move || sha_file(&f)).await.map_err(e2s)?? };
     let save = |s: &Saved| std::fs::write(&state_path, serde_json::to_string(s).unwrap()).map_err(e2s);
     let mut saved: Saved = std::fs::read_to_string(&state_path).ok().and_then(|s| serde_json::from_str(&s).ok())
         .filter(|s: &Saved| s.sha256 == sha256 && s.bytes == bytes && !s.upload_id.is_empty()).unwrap_or_default();
@@ -192,6 +203,16 @@ mod tests {
             }
         });
         url
+    }
+    #[test]
+    fn a_pending_mark_is_no_saved_upload_and_overwrites_none() {
+        let p = std::env::temp_dir().join(format!("bloxreel-mark-{}.json", std::process::id()));
+        mark_pending(&p).unwrap();
+        assert!(serde_json::from_str::<Saved>(&std::fs::read_to_string(&p).unwrap()).is_err());
+        std::fs::write(&p, "kept").unwrap();
+        mark_pending(&p).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "kept");
+        std::fs::remove_file(&p).unwrap();
     }
     #[tokio::test]
     async fn only_a_refusal_kills_the_upload() {

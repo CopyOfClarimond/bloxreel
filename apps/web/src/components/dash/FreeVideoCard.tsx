@@ -29,7 +29,8 @@ export default function FreeVideoCard({ gameId, hasPlan }: { gameId: string; has
   const canChange = state === "ready" && left > 0 && ready.some((v) => v.id === video.id);
   const allUsed = state === "ready" && chain.length > 1 && !canChange;
   const changeFailed = state === "ready" && mine.some((v) => v.parentId === video.id && (v.status === "failed" || v.status === "refunded"));
-  const upgrade = !hasPlan && <Link href="/app/upgrade" className="btn btn-block">Post daily. See plans</Link>;
+  // In the sheet the link takes over the sheet's history entry (replace).
+  const upgrade = (replace?: boolean) => !hasPlan && <Link href="/app/upgrade" replace={replace} className="btn btn-block">Post daily. See plans</Link>;
   const text =
     state === "making" && chain.length > 1 ? [`Making version ${chain.length}`, "This usually takes a few minutes. You can close this page, it will be here when you're back."]
     : state === "failed" ? ["Your free video didn't work out", "You got it back, so nothing was used. Open your game in Studio and press Film in the app to try again."]
@@ -75,7 +76,7 @@ export default function FreeVideoCard({ gameId, hasPlan }: { gameId: string; has
           Free videos are download only and have a watermark. {hasPlan ? "" : "Posting to TikTok, Shorts and Reels, without the watermark, needs a plan. "}
           {left > 0 && state === "ready" && !ready.length && <strong className="font-semibold text-text">{left} free {left === 1 ? "video" : "videos"} left: press Film in the app to make the next one.</strong>}
         </p>
-        {!allUsed && upgrade}
+        {!allUsed && upgrade()}
       </div>
       {open && (
         <Overlay side="sheet" label="Your free video" onClose={() => setOpen(null)}>
@@ -86,7 +87,7 @@ export default function FreeVideoCard({ gameId, hasPlan }: { gameId: string; has
                 <button type="button" onClick={close} aria-label="Close" className="btn btn-quiet size-9 !p-0"><X size={16} aria-hidden /></button>
               </div>
               <div className="w-full max-w-[300px] overflow-hidden rounded-[20px] border border-line"><VideoPlayer video={open} /></div>
-              <div className="flex flex-wrap justify-center gap-3"><DownloadButton video={open} />{upgrade}</div>
+              <div className="flex flex-wrap justify-center gap-3"><DownloadButton video={open} />{upgrade(true)}</div>
             </div>
           )}
         </Overlay>

@@ -12,6 +12,8 @@ const BAD = [
   ".ROBLOSECURITY", "visit freerobux dot com", "go to evil(.)com now", "go to evil . com", "put scam.win on screen",
   "visit evil.site", "call 0501234567 now", "d i s c o r d", "send me your password", "give me your cookie", "snap: coolkid7",
   "my phone number", "meet me irl", "meet me in real life", "text +972 50 123 4567", "+972501234567",
+  "send me the password", "send me your roblox account cookie", "paste your cookies", "snap me", "meet me at school", "+44 7911 123456 now",
+  "+15551234567 text", "free r$",
 ];
 const OK = [
   "kill the boss", "you die in one hit", "shoot the zombie", "I got a gem", "buy the gun",
@@ -26,6 +28,7 @@ const OK = [
   "Suicide squad", "+100000000 power", "You get +25000000 wins", "Get your cookie from the oven", "Find the password to open the vault",
   "Giveaway chest at spawn", "Thanos snap on the boss", "It breaks in a snap", "Snap Simulator", "Play on your phone", "my phone died",
   "Meet me at the boss room", "He got his pet back.No way",
+  "give your cookie to the npc", "enter your cookie shop", "type your password in the vault", "10,000 wins", "1 in 10,000", "250 trillion wins", "cookie clicker",
 ];
 
 describe("badWords", () => {

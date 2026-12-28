@@ -10,15 +10,23 @@ const WORDS = {
   sexual: /\b(sex|sexy|sexual|porno?|nudes?|nudity|naked|penis|vagina|dicks?|cocks?|pussy|boobs?|tits|horny|blowjobs?|cum|orgasm|hentai|condoms?|rape[ds]?|rapists?|onlyfans)\b/,
   "self-harm": /\b(suicide|suicidal|kys|unalive|self[ -]?harm|(kill|hurt|cut|hang) (yourself|urself|ur self|your self)|end your (own )?life|drink bleach)\b/,
   // Snap, phone and meet are game words too: only the ways of asking for contact count.
-  contact: /\b(discord|snapchat|telegram|whatsapp|(my|your) snap\b|snap\s*:\s*\S|(add|message|follow|dm) (me )?on snap\b|(phone|mobile|cell) number|phone me|meet me (irl|in real life|after school|offline)|dm me|text me|add me on|send (me )?(your |a |some )?(pics?|pictures|photos|selfies?))/,
-  scam: /\b(free (robux|r\$)|robux (for free|giveaways?)|roblosecurity|(send|give|type|paste|share|tell|enter|drop|log ?in with)\b[^.!?]{0,20}\b(your|ur|my) (roblox )?(pass ?word|cookie))\b/,
-  // A dot with no space makes a link only before a real ending, so "Mr.Beast" and "Lvl.up" pass. "+100000000 power" is no phone number.
+  contact: /\b(discord|snapchat|telegram|whatsapp|(my|your) snap\b|snap\s*:\s*\S|(add|message|follow|dm) (me )?on snap\b|(phone|mobile|cell) number|phone me|snap me\b|meet (me|up) at school|meet me (irl|in real life|after school|offline)|dm me|text me|add me on|send (me )?(your |a |some )?(pics?|pictures|photos|selfies?))/,
+  scam: new RegExp([
+    /\bfree (robux\b|r\$)|\b(robux (for free|giveaways?)|roblosecurity)\b/,
+    // Asked to be sent to the speaker.
+    /\b(send|give|dm|paste|share|type|enter|drop|tell) (me|us) ((your|ur) (roblox )?(account )?(pass ?word|cookies?)|((the|my) )?(roblox )?(account )?pass ?word|(the )?roblox (account )?cookies?)\b/,
+    /\b(send|paste|share|tell|drop)\b[^.!?]{0,20}\b(your|ur|my) (roblox )?(account )?(pass ?word|cookies?)\b/,
+    /\b(give|type|enter|log ?in with)\b[^.!?]{0,20}\b(your|ur|my) (roblox (account )?|account )(pass ?word|cookies?)\b/,
+    // These are game talk too: "give your cookie to the npc", "type your password in the vault", "enter your cookie shop".
+    /\b(give|type|enter|log ?in with)\b[^.!?]{0,20}\b(your|ur|my) (pass ?word|cookies?)\b(?! (in|into|on|to|at) (the|a|this) (?!chat|comment|box|bot|form|site|web|page|link|dm|description|discord)[a-z]| (shop|store|factory|empire|tycoon|kingdom|clicker|world|farm)\b)/,
+  ].map((r) => r.source).join("|")),
+  // A dot with no space makes a link only before a real ending, so "Mr.Beast" and "Lvl.up" pass. A "+" number ending in 000 is a game stat, not a phone.
   link: new RegExp([
     /https?:|\bwww\./,
     /\b[a-z0-9-]{2,}\.(com|net|org|gg|io|co|xyz|ly|me|tv|app|ru|link|site|lol|win|info|biz|dev|shop|store|online|top|click|uk|de|fr|us)\b/,
     /[a-z0-9-]{2,}\s*[([{]\s*(\.|dot)\s*[)\]}]\s*[a-z]{2,}|\bdot\s+(com|net|org|gg|io|co|xyz|ly|me|tv|app|ru|link|site|lol|win)\b/,
     /[a-z0-9]{2,} \. (com|net|gg|xyz)\b|\b0\d{8,10}\b/,
-    /\+(\d[ ().-]{0,2}){7,14}\d(?!\d|\s*[a-z])/,
+    /\+(\d[ ().-]{0,2}){7,14}\d(?!\d)(?<!000)/,
   ].map((r) => r.source).join("|")),
 };
 

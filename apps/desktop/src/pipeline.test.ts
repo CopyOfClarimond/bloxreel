@@ -250,6 +250,14 @@ it("the last shot fails twice: the story is dropped with its spans and the next 
   clean(t.w);
 });
 
+it("no story is whole: the shots that worked still make a video", async () => {
+  const t = storyWorld([[planShot("a1"), planShot("a2"), planShot("a3", { step: "never" })], [planShot("b1"), planShot("b2"), planShot("b3", { step: "never" })]]);
+  expect(await make(t.w)).toMatchObject({ stage: "done" });
+  expect(t.bodies[0].plan.shots.map((x: any) => x.filmed)).toEqual([true, true, true, true, false]);
+  expect(["a1", "b2"].every((x) => t.notes.some((n) => n.includes(`PLANNED ${x}`)))).toBe(true);
+  clean(t.w);
+});
+
 const abc = (p: string) => [planShot(`${p}1`), planShot(`${p}2`), planShot(`${p}3`)];
 const empty = { shown: false, why: "an empty counter" };
 
@@ -258,7 +266,7 @@ it("an ending that is not seen is repaired and filmed again", async () => {
   const t = storyWorld([abc("a")], undefined, 0, {}, () => (n++ ? { shown: true, why: "" } : empty));
   expect(await make(t.w)).toMatchObject({ stage: "done" });
   expect(t.looks).toHaveLength(2); // the last shot only, both times
-  expect(t.looks[0]).toMatchObject({ what: "s", result: "r", videoId: VIDEO, stills: ["/9j/AA", "/9j/AA", "/9j/AA"] });
+  expect(t.looks[0]).toMatchObject({ what: "s", result: "r", videoId: VIDEO, stills: Array(8).fill("/9j/AA") });
   expect(t.fixes).toHaveLength(1);
   expect(t.fixes[0].measured).toBe("the picture does not show it: an empty counter");
   expect(t.w.errors).toContain("story p1: filmed 3 of 3 shots");

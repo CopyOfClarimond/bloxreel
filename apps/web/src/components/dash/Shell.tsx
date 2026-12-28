@@ -77,7 +77,7 @@ function SidebarContent({ onNavigate, onAdd }: { onNavigate?: () => void; onAdd:
             <Icon size={16} aria-hidden /> {SECTIONS[slug]}
           </Link>
         ))}
-        <a href={DOWNLOAD_URL} className={link(false)}>
+        <a href={DOWNLOAD_URL} download className={link(false)}>
           <Download size={16} aria-hidden /> Download app
         </a>
         <Link href="/app/account" replace={!!onNavigate} onClick={onNavigate} aria-current={path === "/app/account" ? "page" : undefined} className="mt-2 flex items-center gap-3 rounded-[14px] border border-line p-2.5 transition-colors duration-150 hover:bg-white/[0.06]">

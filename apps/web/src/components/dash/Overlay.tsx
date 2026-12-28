@@ -92,7 +92,9 @@ export default function Overlay({
         ref={panel} data-lenis-prevent role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}
         data-side={side} data-closing={closing || undefined}
         onClickCapture={(e) => {
-          if ((e.target as Element).closest("a[href]:not([target]):not([download])")) navigating = true;
+          // A new tab, a new window or a download leaves this page here.
+          const newTab = e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
+          if (!newTab && (e.target as Element).closest("a[href]:not([target]):not([download])")) navigating = true;
         }}
         className={`ov-panel absolute overflow-y-auto border-line bg-bg outline-none md:border-l ${pos} ${className}`}
       >

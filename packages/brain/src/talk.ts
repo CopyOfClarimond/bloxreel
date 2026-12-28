@@ -35,7 +35,7 @@ export const beatS = (t: string) => r2(Math.max(0.45, wordsOf(t) / TALK_WPS));
 const bare = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}+ ]/gu, "").trim();
 
 /** "250,000,000,000,000" -> "250 trillion": the zeros take seconds to say, are planned as one word, and nobody can read them. */
-const shortNumbers = (t: string) => t.replace(/(?<![\d.,])\d{1,3}(?:,\d{3}){2,4}(?![\d,]|\.\d)|(?<![\d.,])\d{7,15}(?![\d,]|\.\d)/g, (m) => {
+const shortNumbers = (t: string) => t.replace(/(?<![\d.,])\d{1,3}(?:,\d{3}){2,4}(?![\d,]|\.\d|[a-z])|(?<![\d.,])\d{7,15}(?![\d,]|\.\d|[a-z])/gi, (m) => {
   const n = Number(m.replace(/,/g, "")), [size, word] = n >= 1e12 ? [1e12, "trillion"] : n >= 1e9 ? [1e9, "billion"] : [1e6, "million"];
   return n >= 1e6 && Number.isInteger((n / size) * 10) ? `${n / size} ${word}` : m;
 });

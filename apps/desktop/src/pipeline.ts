@@ -64,11 +64,14 @@ export async function stopBatch(abort: AbortController | undefined, batch: Promi
   await Promise.race([batch?.catch(() => {}), new Promise((r) => setTimeout(r, 15_000))]);
 }
 
+/** Shown while resumeUploads works; the Make buttons wait for it. */
+export const FINISHING = "Finishing your last upload";
+
 /** After a crash: a finished video whose upload had started is sent to the end (upload.rs keeps the sent parts). */
 export async function resumeUploads(say: (line?: string) => void = () => {}) {
   const pending = await invoke<{ videoId: string; path: string }[]>("pending_uploads");
   if (!pending.length) return;
-  say("Finishing your last upload");
+  say(FINISHING);
   let sent = 0;
   for (const u of pending) {
     try {
@@ -177,7 +180,11 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
         set("uploading");
         const un = await listen<{ video: string; p: number }>("upload-progress", (e) => { if (e.payload.video === videoId) set("uploading", p = e.payload.p); });
         try {
-          return await online(() => orAbort(signal, () => invoke("upload_video", { videoId, ...args })), "uploading", () => p);
+          return await online(() => orAbort(signal, () => {
+            // Only once Rust has it: a quit before that keeps nothing to resume, so it is refunded.
+            if (args.kind === "final") sending.add(videoId);
+            return invoke("upload_video", { videoId, ...args });
+          }), "uploading", () => p);
         } finally {
           un();
         }
@@ -277,7 +284,6 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
 
       // 7. Resumable upload of the finished video.
       signal.throwIfAborted();
-      sending.add(videoId);
       await upload({ kind: "final", path: out, clip: null });
       set("done", 1);
         results[i] = true;
