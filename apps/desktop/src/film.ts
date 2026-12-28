@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ClipInfo } from "@bloxreel/editor/src/types";
 import type { FilmedPlan, HValue, PlannedShot } from "@bloxreel/shared";
 import { call, errText } from "./api";
-import { leaveGameView, consoleErrors, loadCache, normalLabel, pickStars, playHighlight, repair, runSteps, saveCache, scanAllowed, shotWorked, spanLabel, StepError, storyState, type Io, type Played } from "./highlights";
+import { leaveGameView, consoleErrors, loadCache, normalLabel, pickStars, playHighlight, repair, runSteps, saveCache, scanAllowed, shotWorked, spanLabel, StepError, fromParts, storyState, type Io, type Played } from "./highlights";
 import { createReader, DISK_FULL, NO_CHARACTER, stepState, type DirState } from "./studio";
 
 // Server Action (docs/desktop-api.md, agent/step).
@@ -30,6 +30,8 @@ const PER_VIDEO_S = 45, GROUP_BASE_S = 60, MAX_GROUP_S = 420;
 const MAX_PLAN_S = 900; // planned stories: setups and repairs take time
 const PLAN_START_S = 20; // free play first: many games hide things until a new player did their first step
 const HOLD_RENEW_MS = 40_000;
+/** Where in a shot it is looked at: a thrown thing is often gone after half of it. */
+const LOOK_AT = [0.12, 0.25, 0.38, 0.5, 0.62, 0.74, 0.86, 0.96];
 const LONG_TAKE_S = 12; // from here a shot is a whole process
 const SEG_S = 30; // one capture segment: Studio ends every recording here by itself
 const SEG_SWAP_S = 25; // a long take gets a new recording from here, before Studio cuts it off
@@ -294,7 +296,7 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
     const look = async (shot: PlannedShot, p: Played, result: string | undefined): Promise<Played> => {
       if (p.error || !recs.length || (p.works && result === undefined)) return p;
       try {
-        const v = await see(shot, p, result ?? shot.whatTheViewerSees.slice(0, 200), [0.4, 0.7, 0.95]);
+        const v = await see(shot, p, result ?? shot.whatTheViewerSees.slice(0, 200), LOOK_AT);
         return v?.shown ? { ...p, works: true } : { ...p, works: false, measured: `the picture does not show it: ${v?.why ?? "nobody could check"}` };
       } catch (e) {
         if (signal.aborted) throw e;
@@ -345,7 +347,14 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
         saveCache(gameId, cache!);
         throw new Error(STUDIO_CLOSED);
       };
+      const keep = (video: number, story: FilmedPlan, mine: typeof spans) => {
+        spans.push(...mine.flatMap((s) => splitSpan(recs, s)));
+        cache!.told = [...cache!.told, story.premise].slice(-48);
+        saveCache(gameId, cache!);
+        stories[video] = story;
+      };
       for (let video = 0; video < g; video++) {
+        const parts: { mine: typeof spans; story: FilmedPlan }[] = [];
         while (!stories[video] && cache!.plans.length && dirT() < maxS * 0.85 && !over()) {
           const plan = cache!.plans.shift()!;
           saveCache(gameId, cache!);
@@ -383,17 +392,17 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
           }
           // a failed step comes back as a StepError, also when Studio is simply closed
           if (story.failed && storyState(filmed, plan.shots.length) === "bad") await studioGone(plan);
-          if (storyState(filmed, plan.shots.length) === "good") {
-            spans.push(...mine.flatMap((s) => splitSpan(recs, s)));
-            cache!.told = [...cache!.told, plan.premise].slice(-48);
-            saveCache(gameId, cache!);
-            stories[video] = {
-              premise: plan.premise, goal: plan.goal, problem: plan.problem, result: plan.result, turn: plan.turn, facts: plan.facts.map((f) => f.text),
-              shots: plan.shots.map((s, i) => ({ what: `${s.title}: ${s.whatTheViewerSees}`.slice(0, 120), filmed: filmed[i]! && !skipped.has(i) })),
-            };
-          }
+          const told: FilmedPlan = {
+            premise: plan.premise, goal: plan.goal, problem: plan.problem, result: plan.result, turn: plan.turn, facts: plan.facts.map((f) => f.text),
+            shots: plan.shots.map((s, i) => ({ what: `${s.title}: ${s.whatTheViewerSees}`.slice(0, 120), filmed: !!filmed[i] && !skipped.has(i) })),
+          };
+          if (storyState(filmed, plan.shots.length) === "good") keep(video, told, mine);
+          else if (mine.length) parts.push({ mine, story: told });
           void invoke("log_error", { msg: `story ${plan.id}: filmed ${filmed.filter(Boolean).length} of ${plan.shots.length} shots` });
         }
+        // No story is whole: the shots that did work still make a video. The writer sees which ones are missing.
+        const rest = stories[video] ? null : fromParts(parts.map((x) => x.story));
+        if (rest) keep(video, rest, parts.flatMap((x) => x.mine));
       }
       await io.trigger({ do: "hold", seconds: 0 });
     };

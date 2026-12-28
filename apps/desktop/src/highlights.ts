@@ -1,5 +1,5 @@
 // The highlight scan and the engine that plays a highlight. Pure logic with the Studio calls passed in, so vitest can run it.
-import { HighlightCacheSchema, oddsText, resolveRecorded, StoryPlanSchema, type Highlight, type HighlightCache, type HValue, type PlannedShot, type Step } from "@bloxreel/shared";
+import { HighlightCacheSchema, oddsText, resolveRecorded, StoryPlanSchema, type FilmedPlan, type Highlight, type HighlightCache, type HValue, type PlannedShot, type Step } from "@bloxreel/shared";
 
 export type Mcp = (tool: string, args: Record<string, unknown>) => Promise<string>;
 export type ScanIndex = { game: string; scripts: { path: string; cls: string }[]; remotes: string[]; hits: { path: string; line: number; text: string }[] };
@@ -178,6 +178,14 @@ export function shotWorked(expect: PlannedShot["expect"], measured: string, even
 export function storyState(filmed: boolean[], total: number): "open" | "good" | "bad" {
   if (filmed.filter(Boolean).length + total - filmed.length < Math.max(3, Math.ceil(total * 0.6))) return "bad";
   return filmed.length < total ? "open" : filmed[total - 1] ? "good" : "bad";
+}
+/** The good shots of stories that all missed something, as one: the fullest story leads. Null below 3 good shots. */
+export function fromParts(parts: FilmedPlan[]): FilmedPlan | null {
+  const good = (p: FilmedPlan) => p.shots.filter((x) => x.filmed), sorted = [...parts].sort((a, b) => good(b).length - good(a).length), lead = sorted[0];
+  const shots = sorted.flatMap(good);
+  if (!lead || shots.length < 3) return null;
+  const facts = Array.from({ length: 6 }, (_, i) => sorted.map((p) => p.facts[i])).flat().filter((f): f is string => !!f);
+  return { ...lead, facts: [...new Set(facts)].slice(0, 6), shots: [...shots.slice(0, 5), ...lead.shots.filter((x) => !x.filmed).slice(0, 1)] };
 }
 /** Plays one highlight and measures it. now() is the Director's clock. */
 export async function playHighlight(h: Highlight, io: Io, recorded: Map<string, HValue>, now: () => number, judge: (measured: string, t0: number, t1: number) => boolean = worked): Promise<Played> {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { HighlightSchema, type Highlight, type HighlightCache } from "@bloxreel/shared";
-import { leaveGameView, collectIndex, fingerprint, loadCache, parseGrep, pickForVideo, pickStars, planStories, playHighlight, readSources, runSteps, saveCache, scanGame, shotWorked, spanLabel, StepError, storyState, worked } from "./highlights";
+import { FilmedPlanSchema, HighlightSchema, type Highlight, type HighlightCache } from "@bloxreel/shared";
+import { leaveGameView, collectIndex, fingerprint, fromParts, loadCache, parseGrep, pickForVideo, pickStars, planStories, playHighlight, readSources, runSteps, saveCache, scanGame, shotWorked, spanLabel, StepError, storyState, worked } from "./highlights";
 
 const H = (id: string, oneIn: number | null, over: Partial<Highlight> = {}): Highlight => HighlightSchema.parse({
   id, title: id, whyExciting: "w", oneIn, evidence: { script: "A.B", line: 1, quote: "q" }, whatTheViewerSees: "s", seconds: 2, camera: "game", group: "throws",
@@ -226,4 +226,16 @@ it("a station whose view does not open is started once more, then given up", asy
   expect(await run(1)).toEqual(["prompt play", undefined]);
   expect(await run(2)).toEqual(["prompt prompt play", undefined]);
   expect(await run(3)).toEqual(["prompt prompt", "the game's own view did not open"]);
+});
+
+describe("fromParts", () => {
+  const plan = (id: string, filmed: boolean[]) => ({ premise: id, goal: "g", problem: "p", result: "r", turn: "", facts: [1, 2, 3, 4, 5].map((n) => `${id}${n}`), shots: filmed.map((f, i) => ({ what: `${id}${i}`, filmed: f })) });
+  it("joins the good shots, the fullest story first, and still says what is missing", () => {
+    const r = fromParts([plan("a", [true, true, false]), plan("b", [true, true, true, false])])!;
+    expect(r.premise).toBe("b");
+    expect(r.shots.map((x) => `${x.what}${x.filmed ? "" : "!"}`)).toEqual(["b0", "b1", "b2", "a0", "a1", "b3!"]);
+    expect(r.facts).toEqual(["b1", "a1", "b2", "a2", "b3", "a3"]);
+    expect(FilmedPlanSchema.safeParse(r).success).toBe(true);
+  });
+  it("is nothing below three good shots", () => { expect(fromParts([plan("a", [true, false, false]), plan("b", [true, false])])).toBeNull(); expect(fromParts([])).toBeNull(); });
 });

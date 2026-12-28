@@ -64,6 +64,7 @@ In punch and reveal the voice never says the name of the game; the editor shows 
 
 ## True
 - An automated character plays, in a private test. Never claim luck, a first try, tries, time or money spent, player counts, a release date, or that something is only for this viewer. Never promise a gift, a code or a prize that is not in the game by itself.
+- A plan, when there is one, is a wish. A shot marked "NOT filmed", or a result no frame shows, is never said, shown or promised: tell about what was filmed.
 - Every number, odds, name or reward must stand in the log, a fact, the profile, or be clearly readable in a frame. List those ids in evidence; for the other beats list the frame you show. Write numbers as digits: "1 in 10,000".
 - Never write a real brand, a person or another game's name. Do not compare with other games.
 
