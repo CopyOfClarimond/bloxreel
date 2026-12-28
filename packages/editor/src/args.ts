@@ -179,7 +179,7 @@ function build(plan: EditPlan, outPath: string, profile: Profile, simple: boolea
   // Audio: game sound in front, music ducked under it (and gone for a moment before the result), one effect per story event.
   let mix = "ac";
   if (plan.plain) {
-    filters.push(`[${mix}]${GAME_LEVEL}${plan.plain.talk ? ",volume=0.5" : ""}[gl]`);
+    filters.push(`[${mix}]${GAME_LEVEL}${plan.plain.talk ? `,volume=${n(0.5 * 10 ** ((plan.plain.talk.gameDb ?? 0) / 20))}` : ""}[gl]`);
     mix = "gl";
     if (plan.plain.voice.length) {
       plan.plain.voice.forEach((v, i) => {

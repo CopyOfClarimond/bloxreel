@@ -1,16 +1,15 @@
-import { task, wait } from "@trigger.dev/sdk";
+import { task } from "@trigger.dev/sdk";
 import { introDeps } from "../deps.intro";
 import { beginIntro, giveUp, makeIntro, type IntroPayload } from "../logic/intro";
 import { deps } from "./deps";
 import { IDS } from "./ids";
 
-// wait.for frees the machine while Higgsfield works.
-const intro = () => introDeps(deps(), (ms) => wait.for({ seconds: ms / 1000 }));
+const intro = () => introDeps(deps());
 
 export const makeIntroTask = task({
   id: IDS.makeIntro,
   concurrency: { total: 5 },
-  // One try: a failed intro means the normal video, not a second paid clip.
+  // One try: a failed intro means the normal video.
   retry: { maxAttempts: 1 },
   maxDuration: 900,
   machine: "medium-1x",
@@ -21,4 +20,4 @@ export const makeIntroTask = task({
 });
 
 export const startIntro = (videoId: string) =>
-  beginIntro(intro(), videoId, (p) => makeIntroTask.trigger(p, { idempotencyKey: `intro:${p.jobId ?? `title:${p.videoId}`}` }));
+  beginIntro(intro(), videoId, (p) => makeIntroTask.trigger(p, { idempotencyKey: `intro:title:${p.videoId}` }));

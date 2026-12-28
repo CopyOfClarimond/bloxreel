@@ -1,3 +1,4 @@
+import { LIMITS } from "@bloxreel/shared";
 import type { Deps } from "../deps";
 import { prepareForApproval } from "./approve";
 import { failVideo } from "./common";
@@ -9,7 +10,7 @@ export type ValidateOutcome = { ok: true } | { ok: false; reason: string };
 
 async function reject(d: Deps, userId: string, videoId: string, key: string | null, reason: string): Promise<ValidateOutcome> {
   if (key) await d.storage.deleteObject(key);
-  await failVideo(d, videoId, reason);
+  await failVideo(d, videoId, reason, LIMITS.refundsAfterRecipePerDay);
   const strikes = await d.db.addUploadStrike(userId);
   await d.db.audit(userId, "upload_rejected", { videoId, reason, strikes });
   if (strikes >= MAX_STRIKES) d.logger.warn("user hit upload strike limit", { userId, strikes });

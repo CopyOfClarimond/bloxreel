@@ -14,6 +14,13 @@ const TAG = { x: 220, y: 410, w: 640, h: 116 } as const;
 const YELLOW = "0xFFE81A", RED = "0xFF3B30", PURPLE = "0xB14CFF";
 /** The picture card of the comic look: over the title, and again with the game's name. */
 const CARD = { size: 620, titleY: 560, nameY: 420 } as const;
+/** The owner's tweaks. gameDb = the game's sounds under the voice; 0.5 (-6 dB) is its level, so even "loud" stays under the voice. */
+const CAPTION_K = { small: 0.82, normal: 1, big: 1.2 } as const;
+const COLORS = { yellow: YELLOW, green: "0x5CFF5C", pink: "0xFF4FA3", blue: "0x3AA8FF", white: "white" } as const;
+export const GAME_DB = { quiet: -6, normal: 0, loud: 4 } as const;
+/** The bigger letters of a tweak, made smaller again when the widest word would not fit. */
+const sized = (texts: string[], look: Look, base: number, k: number, maxW: number) =>
+  k <= 1 ? Math.round(base * k) : Math.floor(Math.min(base * k, ...texts.map((t) => (base * k * maxW) / WIDTH[look](t, base * k))));
 /** The last picture stays a moment after the last word. */
 export const TAIL_S = 0.6;
 const FPS = 30;
@@ -94,29 +101,31 @@ export function planTalk(recipe: Recipe, cuts: number[], totalS: number, assets:
   const captions: CaptionLine[] = [], overlays: Overlay[] = [], cards: NonNullable<NonNullable<EditPlan["plain"]>["cards"]> = [];
   const until = (i: number, all: Said[][]) => Math.min(all[i + 1]?.[0]!.startS ?? totalS, all[i]!.at(-1)!.endS + 0.4, totalS);
   const name = printable(recipe.ending.nameTag);
+  const tw = recipe.tweaks ?? {}, k = CAPTION_K[tw.captionSize ?? "normal"], picked = tw.captionColor && COLORS[tw.captionColor];
 
   if (look === "punch") {
     const all = groups(words, 4, 26);
     all.forEach((g, i) => {
-      const end = until(i, all), put = place(g.map((w) => clean(w.text).toUpperCase()), look, PUNCH.size, PUNCH.maxW);
+      const end = until(i, all), texts = g.map((w) => clean(w.text).toUpperCase()), size = sized(texts, look, PUNCH.size, k, PUNCH.maxW), put = place(texts, look, size, PUNCH.maxW);
       const rows = put.at(-1)!.line;
-      put.forEach((p, k) => {
-        const base = { text: p.text, cx: p.cx, y: Math.round(PUNCH.y + (p.line - rows / 2) * PUNCH.size * PUNCH.lineH), size: PUNCH.size, outline: 9, font: "black" as const, startS: g[0]!.startS, endS: end };
+      put.forEach((p, j) => {
+        const base = { text: p.text, cx: p.cx, y: Math.round(PUNCH.y + (p.line - rows / 2) * size * PUNCH.lineH), size, outline: 9, font: "black" as const, startS: g[0]!.startS, endS: end };
         captions.push({ ...base, color: "white", shadow: 8 });
         // The word that is heard right now lights up; a key word lights up red.
-        captions.push({ ...base, color: g[k]!.key ? RED : YELLOW, startS: g[k]!.startS, endS: g[k + 1]?.startS ?? end });
+        captions.push({ ...base, color: picked ?? (g[j]!.key ? RED : YELLOW), startS: g[j]!.startS, endS: g[j + 1]?.startS ?? end });
       });
     });
   } else if (look === "reveal") {
     const all = groups(words, 3, 16);
     all.forEach((g, i) => {
-      const put = place(g.map((w) => (w.key ? clean(w.text).toUpperCase() : clean(w.text))), look, REVEAL.size, 900);
-      put.forEach((p, k) => captions.push({ text: p.text, cx: p.cx, y: REVEAL.y, size: REVEAL.size, color: g[k]!.key ? PURPLE : "white", outline: g[k]!.key ? 11 : 9, shadow: 4, startS: g[0]!.startS, endS: until(i, all) }));
+      const texts = g.map((w) => (w.key ? clean(w.text).toUpperCase() : clean(w.text))), size = sized(texts, look, REVEAL.size, k, 900), put = place(texts, look, size, 900);
+      put.forEach((p, j) => captions.push({ text: p.text, cx: p.cx, y: REVEAL.y, size, color: g[j]!.key ? picked ?? PURPLE : "white", outline: g[j]!.key ? 11 : 9, shadow: 4, startS: g[0]!.startS, endS: until(i, all) }));
     });
   } else {
     // The first line is the title: whole and still, over a picture that has to be explained.
-    const title = place(printable(recipe.hookText).split(" "), look, TITLE.size, TITLE.maxW), titleEnd = cuts[1] ?? totalS;
-    for (const p of title) captions.push({ text: p.text, cx: p.cx, y: Math.round(TITLE.y + p.line * TITLE.size * TITLE.lineH), size: TITLE.size, color: "white", outline: 13, shadow: 6, font: "comic", startS: 0, endS: titleEnd });
+    const heading = printable(recipe.hookText).split(" "), titleSize = sized(heading, look, TITLE.size, k, TITLE.maxW);
+    const title = place(heading, look, titleSize, TITLE.maxW), titleEnd = cuts[1] ?? totalS;
+    for (const p of title) captions.push({ text: p.text, cx: p.cx, y: Math.round(TITLE.y + p.line * titleSize * TITLE.lineH), size: titleSize, color: "white", outline: 13, shadow: 6, font: "comic", startS: 0, endS: titleEnd });
     const last = lines.length - 1, first = bare(name.split(" ")[0] ?? "");
     const lastWords = words.filter((w) => w.line === last);
     const nameAt = name ? (lastWords.filter((w) => bare(w.text) === first).at(-1)?.startS ?? cuts[last] ?? totalS) : totalS;
@@ -128,11 +137,11 @@ export function planTalk(recipe: Recipe, cuts: number[], totalS: number, assets:
     }
     const one = words.filter((w) => w.line > 0 && w.startS < nameAt - 0.01);
     one.forEach((w, i) => {
-      const text = clean(w.text), size = Math.min(COMIC.size, Math.floor((COMIC.size * COMIC.maxW) / comicWidth(text, COMIC.size)));
-      captions.push({ text, cx: CX, y: COMIC.y, size, color: w.key ? RED : "white", outline: 14, shadow: 7, font: "comic", pop: true, startS: w.startS, endS: Math.min(one[i + 1]?.startS ?? nameAt, w.endS + 0.4) });
+      const text = clean(w.text), size = Math.min(Math.round(COMIC.size * k), Math.floor((COMIC.size * COMIC.maxW) / comicWidth(text, COMIC.size)));
+      captions.push({ text, cx: CX, y: COMIC.y, size, color: w.key ? picked ?? RED : "white", outline: 14, shadow: 7, font: "comic", pop: true, startS: w.startS, endS: Math.min(one[i + 1]?.startS ?? nameAt, w.endS + 0.4) });
     });
     if (name) {
-      const size = Math.min(120, Math.floor((120 * 2 * 760) / comicWidth(name, 120)));
+      const size = sized(name.split(" "), look, Math.min(120, Math.floor((120 * 2 * 760) / comicWidth(name, 120))), k, 900);
       for (const p of place(name.split(" "), look, size, 900)) captions.push({ text: p.text, cx: p.cx, y: Math.round(CARD.nameY + CARD.size + size * 1.05 + p.line * size * 1.08), size, color: "white", outline: 13, shadow: 6, font: "comic", startS: nameAt, endS: totalS + 1 });
     }
   }
@@ -150,8 +159,8 @@ export function planTalk(recipe: Recipe, cuts: number[], totalS: number, assets:
   const from = look === "reveal" && name && assets.talkDir ? cuts.find((t) => t > totalS * 0.2) ?? 0 : undefined;
   const whole = assets.voice?.[0];
   return {
-    captions, overlays, cards, voice: whole ? [{ path: whole.path, atS: 0 }] : [],
-    talk: { whip: look === "comic" },
+    captions, overlays, cards, voice: whole && tw.voice !== "none" ? [{ path: whole.path, atS: 0 }] : [],
+    talk: { whip: look === "comic", ...(tw.gameSound && { gameDb: GAME_DB[tw.gameSound] }) },
     ...(from === undefined ? {} : { tag: { ...TAG, label: "GAME NAME:", name, size: Math.floor(Math.min(74, (74 * (TAG.w - 60)) / textWidth(name, 74))), dir: assets.talkDir!, startS: from, endS: totalS, fullS: totalS - TAIL_S } }),
     flashes: look === "comic" ? lines.flatMap((l, i) => (i > 0 && l.key && i % 3 === 0 ? [cuts[i]!] : [])) : [],
   };

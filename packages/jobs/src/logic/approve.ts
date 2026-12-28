@@ -26,6 +26,7 @@ export async function prepareForApproval(d: Deps, videoId: string): Promise<bool
   const v = await d.db.getVideo(videoId);
   if (!v?.masterKey || !["ready", "awaiting_approval"].includes(v.status)) return false;
   if (v.isTrial && !(await d.db.hasPaid(v.userId))) return false;
+  if (v.isTrial && !(await d.db.settleVersions(v.id))) return false; // only the newest version moves on
   const g = await d.db.getGamePosting(v.gameId);
   if (v.status === "ready") {
     await d.db.createDraftPosts(v, defaultDrafts(v, g));

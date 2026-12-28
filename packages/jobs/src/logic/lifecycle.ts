@@ -1,6 +1,6 @@
 import { LIMITS } from "@bloxreel/shared";
 import type { Deps } from "../deps";
-import { DAY, HOUR } from "./common";
+import { DAY, HOUR, MIN } from "./common";
 
 export async function lifecycle(d: Deps): Promise<{ clips: number; previews: number; masters: number; folders: number; users: number }> {
   const now = d.now();
@@ -22,7 +22,10 @@ export async function lifecycle(d: Deps): Promise<{ clips: number; previews: num
   const voices = new Set<string>();
   const clips = await tryEach(await d.db.listOldRawClips(now - 7 * DAY), "raw clip", async (c) => {
     await d.storage.deleteObject(c.key);
-    if (!voices.has(c.voiceDir)) await d.storage.deletePrefix(c.voiceDir);
+    if (!voices.has(c.voiceDir)) {
+      await d.storage.deletePrefix(c.voiceDir);
+      await d.storage.deleteObject(c.voiceDir.replace(/voice\/$/, "frames.json")); // the stills kept for new versions go with the clips
+    }
     voices.add(c.voiceDir);
   });
   if (clips.length) await d.db.deleteMoments(clips.map((c) => c.momentId));
@@ -34,10 +37,12 @@ export async function lifecycle(d: Deps): Promise<{ clips: number; previews: num
   })).length;
 
   // BACKEND 8: posted masters go 30 days after posting. They count toward the storage quota, so keeping them would block uploads one day.
-  out.masters = (await tryEach(await d.db.listDeadMasters({ closedBefore: now - DAY, postedBefore: now - 30 * DAY }), "master", async (m) => {
+  out.masters = (await tryEach(await d.db.listDeadMasters({ closedBefore: now - DAY, postedBefore: now - 30 * DAY, heldBefore: now - 60 * DAY }), "master", async (m) => {
     for (const key of m.keys) await d.storage.deleteObject(key);
     await d.db.markVideo(m.videoId, { masterKey: null, previewKey: null, bytes: null });
   })).length;
+
+  await tryEach([now - 30 * DAY], "old YouTube numbers", async (before) => d.db.forgetOldYoutubeStats(before));
 
   // A day of grace: the platform may still be fetching the file of a removed video.
   out.folders = (await tryEach(await d.db.listTrash(now - DAY), "folder", async (t) => {
@@ -86,7 +91,7 @@ export async function cleanupFailed(d: Deps): Promise<number> {
   const now = d.now();
   // BACKEND §7: reserved/recording get 3 h (a 14-video batch records for a while); processing states 2 h.
   // With a recipe the PC is rendering (or asleep halfway): a day, or the finished video could no longer be uploaded.
-  const stuck = await d.db.listStuckVideos({ processingBefore: now - 2 * HOUR, recordingBefore: now - 3 * HOUR, editingBefore: now - DAY });
+  const stuck = await d.db.listStuckVideos({ processingBefore: now - 2 * HOUR, recordingBefore: now - 3 * HOUR, editingBefore: now - DAY, versionBefore: now - 10 * MIN });
   let closed = 0;
   for (const v of stuck) {
     // Capped only while it was the PC's turn: never finishing must not be a way around the refund limit. From = the status we saw.

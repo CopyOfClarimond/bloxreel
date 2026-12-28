@@ -141,3 +141,5 @@ export * from "./study";
 export * from "./scan";
 export * from "./plan";
 export * from "./footage";
+export * from "./wish";
+export * from "./ideas";

@@ -13,16 +13,25 @@ function fraction(s: string | undefined): number {
   return b ? a! / b : 0;
 }
 
-export function probe(path: string): Promise<ProbeResult> {
+/** Every input of a server ffmpeg or ffprobe is a local file: a crafted one must not make it fetch anything. */
+export const fileOnly = (args: string[]): string[] => args.flatMap((a) => (a === "-i" ? ["-protocol_whitelist", "file", a] : [a]));
+
+/** The file itself cannot be read (not a video), unlike a missing tool or a timeout. */
+export class UnreadableVideo extends Error {}
+
+export function probe(path: string, timeoutMs = 30_000): Promise<ProbeResult> {
   return new Promise((resolve, reject) => {
-    const p = spawn("ffprobe", ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", path]);
+    const p = spawn(process.env.BLOXREEL_FFPROBE || "ffprobe", ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", "-protocol_whitelist", "file", path], { timeout: timeoutMs, killSignal: "SIGKILL" });
     let out = "";
     let err = "";
     p.stdout.on("data", (d) => (out += d));
     p.stderr.on("data", (d) => (err += d));
     p.on("error", reject);
     p.on("close", (code) => {
-      if (code !== 0) return reject(new Error(`ffprobe failed: ${err.slice(-500)}`));
+      if (code !== 0) {
+        const Kind = /invalid data found|moov atom not found|not on whitelist/i.test(err) ? UnreadableVideo : Error;
+        return reject(new Kind(`ffprobe failed: ${err.slice(-500)}`));
+      }
       try {
         const j = JSON.parse(out) as { streams?: FfStream[]; format?: { duration?: string; format_name?: string } };
         const v = j.streams?.find((s) => s.codec_type === "video");

@@ -30,7 +30,6 @@ describe("publish-post", () => {
     for (const [recipe, isAi] of [[{ spoken: [] }, true], [{}, false]] as const) {
       const { deps, db, adapter } = makeDeps();
       db.videos.get("v1")!.recipe = recipe;
-      db.videos.get("v1")!.hasAi = false;
       await publishPost(deps, "p1", "run1");
       expect(adapter.calls[0]!.meta.isAi).toBe(isAi);
     }
@@ -369,6 +368,27 @@ describe("render-trial", () => {
   });
 });
 
+describe("render-trial of a paid new version", () => {
+  it("renders only the clean video, replaces the waiting one and moves on", async () => {
+    const { deps, db } = makeDeps();
+    db.videos.set("v1", video({ isTrial: false, parentId: "v0", status: "validating", recipe: { shots: [{ clipId: "c1" }] } }));
+    db.clips = [{ clipId: "c1", key: "k" }];
+    const uploads: string[] = [], rendered: object[] = [];
+    deps.storage.upload = async (_s, k) => { uploads.push(k); };
+    deps.media.renderTrial = async (a) => { rendered.push(a); return { durationS: 20 }; };
+    expect((await renderTrial(deps, "v1")).ok).toBe(true);
+    expect(uploads).toEqual(["u/u1/v/v1/master.mp4"]);
+    expect(rendered[0]).not.toHaveProperty("watermark");
+    expect(db.finished).toEqual(["v1"]);
+    expect(db.videos.get("v1")!.status).toBe("awaiting_approval");
+  });
+  it("a paid video without a parent is still not rendered here", async () => {
+    const { deps, db } = makeDeps();
+    db.videos.set("v1", video({ status: "validating" }));
+    expect((await renderTrial(deps, "v1")).ok).toBe(false);
+  });
+});
+
 describe("render-trial failures", () => {
   it("nothing to render: failed and refunded at once, not stuck in validating", async () => {
     const { deps, db } = makeDeps();
@@ -472,7 +492,7 @@ describe("lifecycle + cleanup-failed", () => {
     db.trash = [{ id: 1, prefix: "u/u1/gone/" }];
     const r = await lifecycle(deps);
     expect(r).toEqual({ clips: 2, previews: 1, masters: 1, folders: 1, users: 1 });
-    expect(deleted).toEqual(["clip/1", "clip/2", "prev/1", "master/1", "master/1"]);
+    expect(deleted).toEqual(["clip/1", "u/u1/v/v1/frames.json", "clip/2", "prev/1", "master/1", "master/1"]);
     expect(db.trash).toEqual([]);
     expect(db.deletedMoments).toEqual(["m1", "m2"]);
     expect(db.videos.get("v1")!.previewKey).toBeNull();

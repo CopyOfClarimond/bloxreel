@@ -45,6 +45,19 @@ it("a game is due after 3 new videos with 72 h stats, then weekly until the numb
   expect(await due(ago(-30))).toBe(0);
 });
 
+it("only games on a plan that learns are studied, and the others do not fill the queue", async () => {
+  for (const d of [4, 5, 6]) await posted(d);
+  const learn = async () => (await svc("select * from games_to_learn($1, 1, $2)", [NOW, ["pro", "studio"]])).length;
+  expect(await learn()).toBe(0); // no plan
+  await svc("insert into subscriptions(user_id, paddle_subscription_id, plan, status, current_period_start) values ($1,'s','cheap','active',now())", [u]);
+  expect(await learn()).toBe(0);
+  await svc("update subscriptions set plan = 'pro' where user_id = $1", [u]);
+  expect(await learn()).toBe(1);
+  await svc("update subscriptions set status = 'paused' where user_id = $1", [u]);
+  expect(await learn()).toBe(0);
+  await expect(asUser(db, u, "select * from games_to_learn(now(), 1, '{pro}')")).rejects.toThrow(/permission/);
+});
+
 it("saves once, updates in place, retires, and never touches another game", async () => {
   const { p } = await posted(4);
   const l = (o: object) => ({ id: null, text: "a", evidence: [{ videoId: "v" }], confidence: 0.4, about: "story", source: "stats", ...o });

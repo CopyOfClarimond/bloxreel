@@ -13,6 +13,9 @@ export const isPlanId = (x: unknown): x is PlanId => PLAN_IDS.includes(x as Plan
 /** Without a plan: videos per account in total, watermarked, to watch and download: one filmed, the others are new versions of it. claim_trial() in the database grants the same number. */
 export const FREE = { videos: 3, maxGames: 1, storageGb: 2 } as const;
 
+/** Posts a day and game; a saved number above it (after a downgrade) counts as this. */
+export const postsPerDay = (plan: PlanId | null): number => (plan ? PLANS[plan].postsPerDay : 1);
+export const learns = (plan: PlanId | null): boolean => !!plan && PLANS[plan].learns;
 export const maxGames = (plan: PlanId | null): number => (plan ? PLANS[plan].maxGames : FREE.maxGames);
 /** The games that may film: the oldest ones, as many as the plan has. The others stay visible. `games` is in the order they were added. */
 export const isGameLocked = (plan: PlanId | null, games: { id: string }[], id: string): boolean => games.findIndex((g) => g.id === id) >= maxGames(plan);

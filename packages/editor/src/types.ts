@@ -60,7 +60,7 @@ export type EditPlan = {
   /** Set for recipes with a style: no zooms, no shakes, no colour grade. It has to look like a player's own clip. */
   plain?: { captions: CaptionLine[]; overlays: Overlay[]; voice: { path: string; atS: number }[];
     /** Set for talk videos. whip = the picture smears sideways at every cut. */
-    talk?: { whip: boolean };
+    talk?: { whip: boolean; /** The owner's "game sound" tweak. */ gameDb?: number };
     /** Still pictures out of a recording, in a black frame. */
     cards?: { path: string; atS: number; crop: Rect; x: number; y: number; size: number; startS: number; endS: number }[];
     /** The label that slowly uncovers the game's name; whole at fullS. */

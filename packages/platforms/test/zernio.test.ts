@@ -225,3 +225,19 @@ describe("zernio", () => {
     expect(verifyZernioSignature(body, headers(now / 1000, Buffer.alloc(0)), "whsec_", now)).toBe(false); // an empty key must never verify
   });
 });
+
+describe("zernio: asking and taking back", () => {
+  it("find reads the post by the key it was sent with; none is null", async () => {
+    const f = fakeFetch(() => json({ data: [{ id: "ZP1", status: "published" }] }));
+    expect(await z(f.fetch).adapter("tiktok").find("post-1")).toEqual({ platformPostId: "ZP1", status: "published" });
+    expect(f.calls[0].url).toBe("https://api.zernio.com/v2/posts?externalId=post-1");
+    expect(await z(fakeFetch(() => json({ data: [] })).fetch).adapter("tiktok").find("post-1")).toBeNull();
+  });
+  it("cancel deletes the post; gone already is fine, a refusal is not", async () => {
+    const f = fakeFetch(() => json({}));
+    await z(f.fetch).adapter("tiktok").cancel("ZP1");
+    expect([f.calls[0].init.method, f.calls[0].url]).toEqual(["DELETE", "https://api.zernio.com/v2/posts/ZP1"]);
+    await z(fakeFetch(() => json({}, 404)).fetch).adapter("tiktok").cancel("ZP1");
+    await expect(z(fakeFetch(() => json({}, 409)).fetch).adapter("tiktok").cancel("ZP1")).rejects.toThrow();
+  });
+});

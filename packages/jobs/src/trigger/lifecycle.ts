@@ -2,7 +2,7 @@ import { schedules } from "@trigger.dev/sdk";
 import { advanceReady } from "../logic/approve";
 import { cleanupFailed, lifecycle } from "../logic/lifecycle";
 import { activationNudges } from "../logic/nudges";
-import { recoverPosts } from "../logic/publish";
+import { recoverPosts, tellMissed } from "../logic/publish";
 import { tidySocials } from "../logic/socials";
 import { deps } from "./deps";
 import { IDS } from "./ids";
@@ -18,8 +18,8 @@ export const cleanupStuckTask = schedules.task({
   maxDuration: 900,
   run: async () => {
     const d = deps();
-    // All five run even if one fails; the failure still shows up as a failed run.
-    const r = await Promise.allSettled([cleanupFailed(d), advanceReady(d), recoverPosts(d), d.db.grantYearlyCredits(), activationNudges(d)]);
+    // All six run even if one fails; the failure still shows up as a failed run.
+    const r = await Promise.allSettled([cleanupFailed(d), advanceReady(d), recoverPosts(d), d.db.grantYearlyCredits(), activationNudges(d), tellMissed(d)]);
     const bad = r.find((x) => x.status === "rejected");
     if (bad) throw bad.reason;
     const [closed, advanced, recovered, granted, nudged] = r.map((x) => (x.status === "fulfilled" ? x.value : 0));

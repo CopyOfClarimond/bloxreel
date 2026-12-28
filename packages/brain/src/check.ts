@@ -1,4 +1,4 @@
-import { LINE_TARGET, PREMISE_MAX, readS, shownS, STORY_SECONDS, type LineRole, type SfxId } from "@bloxreel/shared";
+import { badWords, LINE_TARGET, PREMISE_MAX, readS, shownS, STORY_SECONDS, type LineRole, type SfxId } from "@bloxreel/shared";
 import { BANNED } from "./prompts/writer";
 
 /** What the writer returns: moment aliases (m1...) and evidence ids instead of database ids. */
@@ -119,6 +119,10 @@ export function checkDraft(d: Draft, ctx: CheckCtx): string[] {
   const all = [{ ...d.premise, what: `premise "${d.premise.text}"` }, ...d.lines.map((l) => ({ ...l, what: `line "${l.text}"` }))];
 
   if (!d.premise.text) out.push("the premise is empty");
+  for (const text of [d.premise.text, ...d.lines.map((l) => l.text)]) {
+    const bad = badWords(text);
+    if (bad) out.push(`"${text}": not allowed in a video (${bad})`);
+  }
   if (d.premise.text.length > PREMISE_MAX) out.push(`the premise has ${d.premise.text.length} characters; the limit is ${PREMISE_MAX}`);
   if (ctx.recentPremises.some((p) => plain(p) === plain(d.premise.text))) out.push("the premise was already used for this game");
   if (d.lines.length < 3 || d.lines.length > 7) out.push(`${d.lines.length} lines; write 4 to 7`);

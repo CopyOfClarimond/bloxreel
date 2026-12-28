@@ -11,7 +11,7 @@ export const post = (o: Partial<PostRow> = {}): PostRow => ({
 });
 export const video = (o: Partial<VideoRow> = {}): VideoRow => ({
   id: "v1", userId: "u1", gameId: "g1", status: "approved", recipe: {}, masterKey: "u/u1/v/v1/master.mp4", previewKey: null,
-  bytes: 1000, durationS: 30, isTrial: false, hasAi: false, createdAt: T0 - 1000, ...o,
+  bytes: 1000, durationS: 30, isTrial: false, createdAt: T0 - 1000, ...o,
 });
 export const social = (o: Partial<SocialRow> = {}): SocialRow => ({
   id: "s1", userId: "u1", platform: "tiktok", platformUserId: "open1", zernioAccountId: "zacc1", handle: "h", status: "active", ...o,
@@ -60,6 +60,11 @@ export class FakeDb implements Db {
   }
   async listStuckPosts() { return [...this.posts.values()].filter((p) => p.status === "publishing"); }
   async listPostsForStats() { return this.statsTargets; }
+  async listFailedPosts() { return [...this.posts.values()].filter((p) => p.status === "failed" || p.status === "needs_reconnect"); }
+  youtubeForgotten: number[] = [];
+  async forgetOldYoutubeStats(before: number) { this.youtubeForgotten.push(before); }
+  older = new Set<string>();
+  async settleVersions(id: string) { return !this.older.has(id); }
   async insertMetric(postId: string, _u: string, checkpoint: string, metrics: Metrics) { this.metrics.push({ postId, checkpoint, metrics }); }
   async getSocial(id: string) { return this.socials.get(id) ?? null; }
   async markSocial(id: string, status: SocialRow["status"]) { this.socials.set(id, { ...this.socials.get(id)!, status }); }
@@ -125,6 +130,8 @@ export class FakeDb implements Db {
     return r;
   }
   deadMasters: { videoId: string; keys: string[] }[] = [];
+  finished: string[] = [];
+  async finishRevision(id: string) { this.finished.push(id); return true; }
   async listDeadMasters() { return this.deadMasters; }
   trash: { id: number; prefix: string }[] = [];
   async listTrash() { return this.trash; }
@@ -136,7 +143,8 @@ export class FakeDb implements Db {
   async listDeletedSubs() { return this.deletedSubs; }
   async markSubCanceled(subId: string) { this.deletedSubs = this.deletedSubs.filter((s) => s.subId !== subId); }
   async listClipKeys() { return this.clips; }
-  async listStuckVideos() { return this.stuck; }
+  stuckAsked: { versionBefore: number } | null = null;
+  async listStuckVideos(o: { versionBefore: number }) { this.stuckAsked = o; return this.stuck; }
   async listOldRawClips() { return this.oldClips; }
   async deleteMoments(ids: string[]) { this.deletedMoments.push(...ids); }
   async listOldTrialPreviews() { return this.oldPreviews; }
@@ -172,6 +180,12 @@ export class FakeAdapter implements PlatformAdapter {
   constructor(public platform: Platform = "tiktok") {}
   async publish(i: PublishInput) { this.calls.push(i); return this.publishImpl(i); }
   async checkStatus() { return this.statusImpl(); }
+  findImpl: (key: string) => Promise<(StatusResult & { platformPostId: string }) | null> = async () => null;
+  found: string[] = [];
+  async find(key: string) { this.found.push(key); return this.findImpl(key); }
+  cancelImpl: (id: string) => Promise<void> = async () => {};
+  cancelled: string[] = [];
+  async cancel(id: string) { await this.cancelImpl(id); this.cancelled.push(id); }
   statsCtx: unknown[] = [];
   async stats(_id: string, ctx?: unknown): Promise<Metrics> { this.statsCtx.push(ctx); return { views: 10, likes: 1, comments: 0, shares: 0 }; }
 }

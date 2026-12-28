@@ -6,7 +6,7 @@ const beat = (text: string, i: number, over: Partial<TalkDraft["beats"][number]>
   ({ text, moment: "m1", startS: i * 3, focusX: 0.5, focusY: 0.5, zoom: 1, key: "", arrow: false, arrowX: 0.5, arrowY: 0.5, evidence: ["m1.f1"], ...over });
 const talk = ["If you're a fan of calm games,", "where there's pets,", "eggs,", "and secret powers,", "you'll fall in love with this.", "Because in this game", "all you do is throw a stone.", "But every throw has a secret chance", "to turn into something else.", "1 in 100, a demon takes over.", "1 in 1,000, a giant throws it for you.", "So save this video so you won't forget,", "but here's the game name,", "and follow for more."];
 const draft = (over: Partial<TalkDraft> = {}): TalkDraft => ({
-  noVideo: false, missing: "", angles: [{ look: "reveal", viewer: "calm players", promise: "p", opening: "o" }], pick: 0, look: "reveal", format: "rare-moment", title: "a calm game with a secret",
+  noVideo: false, missing: "", angles: [{ shape: "friend", look: "reveal", viewer: "calm players", promise: "p", opening: "o" }], pick: 0, look: "reveal", shape: "friend", format: "rare-moment", title: "a calm game with a secret",
   beats: talk.map((t, i) => beat(t, i, /\d/.test(t) ? { evidence: ["p1"] } : {})), cover: 9, ...over,
 });
 const ctx: CheckCtx = { evidence: new Map([["m1.f1", ""], ["p1", "Kakusei 1 in 100 throws, Colossus 1 in 1,000 throws"]]), moments: new Map([["m1", 60]]), recentPremises: [] };
@@ -22,6 +22,19 @@ describe("checkTalk", () => {
     ["a beat that needs two pictures", change(6, { text: "all you ever do in here is take one single stone and throw it very far away." }), /too long for one picture/],
     ["a comic talk that does not end on the name", { look: "comic" as const }, /last beat is/],
   ])("refuses %s", (_n, over, why) => expect(check(over)).toMatch(why));
+  it("refuses the same shape twice, but not friend, and not when no last shape is given", () => {
+    const d = (shape: TalkDraft["shape"], last?: TalkDraft["shape"]) => checkTalk(tidyTalk(draft({ shape }), ctx), ctx, "+1 Stone Skipping", undefined, last).join("; ");
+    expect(d("rule", "rule")).toMatch(/had this shape/);
+    expect(d("rule", "whatif")).toBe("");
+    expect(d("rule")).toBe("");
+    expect(d("friend", "friend")).toBe("");
+  });
+  it("wants three counted things in missed and three moments in a ranking", () => {
+    expect(check({ shape: "missed" })).toMatch(/count each one/);
+    const beats = draft().beats.map((b, i) => ({ ...b, text: ({ 2: "First, eggs,", 3: "TWO: secret powers,", 6: "and third, a stone." } as Record<number, string>)[i] ?? b.text }));
+    expect(check({ shape: "missed", beats })).toBe("");
+    expect(check({ shape: "ranking" })).toMatch(/3 different moments/);
+  });
   it("keeps arrows only in punch, three at most", () => {
     const beats = draft().beats.map((b) => ({ ...b, arrow: true }));
     expect(tidyTalk(draft({ look: "punch", beats }), ctx).beats.map((b) => b.arrow)).toEqual(beats.map((_, i) => i < 3));
@@ -34,13 +47,24 @@ describe("checkTalk", () => {
   });
 });
 
+it("planTalk: a new version may keep the shape, a new video may not", async () => {
+  const reply = (p: { model: string }) => ({ stop_reason: "end_turn", usage: {}, content: [{ type: "text", text: JSON.stringify(p.model.includes("haiku") ? { rejects: [], swipeSecond: -1, sendTo: "me", pass: true } : draft({ shape: "rule" })) }] });
+  const brain = { client: { messages: { create: async (p: { model: string }) => reply(p) } } as never, log: () => {} };
+  const input = {
+    game: { name: "+1 Stone Skipping", genre: "", description: "Kakusei 1 in 100 throws, Colossus 1 in 1,000 throws", mechanics: [], currencies: [], rarityWords: [] }, lessons: [], recentPremises: [], plan: "cheap" as const, videoType: "gameplay_highlight" as const, recentShapes: ["rule" as const],
+    moments: [{ id: "a", clipId: "11111111-1111-4111-8111-111111111111", startS: 0, endS: 60, signals: [] }], frames: [{ momentId: "a", jpegs: ["/9j/"], atS: [0] }],
+  };
+  expect(await planTalk(brain, input)).toBeNull();
+  expect(await planTalk(brain, { ...input, previous: { title: "old", beats: [], shape: "rule" } })).toMatchObject({ shape: "rule" });
+});
+
 it("planTalk: one shot per spoken beat, on one clock", async () => {
   const client = { messages: { create: async (p: { model: string }) => ({ stop_reason: "end_turn", usage: {}, content: [{ type: "text", text: JSON.stringify(p.model.includes("haiku") ? { rejects: [], swipeSecond: -1, sendTo: "me", pass: true } : draft()) }] }) } };
   const r = (await planTalk({ client: client as never, log: () => {} }, {
     game: { name: "+1 Stone Skipping", genre: "", description: "Kakusei 1 in 100 throws, Colossus 1 in 1,000 throws", mechanics: [], currencies: [], rarityWords: [] }, lessons: [], recentPremises: [], plan: "cheap", videoType: "gameplay_highlight",
     moments: [{ id: "a", clipId: "11111111-1111-4111-8111-111111111111", startS: 0, endS: 60, signals: [] }], frames: [{ momentId: "a", jpegs: ["/9j/"], atS: [0] }],
   }))!;
-  expect(r).toMatchObject({ style: "talk", look: "reveal", cover: 9 });
+  expect(r).toMatchObject({ style: "talk", look: "reveal", shape: "friend", cover: 9 });
   expect(r.shots).toHaveLength(r.voice!.length);
   expect(r.voice![1]!.atS).toBeCloseTo(r.shots[0]!.endS - r.shots[0]!.startS, 1);
 });

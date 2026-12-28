@@ -11,17 +11,17 @@ import {
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import Anthropic from "@anthropic-ai/sdk";
-import { createBrain, studyLessons } from "@bloxreel/brain";
-import { fitTalk, planEdit, probe, render, validateOutput, type ClipInfo } from "@bloxreel/editor";
+import { createBrain, studyLessons, findIdeas } from "@bloxreel/brain";
+import { checkClip, fitTalk, planEdit, render, validateOutput, type ClipInfo } from "@bloxreel/editor";
 import { createMailer } from "@bloxreel/emails";
 import { createZernio, mergeMetrics, type Metrics, type Platform, type PlatformAdapter } from "@bloxreel/platforms";
-import { AI_CAPS_USD, LIMITS, PLATFORMS, VIDEOS_PER_MONTH, parseRecipe } from "@bloxreel/shared";
+import { AI_CAPS_USD, badWords, LIMITS, PLAN_IDS, PLATFORMS, PLANS, VIDEOS_PER_MONTH, parseRecipe, postsPerDay, type PlanId } from "@bloxreel/shared";
 import { Resend } from "resend";
 import type {
   ApproveResult, Brain, CloseResult, Db, Deps, JobConfig, KillSwitch, Media, NudgeTarget, PostRow, SocialRow, Storage, UserRow, VideoRow,
 } from "./deps";
-import { INTRO_S } from "./logic/intro";
 import type { LearnDeps, LessonRow, StudyPost } from "./logic/learn";
+import type { IdeasDeps } from "./logic/ideas";
 import { noLinks } from "./logic/common";
 import { toTemplateProps } from "./email-props";
 
@@ -67,7 +67,7 @@ const toPost = (r: any): PostRow => ({
 });
 const toVideo = (r: any): VideoRow => ({
   id: r.id, userId: r.user_id, gameId: r.game_id, status: r.status, recipe: r.recipe, masterKey: r.master_key, previewKey: r.preview_key,
-  bytes: r.bytes === null ? null : Number(r.bytes), durationS: r.duration_s, isTrial: r.is_trial, hasAi: r.has_ai, createdAt: ms(r.created_at) ?? 0,
+  bytes: r.bytes === null ? null : Number(r.bytes), durationS: r.duration_s, isTrial: r.is_trial, parentId: r.parent_id, createdAt: ms(r.created_at) ?? 0,
 });
 const toSocial = (r: any): SocialRow => ({
   id: r.id, userId: r.user_id, platform: r.platform, platformUserId: r.platform_user_id, zernioAccountId: r.zernio_account_id ?? "",
@@ -119,7 +119,7 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
       ok(await s.from("posts").update(patch).eq("id", id), "markPost");
     },
     async listPostsForStats(sinceMs) {
-      const rows = await allRows((f, t) => s.from("posts").select("*, videos(duration_s), post_stats(checkpoint, metrics, fetched_at)").eq("status", "published").not("platform_post_id", "is", null).gte("slot_at", iso(sinceMs)).order("id").range(f, t), "listPostsForStats");
+      const rows = await allRows((f, t) => s.from("posts").select("*, profiles!inner(id), videos(duration_s), post_stats(checkpoint, metrics, fetched_at)").is("profiles.deleted_at", null).is("profiles.blocked_at", null).eq("status", "published").not("platform_post_id", "is", null).gte("slot_at", iso(sinceMs)).order("id").range(f, t), "listPostsForStats");
       return rows.map((row) => {
         const stats = ((row.post_stats ?? []) as { metrics: Metrics; fetched_at: string }[]).map((x) => ({ m: x.metrics, at: Date.parse(x.fetched_at) })).sort((a, b) => a.at - b.at);
         return {
@@ -127,6 +127,12 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
           stored: stats.reduce<Metrics | null>((old, x) => mergeMetrics(old, x.m), null),
         };
       });
+    },
+    async listFailedPosts(sinceMs) {
+      return (await allRows((f, t) => s.from("posts").select("*").in("status", ["failed", "needs_reconnect"]).gte("updated_at", iso(sinceMs)).order("id").range(f, t), "listFailedPosts")).map(toPost);
+    },
+    async forgetOldYoutubeStats(beforeMs) {
+      ok(await s.rpc("forget_old_youtube_stats", { p_before: iso(beforeMs) }), "forget_old_youtube_stats");
     },
     async insertMetric(postId, userId, checkpoint, m: Metrics) {
       ok(await s.from("post_stats").upsert({ post_id: postId, user_id: userId, checkpoint, metrics: m, fetched_at: iso(now()) }, { onConflict: "post_id,checkpoint" }), "insertMetric");
@@ -211,7 +217,7 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
     },
     async listReadyVideos({ before, userId }) {
       const rows = await allRows((f, t) => {
-        let q = s.from("videos").select("id, user_id, is_trial").eq("status", "ready").not("master_key", "is", null);
+        let q = s.from("videos").select("id, user_id, is_trial, profiles!inner(id)").is("profiles.deleted_at", null).is("profiles.blocked_at", null).eq("status", "ready").not("master_key", "is", null);
         if (before !== undefined) q = q.lt("updated_at", iso(before));
         if (userId) q = q.eq("user_id", userId);
         return q.order("id").range(f, t);
@@ -219,16 +225,22 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
       const paid = await paidUsers([...new Set(rows.filter((v) => v.is_trial).map((v) => v.user_id as string))]);
       return rows.filter((v) => !v.is_trial || paid.has(v.user_id)).map((v) => v.id as string);
     },
+    settleVersions: async (videoId) => must(await s.rpc("settle_versions", { p_video: videoId }), "settle_versions") === true,
     hasPaid: async (userId) => (await paidUsers([userId])).has(userId),
+    finishRevision: async (childId) => must(await s.rpc("finish_revision", { p_child: childId }), "finish_revision") === true,
     async getGamePosting(gameId) {
-      const g = await one("games", "name, profile, game_post_settings(*)", gameId);
+      const g = await one("games", "name, user_id, profile, game_post_settings(*)", gameId);
       const raw = g?.game_post_settings;
       const p = ((Array.isArray(raw) ? raw[0] : raw) ?? {}) as Record<string, unknown>; // one-to-one comes back as an object
+      const perDay = (p.per_day as number) ?? 1;
+      const intro = g?.profile?.contentSettings?.introTemplate === true;
+      // What the plan no longer has stays saved but does not count (after a downgrade).
+      const plan = perDay > 1 || intro ? (must(await s.rpc("plan_now", { p_user: g.user_id }), "plan_now") as { plan: PlanId }[])[0]?.plan ?? null : null;
       // same defaults as apps/web/src/lib/data/server.ts for a game without a settings row
       return {
         gameName: g?.name ?? "my game", autopilot: p.autopilot === true, platforms: (p.platforms as Platform[]) ?? [...PLATFORMS],
-        times: (p.times as string[]) ?? ["18:00"], perDay: (p.per_day as number) ?? 1, timezone: (p.timezone as string) ?? "UTC",
-        introTemplate: g?.profile?.contentSettings?.introTemplate === true,
+        times: (p.times as string[]) ?? ["18:00"], perDay: Math.min(perDay, postsPerDay(plan)), timezone: (p.timezone as string) ?? "UTC",
+        introTemplate: intro && !!plan,
       };
     },
     async listGameSlots(gameId) {
@@ -242,7 +254,7 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
     async approveVideo(userId, videoId, slotAt) {
       const { error } = await s.rpc("approve_videos", { p_user: userId, p_items: [{ videoId, slotAt: iso(slotAt) }], p_tiktok: null });
       if (!error) return "ok";
-      const known = (["slot_taken", "no_accounts", "tiktok_privacy", "not_waiting", "set_locked"] as ApproveResult[]).find((k) => error.message.includes(k));
+      const known = (["slot_taken", "no_accounts", "tiktok_privacy", "not_waiting", "set_locked", "new_version"] as ApproveResult[]).find((k) => error.message.includes(k));
       if (known) return known;
       throw new Error(`approve_videos: ${error.message}`);
     },
@@ -256,16 +268,20 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
       const r = await s.from("moments").select("id, clip_key").eq("video_id", videoId);
       return must(r, "listClipKeys").map((m) => ({ clipId: m.id as string, key: m.clip_key as string }));
     },
-    async listStuckVideos({ processingBefore, recordingBefore, editingBefore }) {
+    async listStuckVideos({ processingBefore, recordingBefore, editingBefore, versionBefore }) {
+      // A new version is planned right after the click. Without a plan this long after, that run was killed.
+      const c = await s.from("videos").select("*").eq("status", "validating").not("parent_id", "is", null).is("recipe", null).lt("updated_at", iso(versionBefore));
       const a = await s.from("videos").select("*").in("status", ["reserved", "recording"]).lt("updated_at", iso(recordingBefore));
       const b = await s.from("videos").select("*").in("status", ["uploading", "validating"]).lt("updated_at", iso(processingBefore));
-      return [...must(a, "stuck a"), ...must(b, "stuck b")]
-        .filter((v) => v.status !== "uploading" || !v.recipe || Date.parse(v.updated_at) < editingBefore)
+      const rows = [...must(a, "stuck a"), ...must(b, "stuck b"), ...must(c, "stuck versions")]
+        .filter((v) => v.status !== "uploading" || !v.recipe || Date.parse(v.updated_at) < editingBefore);
+      return [...new Map(rows.map((v) => [v.id as string, v])).values()]
         .map(toVideo);
     },
 
     async listOldRawClips(beforeMs) {
-      const rows = await allRows((f, t) => s.from("moments").select("id, clip_key, video_id, user_id, videos!inner(created_at)").lt("videos.created_at", iso(beforeMs)).order("id").range(f, t), "listOldRawClips");
+      // Versions share clips: the database keeps a file while a newer version still uses it.
+      const rows = await allRows((f, t) => s.rpc("old_raw_clips", { p_before: iso(beforeMs) }).order("id").range(f, t), "listOldRawClips") as { id: string; clip_key: string; video_id: string; user_id: string }[];
       return rows.map((m) => ({ momentId: m.id as string, key: m.clip_key as string, voiceDir: `u/${m.user_id}/v/${m.video_id}/voice/` }));
     },
     async deleteMoments(ids) {
@@ -279,11 +295,13 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
         return { videoId: v.id as string, keys: [v.preview_key, gone ? v.master_key : null].filter((k): k is string => !!k), gone };
       });
     },
-    async listDeadMasters({ closedBefore, postedBefore }) {
-      const closed = await allRows((f, t) => s.from("videos").select("id, master_key, preview_key, has_ai").in("status", ["rejected", "refunded", "failed"]).not("master_key", "is", null).lt("updated_at", iso(closedBefore)).order("id").range(f, t), "dead masters");
-      const posted = await allRows((f, t) => s.from("videos").select("id, master_key, preview_key, has_ai, posts(status)").eq("status", "posted").not("master_key", "is", null).lt("updated_at", iso(postedBefore)).order("id").range(f, t), "posted masters");
-      const done = posted.filter((v) => !(v.posts as { status: string }[]).some((p) => ["scheduled", "publishing", "needs_reconnect"].includes(p.status)));
-      return [...closed, ...done].map((v) => ({ videoId: v.id as string, keys: [v.master_key, v.preview_key, v.has_ai ? (v.master_key as string).replace(/[^/]+$/, "intro.mp4") : null].filter((k): k is string => !!k) }));
+    async listDeadMasters({ closedBefore, postedBefore, heldBefore }) {
+      const closed = await allRows((f, t) => s.from("videos").select("id, master_key, preview_key").in("status", ["rejected", "refunded", "failed"]).not("master_key", "is", null).lt("updated_at", iso(closedBefore)).order("id").range(f, t), "dead masters");
+      const posted = await allRows((f, t) => s.from("videos").select("id, master_key, preview_key, updated_at, posts(status)").eq("status", "posted").not("master_key", "is", null).lt("updated_at", iso(postedBefore)).order("id").range(f, t), "posted masters");
+      // A post the user can still try again needs the file.
+      const done = posted.filter((v) => !(v.posts as { status: string }[]).some((p) =>
+        ["scheduled", "publishing"].includes(p.status) || (["failed", "needs_reconnect"].includes(p.status) && Date.parse(v.updated_at as string) >= heldBefore)));
+      return [...closed, ...done].map((v) => ({ videoId: v.id as string, keys: [v.master_key, v.preview_key].filter((k): k is string => !!k) }));
     },
     async listTrash(beforeMs) {
       return must(await s.from("storage_trash").select("id, prefix").lt("created_at", iso(beforeMs)).order("id").limit(1000), "listTrash").map((t) => ({ id: Number(t.id), prefix: t.prefix as string }));
@@ -330,12 +348,12 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
     async listRunwayGames() {
       // Only games that have posted or scheduled at least once: a brand-new game with no videos is not "out of runway".
       // Two weeks after the last post the mails stop, and a deleted account gets none.
-      const rows = await allRows((f, t) => s.from("posts").select("status, slot_at, videos!inner(game_id, games!inner(name, user_id, profiles!inner(email, deleted_at)))").in("status", ["scheduled", "published"]).gte("slot_at", iso(now() - 14 * 86_400_000)).order("id").range(f, t), "listRunwayGames");
-      type G = { game_id: string; games: { name: string; user_id: string; profiles: { email: string; deleted_at: string | null } } };
+      const rows = await allRows((f, t) => s.from("posts").select("status, slot_at, videos!inner(game_id, games!inner(name, user_id, profiles!inner(email, deleted_at, blocked_at)))").in("status", ["scheduled", "published"]).gte("slot_at", iso(now() - 14 * 86_400_000)).order("id").range(f, t), "listRunwayGames");
+      type G = { game_id: string; games: { name: string; user_id: string; profiles: { email: string; deleted_at: string | null; blocked_at: string | null } } };
       const byGame = new Map<string, { gameId: string; gameName: string; userId: string; email: string; lastSlotAt: number | null }>();
       for (const row of rows) {
         const v = row.videos as unknown as G;
-        if (v.games.profiles.deleted_at) continue;
+        if (v.games.profiles.deleted_at || v.games.profiles.blocked_at) continue;
         const g = byGame.get(v.game_id) ?? { gameId: v.game_id, gameName: v.games.name, userId: v.games.user_id, email: v.games.profiles.email, lastSlotAt: null };
         if (row.status === "scheduled" && row.slot_at) g.lastSlotAt = Math.max(g.lastSlotAt ?? 0, Date.parse(row.slot_at as string));
         byGame.set(v.game_id, g);
@@ -343,7 +361,7 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
       return [...byGame.values()];
     },
     async getWeeklyTotals(sinceMs) {
-      const rows = await allRows((f, t) => s.from("posts").select("user_id, title, profiles!inner(email), post_stats(checkpoint, metrics)").eq("status", "published").gte("slot_at", iso(sinceMs)).is("profiles.deleted_at", null).order("id").range(f, t), "getWeeklyTotals");
+      const rows = await allRows((f, t) => s.from("posts").select("user_id, title, profiles!inner(email), post_stats(checkpoint, metrics)").eq("status", "published").gte("slot_at", iso(sinceMs)).is("profiles.deleted_at", null).is("profiles.blocked_at", null).order("id").range(f, t), "getWeeklyTotals");
       const rank = { "24h": 0, "72h": 1, "7d": 2 } as Record<string, number>;
       const out = new Map<string, { userId: string; email: string; posts: number; views: number; likes: number; comments: number; shares: number; bestTitle: string | null; bestViews: number; scheduledNextWeek?: number }>();
       for (const p of rows) {
@@ -367,17 +385,17 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
     async listNudgeTargets(sinceMs) {
       const out: NudgeTarget[] = [];
       // install: signed up, never linked a PC, never paid
-      const a = await allRows((f, t) => s.from("profiles").select("id, email, created_at, devices(id), subscriptions(id)").is("deleted_at", null).gte("created_at", iso(sinceMs)).order("id").range(f, t), "nudge install");
+      const a = await allRows((f, t) => s.from("profiles").select("id, email, created_at, devices(id), subscriptions(id)").is("deleted_at", null).is("blocked_at", null).gte("created_at", iso(sinceMs)).order("id").range(f, t), "nudge install");
       for (const p of a) {
         if ((p.devices as unknown[]).length === 0 && (p.subscriptions as unknown[]).length === 0) out.push({ userId: p.id, email: p.email, step: "install", sinceMs: Date.parse(p.created_at as string) });
       }
       // first_video: linked a PC recently, has no video yet, never paid
-      const b = await allRows((f, t) => s.from("devices").select("user_id, created_at, profiles!inner(email, deleted_at)").gte("created_at", iso(sinceMs)).order("id").range(f, t), "nudge devices");
+      const b = await allRows((f, t) => s.from("devices").select("user_id, created_at, profiles!inner(email, deleted_at, blocked_at)").gte("created_at", iso(sinceMs)).order("id").range(f, t), "nudge devices");
       const first = new Map<string, { email: string; at: number }>();
       for (const d of b) {
-        const pr = d.profiles as unknown as { email: string; deleted_at: string | null };
+        const pr = d.profiles as unknown as { email: string; deleted_at: string | null; blocked_at: string | null };
         const at = Date.parse(d.created_at as string);
-        if (!pr.deleted_at && at < (first.get(d.user_id as string)?.at ?? Infinity)) first.set(d.user_id as string, { email: pr.email, at });
+        if (!pr.deleted_at && !pr.blocked_at && at < (first.get(d.user_id as string)?.at ?? Infinity)) first.set(d.user_id as string, { email: pr.email, at });
       }
       if (first.size) {
         const ids = [...first.keys()];
@@ -391,12 +409,12 @@ export function makeDb(s: SupabaseClient, now: () => number = Date.now): Db {
       return out;
     },
     async listUnpaidTrialVideos(fromMs, toMs) {
-      const rows = await allRows((f, t) => s.from("videos").select("id, user_id, created_at, profiles!inner(email)").eq("is_trial", true).eq("status", "ready").not("preview_key", "is", null).is("profiles.deleted_at", null).gte("created_at", iso(fromMs)).lt("created_at", iso(toMs)).order("id").range(f, t), "listUnpaidTrialVideos");
+      const rows = await allRows((f, t) => s.from("videos").select("id, user_id, created_at, profiles!inner(email)").eq("is_trial", true).eq("status", "ready").not("preview_key", "is", null).is("profiles.deleted_at", null).is("profiles.blocked_at", null).gte("created_at", iso(fromMs)).lt("created_at", iso(toMs)).order("id").range(f, t), "listUnpaidTrialVideos");
       const paid = await paidUsers(rows.map((x) => x.user_id as string)); // pack buyers count as paying too
       return rows.filter((x) => !paid.has(x.user_id)).map((x) => ({ userId: x.user_id as string, email: (x.profiles as unknown as { email: string }).email, videoId: x.id as string, createdAt: Date.parse(x.created_at as string) }));
     },
     async listWinBackCandidates(fromMs, toMs) {
-      const r = await s.from("subscriptions").select("user_id, profiles!inner(email, deleted_at)").eq("status", "canceled").gte("updated_at", iso(fromMs)).lt("updated_at", iso(toMs));
+      const r = await s.from("subscriptions").select("user_id, profiles!inner(email, deleted_at, blocked_at)").is("profiles.blocked_at", null).eq("status", "canceled").gte("updated_at", iso(fromMs)).lt("updated_at", iso(toMs));
       const rows = must(r, "listWinBackCandidates").filter((x) => !(x.profiles as unknown as { deleted_at: string | null }).deleted_at);
       if (!rows.length) return [];
       const live = new Set((await inChunks(rows.map((x) => x.user_id as string), (c, f, t) => s.from("subscriptions").select("user_id").in("user_id", c).neq("status", "canceled").order("id").range(f, t), "winback live")).map((x) => x.user_id as string));
@@ -492,22 +510,19 @@ export function makeMedia(): Media {
         await rm(dir, { recursive: true, force: true });
       }
     },
-    async validate(path) {
-      const [p, v] = await Promise.all([probe(path), validateOutput(path)]);
-      return { ok: v.ok, problems: v.problems, durationS: p.durationS };
-    },
+    validate: validateOutput,
     async renderTrial({ recipe, clips, voicePath, watermark, previewOut, masterOut }) {
       let r = parseRecipe(recipe);
       const info: Record<string, ClipInfo> = {};
       for (const c of clips) {
-        const p = await probe(c.path);
+        const p = await checkClip(c.path); // from a user's PC
         info[c.clipId] = { path: c.path, durationS: p.durationS, width: p.width, height: p.height, fps: p.fps, hasAudio: p.acodec !== "" };
       }
       const voice = voicePath && r.spoken ? r.spoken.map((l) => ({ path: voicePath, ...l })) : undefined;
       if (voice) r = fitTalk(r, info, voice);
       const assets = { ...editorAssets(r.music.trackId), ...(r.style && { musicPath: undefined }), voice };
       const plan = planEdit(r, info, assets, { watermark });
-      await render(plan, previewOut, "preview");
+      if (previewOut) await render(plan, previewOut, "preview");
       await render({ ...plan, watermark: undefined }, masterOut, "master");
       return { durationS: plan.totalS };
     },
@@ -555,6 +570,8 @@ export function makePlatforms(): Record<Platform, PlatformAdapter> {
     platform,
     publish: (i) => client().adapter(platform).publish(i),
     checkStatus: (id) => client().adapter(platform).checkStatus(id),
+    find: (key) => client().adapter(platform).find(key),
+    cancel: (id) => client().adapter(platform).cancel(id),
     stats: (id, ctx) => client().adapter(platform).stats(id, ctx),
   });
   return { youtube: lazy("youtube"), tiktok: lazy("tiktok"), instagram: lazy("instagram") };
@@ -607,6 +624,8 @@ export function makeBrain(s: SupabaseClient): Brain {
       const c = await brain.writeCaptions({ game: game as never, recipe: parseRecipe(v.recipe) }).finally(() => Promise.all(usage));
       const copy = { youtube: { title: c.youtube.title, caption: c.youtube.description }, tiktok: { title: null, caption: c.tiktok.caption }, instagram: { title: null, caption: c.instagram.caption } };
       const hashtags = c.hashtags.map((t) => t.replace(/[^\p{L}\p{N}_]/gu, "")).filter(Boolean);
+      // The plain copy of the drafts stays when the AI wrote something no post may carry.
+      if (badWords([c.youtube.title, c.youtube.description, c.tiktok.caption, c.instagram.caption, ...hashtags].join(" "), game.name)) return;
       for (const p of ["youtube", "tiktok", "instagram"] as const) {
         ok(await s.from("posts").update({ title: copy[p].title && noLinks(copy[p].title, game.name), caption: noLinks(copy[p].caption, game.name), hashtags }).eq("video_id", videoId).eq("platform", p).eq("status", "draft"), "writePostCopy update");
       }
@@ -644,20 +663,20 @@ export function makeLearnDb(s: SupabaseClient): LearnDeps["db"] {
   return {
     getKillSwitch: () => makeDb(s).getKillSwitch(),
     async gamesToStudy(now, limit) {
-      const rows = must(await s.rpc("games_to_study", { p_now: iso(now), p_limit: limit }), "games_to_study") as { game_id: string; user_id: string; name: string; timezone: string; studied_at: string | null }[];
+      const rows = must(await s.rpc("games_to_learn", { p_now: iso(now), p_limit: limit, p_plans: PLAN_IDS.filter((id) => PLANS[id].learns) }), "games_to_learn") as { game_id: string; user_id: string; name: string; timezone: string; studied_at: string | null }[];
       return rows.map((g) => ({ gameId: g.game_id, userId: g.user_id, name: g.name, timezone: g.timezone, studiedAt: g.studied_at }));
     },
     async listStudyPosts(gameIds, sinceMs) {
       const rows = await allRows((f, t) => s.from("posts")
-        .select("id, video_id, platform, social_account_id, slot_at, videos!inner(game_id, recipe, duration_s, opening_signals, has_ai, intro_s), post_stats(checkpoint, metrics)")
+        .select("id, video_id, platform, social_account_id, slot_at, videos!inner(game_id, recipe, duration_s, opening_signals, intro_s), post_stats(checkpoint, metrics)")
         .in("videos.game_id", gameIds).eq("status", "published").gte("slot_at", iso(sinceMs)).order("id").range(f, t), "listStudyPosts");
       return group(rows.map((p) => {
-        const v = p.videos as unknown as { game_id: string; recipe: unknown; duration_s: number | null; opening_signals: unknown; has_ai: boolean; intro_s: number | null };
-        const introS = v.has_ai ? INTRO_S : v.intro_s;
+        const v = p.videos as unknown as { game_id: string; recipe: unknown; duration_s: number | null; opening_signals: unknown; intro_s: number | null };
+        const introS = v.intro_s;
         const row: StudyPost = {
           id: p.id, videoId: p.video_id, platform: p.platform, channel: p.social_account_id ?? p.platform, slotAt: Date.parse(p.slot_at),
           // An intro plays before the recipe's first shot, so that shot is not the opening.
-          recipe: introS ? { ...(v.recipe as object), introS, ...(v.has_ai ? {} : { introName: "intro title" }) } : v.recipe, durationS: v.duration_s,
+          recipe: introS ? { ...(v.recipe as object), introS } : v.recipe, durationS: v.duration_s,
           openingSignals: !introS && Array.isArray(v.opening_signals) ? v.opening_signals.map(String) : [],
           stats: p.post_stats as StudyPost["stats"],
         };
@@ -700,5 +719,27 @@ export function realLearnDeps(): LearnDeps {
       }, input).finally(() => Promise.all(usage));
       return { out, costUsd };
     } : null,
+  };
+}
+
+// ---------- weekly video ideas ----------
+/** No user pays for this search, so it has its own cap (ai_usage needs a user). */
+const IDEAS_CAP_USD = 0.5;
+
+export function realIdeasDeps(): IdeasDeps {
+  const s = supabaseAdmin(), db = makeDb(s), key = process.env.ANTHROPIC_API_KEY;
+  return {
+    db: {
+      getKillSwitch: () => db.getKillSwitch(),
+      claimOnce: (k) => db.claimOnce(k),
+      async saveIdeas(week, ideas) {
+        ok(await s.from("ideas").insert(ideas.map(({ sourceUrl, ...i }) => ({ ...i, week, source_url: sourceUrl }))), "saveIdeas");
+      },
+    },
+    find: key ? (today) => findIdeas({
+      client: new Anthropic({ apiKey: key }), budget: { leftUsd: IDEAS_CAP_USD },
+      onUsage: (u) => logger.info("ideas: AI spend", { call: u.call, usd: u.costUsd }),
+    }, today) : null,
+    logger, now: Date.now,
   };
 }

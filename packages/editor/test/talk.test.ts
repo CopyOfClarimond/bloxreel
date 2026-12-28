@@ -57,3 +57,27 @@ it("a clip shorter than its words holds its last picture instead of failing the 
   expect(r.shots[0]).toMatchObject({ startS: 0, endS: 2 });
   expect(r.shots[0]!.freezeEndS).toBeCloseTo(1 + 0.6, 1);
 });
+
+describe("the owner's tweaks", () => {
+  const keyed = (look: "punch" | "reveal" | "comic") => ({ ...recipe(look), voice: recipe(look).voice!.map((l, i) => (i === 1 ? { ...l, key: "explain" } : l)) });
+  const plan = (look: "punch" | "reveal" | "comic", tweaks?: object) => planEdit(fitTalk({ ...keyed(look), ...(tweaks && { tweaks }) }, clips, voice), clips, assets);
+  const graph = (p: ReturnType<typeof plan>) => buildFfmpegArgs(p, "o.mp4", "master").join(" ");
+  it("change nothing when there are none, or all are the normal ones", () => {
+    for (const look of ["punch", "reveal", "comic"] as const) expect(graph(plan(look, { captionSize: "normal", gameSound: "normal", voice: "keep" }))).toBe(graph(plan(look)));
+    expect(graph(plan("punch"))).toContain(",volume=0.5[gl]");
+  });
+  it.each(["punch", "reveal", "comic"] as const)("%s: size, colour and every caption still inside the frame", (look) => {
+    const big = plan(look, { captionSize: "big", captionColor: "green" }).plain!.captions, base = plan(look).plain!.captions;
+    expect(Math.max(...big.map((c) => c.size))).toBeGreaterThan(Math.max(...base.map((c) => c.size)));
+    expect(big.some((c) => c.color === "0x5CFF5C")).toBe(true);
+    for (const c of big) { expect(c.cx).toBeGreaterThan(0); expect(c.cx).toBeLessThan(1080); }
+    expect(Math.max(...plan(look, { captionSize: "small" }).plain!.captions.map((c) => c.size))).toBeLessThan(Math.max(...base.map((c) => c.size)));
+  });
+  it("turns the game up or down, and can drop the voice but not the words", () => {
+    expect(graph(plan("punch", { gameSound: "quiet" }))).toContain(",volume=0.251[gl]");
+    expect(graph(plan("punch", { gameSound: "loud" }))).toContain(",volume=0.792[gl]");
+    const silent = plan("punch", { voice: "none" }).plain!;
+    expect(silent.voice).toEqual([]);
+    expect(silent.captions.length).toBeGreaterThan(0);
+  });
+});

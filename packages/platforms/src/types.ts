@@ -79,6 +79,10 @@ export interface PlatformAdapter {
   platform: Platform;
   publish(input: PublishInput): Promise<PublishResult>;
   checkStatus(postId: string): Promise<StatusResult>;
+  /** The post that was sent with this idempotency key, or null when the platform has none. */
+  find(idempotencyKey: string): Promise<(StatusResult & { platformPostId: string }) | null>;
+  /** Takes back a post that has not gone out. Throws when it could not. */
+  cancel(postId: string): Promise<void>;
   /** Without ctx: no YouTube insights calls. */
   stats(postId: string, ctx?: StatsContext): Promise<Metrics>;
 }

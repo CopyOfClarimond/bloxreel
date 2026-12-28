@@ -47,6 +47,7 @@ describe("nothing is open by accident (checks every migration, future ones too)"
     await svc("insert into devices(user_id, name, install_id_hash, token_hash) values ($1,'pc','i','t')", [a]);
     await svc("insert into social_accounts(user_id, platform, platform_user_id) values ($1,'youtube','p')", [a]);
     await svc("select grant_credits($1, 1, 'pack', 'r', null)", [a]);
+    await svc("insert into taste_notes(user_id, text) values ($1,'t')", [a]);
     const readable = (await db.query<{ t: string }>("select c.relname t from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and has_any_column_privilege('authenticated', c.oid, 'SELECT')")).rows;
     for (const { t } of readable) {
       expect((await asUser(db, a, `select count(*)::int n from ${t}`))[0]!.n, t).toBeGreaterThan(0);

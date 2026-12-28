@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { FORMAT_IDS } from "./formats";
 import { VIDEO_TYPES } from "./status";
+import { TweaksSchema } from "./wishes";
 
 /** Shown length of a finished video, in seconds. */
 export const STORY_SECONDS = { min: 12, max: 35 } as const;
@@ -42,6 +43,9 @@ export type Style = (typeof STYLES)[number];
 /** How a talk video looks: punch = big capitals, the spoken word lights up; reveal = a tag slowly uncovers the game's name; comic = a title, then one word at a time. */
 export const LOOKS = ["punch", "reveal", "comic"] as const;
 export type Look = (typeof LOOKS)[number];
+/** How a talk video is built; never the same one twice in a row (friend excepted). */
+export const SHAPES = ["friend", "rule", "missed", "ranking", "whatif", "mistake", "legend"] as const;
+export type Shape = (typeof SHAPES)[number];
 /** Words a second of a talk video, before the real voice is measured. */
 export const TALK_WPS = 3.9;
 /** The caption of a clip is read once, like a post, so it may be longer than a premise. */
@@ -81,6 +85,9 @@ export const RecipeSchema = z
     /** Who talks in a skit. */
     speaker: z.enum(["kid", "adult"]).optional(),
     look: z.enum(LOOKS).optional(),
+    shape: z.enum(SHAPES).optional(),
+    /** What the owner asked to change in how it looks and sounds. */
+    tweaks: TweaksSchema.optional(),
     /** talk: the shot whose picture stands behind the title and beside the name. */
     cover: z.number().int().min(0).optional(),
     /** Spoken lines; in a talk video line i belongs to shot i. key = the words that get the loud colour, arrow = where the red arrow points. durS is the room a line has; bubble is the point just above the speaker's head (0-1 on the finished picture). */

@@ -7,3 +7,5 @@ export * from "./events";
 export * from "./disposable";
 export * from "./highlights";
 export * from "./slots";
+export * from "./wishes";
+export * from "./guard";

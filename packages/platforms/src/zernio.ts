@@ -183,6 +183,17 @@ export function createZernio(cfg: ZernioConfig): ZernioClient {
     },
 
     adapter(platform) {
+      // A post as Zernio answers it: top-level status, platforms[] legs with status + error.
+      const statusOf = (j: any): StatusResult => { // eslint-disable-line @typescript-eslint/no-explicit-any
+        const leg = ((j.platforms ?? []) as any[]).find((l) => l.platform === platform) ?? {}; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const s: string = leg.status ?? j.status;
+        if (s === "published") return { status: "published" };
+        if (s === "failed" || s === "cancelled") {
+          const err = leg.error;
+          return { status: "failed", reason: typeof err === "string" ? err : (err?.message ?? "platform rejected the video") };
+        }
+        return { status: "processing" };
+      };
       return {
         platform,
 
@@ -219,14 +230,23 @@ export function createZernio(cfg: ZernioConfig): ZernioClient {
         async checkStatus(postId): Promise<StatusResult> {
           // https://docs.zernio.com/v2/posts/get-post.md (top-level status; platforms[] legs with status + error)
           const j = await call(platform, "GET", `/posts/${encodeURIComponent(postId)}`);
-          const leg = ((j.platforms ?? []) as any[]).find((l) => l.platform === platform) ?? {}; // eslint-disable-line @typescript-eslint/no-explicit-any
-          const s: string = leg.status ?? j.status;
-          if (s === "published") return { status: "published" };
-          if (s === "failed" || s === "cancelled") {
-            const err = leg.error;
-            return { status: "failed", reason: typeof err === "string" ? err : (err?.message ?? "platform rejected the video") };
+          return statusOf(j);
+        },
+
+        async find(idempotencyKey) {
+          // As publish above: it is the post's externalId too.
+          const found = await call(platform, "GET", `/posts?externalId=${encodeURIComponent(idempotencyKey)}`);
+          const j = found.data?.[0];
+          return j ? { platformPostId: String(j.id), ...statusOf(j) } : null;
+        },
+
+        async cancel(postId) {
+          // verify: DELETE /v2/posts/{id} takes a queued post back and refuses a published one (404 = already gone).
+          try {
+            await call(platform, "DELETE", `/posts/${encodeURIComponent(postId)}`, undefined, randomUUID());
+          } catch (e) {
+            if (!(e instanceof PlatformError && e.status === 404)) throw e;
           }
-          return { status: "processing" };
         },
 
         async stats(postId, ctx?: StatsContext): Promise<Metrics> {

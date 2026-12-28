@@ -49,7 +49,7 @@ export async function markNeedsReconnect(d: Deps, social: SocialRow): Promise<vo
   });
 }
 
-/** Fail a video that is still being made, give the credit back. A video that already got further is left alone. */
-export async function failVideo(d: Deps, videoId: string, reason: string): Promise<void> {
-  await d.db.closeVideo(videoId, ["uploading", "validating", "failed"], reason, null);
+/** Fail a video that is still being made, give the credit back. A video that already got further is left alone. cap as in closeVideo. */
+export async function failVideo(d: Deps, videoId: string, reason: string, cap: number | null = null): Promise<void> {
+  await d.db.closeVideo(videoId, ["uploading", "validating", "failed"], reason, cap);
 }

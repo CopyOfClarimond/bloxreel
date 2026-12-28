@@ -1,5 +1,5 @@
 import { CAPTION_MAX, EMOJI, SAY_MAX, STORY_SECONDS } from "@bloxreel/shared";
-import { BANNED } from "./writer";
+import { BANNED, OWNER_RULES } from "./writer";
 
 // Byte-stable, like every system prompt. It teaches why people watch, not a list of steps: a recipe of steps gave correct, dead videos (owner, 2026-12-23).
 
@@ -74,6 +74,8 @@ ${MIND}
 - Lessons come from this game's own posts and its owner. They win over your taste.
 
 If the footage shows nothing that would make anyone feel anything, return noVideo true and say in "missing" what to film.
+
+${OWNER_RULES}
 
 ## Banned wording
 ${SHORT_BANNED.join(", ")}`;
