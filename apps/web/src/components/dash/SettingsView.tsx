@@ -238,7 +238,7 @@ function SettingsForm({ game }: { game: Game }) {
                       className={`rounded-[12px] border p-3 text-left text-sm transition-colors duration-150 ${draft.socialSet === n ? "border-white bg-white/5" : "border-line"}`}
                     >
                       <span className="block font-semibold">Set {n}</span>
-                      <span className="block break-words text-xs text-muted">{names.length ? names.join(", ") : "Nothing connected yet"}</span>
+                      <span className="block wrap-anywhere text-xs text-muted">{names.length ? names.join(", ") : "Nothing connected yet"}</span>
                     </button>
                   );
                 })}
@@ -318,7 +318,7 @@ function SettingsForm({ game }: { game: Game }) {
             <ul className="divide-y divide-line">
               {d.notes.map((n) => (
                 <li key={n.id} className="flex items-center gap-3 py-2 text-sm">
-                  <span className="min-w-0 flex-1 break-words">{n.text}</span>
+                  <span className="min-w-0 flex-1 wrap-anywhere">{n.text}</span>
                   <button type="button" className="btn btn-quiet" aria-label={`Remove: ${n.text}`} onClick={() => void d.removeNote(n.id)}>Remove</button>
                 </li>
               ))}
@@ -331,7 +331,7 @@ function SettingsForm({ game }: { game: Game }) {
         <Section title="Danger zone">
           {confirmRemove ? (
             <div role="alert" className="flex flex-col gap-3 rounded-[12px] border border-red-400/40 bg-red-400/10 p-4 text-sm">
-              <p>Remove <strong>{game.name}</strong>? Its videos, schedule and lessons are deleted. This can&apos;t be undone.</p>
+              <p className="wrap-anywhere">Remove <strong>{game.name}</strong>? Its videos, schedule and lessons are deleted. This can&apos;t be undone.</p>
               <div className="flex gap-2">
                 <button type="button" className="btn btn-danger" disabled={leaving} autoFocus onClick={() => void remove()}>{leaving ? "Removing…" : "Yes, remove"}</button>
                 <button type="button" className="btn btn-quiet" onClick={() => setConfirmRemove(false)}>Cancel</button>

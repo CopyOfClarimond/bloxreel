@@ -12,6 +12,7 @@ import AnalyticsCard from "@/components/AnalyticsCard";
 import FlyingClip from "@/components/FlyingClip";
 import Confetti, { type ConfettiHandle } from "@/components/Confetti";
 import { SIGNUP_HREF } from "@/lib/site";
+import { LIST_QUERY } from "@/lib/motion";
 
 const IslandScene = dynamic(() => import("@/components/IslandScene"), { ssr: false });
 
@@ -83,7 +84,7 @@ function words(text: string) {
   ));
 }
 
-const WIDE = "(min-width: 1024px)";
+const WIDE = "(min-width: 1024px) and (min-height: 600px)";
 function subscribeWide(cb: () => void) {
   const m = window.matchMedia(WIDE);
   m.addEventListener("change", cb);
@@ -112,9 +113,10 @@ export default function Hero() {
           wide: "(min-width: 1024px)",
           mobile: "(max-width: 767px)",
           reduce: "(prefers-reduced-motion: reduce)",
+          list: LIST_QUERY,
         },
         (ctx) => {
-          const { wide, mobile, reduce } = ctx.conditions as { wide: boolean; mobile: boolean; reduce: boolean };
+          const { wide, mobile, reduce, list } = ctx.conditions as { wide: boolean; mobile: boolean; reduce: boolean; list: boolean };
 
           gsap.set("[data-row]", { xPercent: -50, yPercent: -50 });
           gsap.set("[data-hero-inner]", { transformPerspective: 800 });
@@ -152,6 +154,8 @@ export default function Hero() {
             tiltHero[1](-ny * 4);
           };
           if (!mobile) window.addEventListener("pointermove", onMove, { passive: true });
+
+          if (list) return () => window.removeEventListener("pointermove", onMove);
 
           // phones scale with screen height so short ones (iPhone SE) still fit
           const base = () => (mobile ? 0.6 * Math.min(1, window.innerHeight / 812) : wide ? Math.min(1, window.innerHeight / 1000) : window.innerHeight < 640 ? 0.72 : 0.85);
@@ -280,6 +284,9 @@ export default function Hero() {
 
           return () => {
             window.removeEventListener("pointermove", onMove);
+            // rotated in the middle of the story: the page just got much shorter, so go to the steps
+            if (progressRef.current > 0.02 && progressRef.current < 1 && window.matchMedia(LIST_QUERY).matches)
+              setTimeout(() => document.getElementById("steps")?.scrollIntoView(), 300);
             progressRef.current = 0;
           };
         },
@@ -304,16 +311,16 @@ export default function Hero() {
             For Roblox developers
           </div>
           <h1
-            className="mt-5 max-md:[@media(max-height:740px)]:mt-2 font-display text-[clamp(42px,3.4vw,68px)] max-md:[@media(max-height:740px)]:text-[34px] font-black leading-[.95] tracking-[-0.02em] text-white lg:text-[clamp(48px,5.2vw,86px)] lg:leading-none"
+            className="mt-5 lg:[@media(max-height:800px)]:mt-1 max-md:[@media(max-height:740px)]:mt-2 font-display text-[clamp(42px,3.4vw,68px)] max-md:[@media(max-height:740px)]:text-[34px] font-black leading-[.95] tracking-[-0.02em] text-white lg:text-[clamp(48px,5.2vw,86px)] lg:[@media(max-height:800px)]:text-[clamp(48px,4.4vw,60px)] lg:leading-none"
           >
             <span className="block">{words("Connect your game.")}</span>
             <span className="block">{words("Shorts on autopilot.")}</span>
           </h1>
-          <p data-fade className="mt-5 max-w-[520px] text-[18px] max-md:[@media(max-height:740px)]:mt-3 max-md:[@media(max-height:740px)]:text-[15px] lg:max-w-[640px] leading-[1.55] text-muted">
+          <p data-fade className="mt-5 lg:[@media(max-height:800px)]:mt-2 max-w-[520px] text-[18px] max-md:[@media(max-height:740px)]:mt-3 max-md:[@media(max-height:740px)]:text-[15px] lg:max-w-[640px] leading-[1.55] text-muted">
             We film your Roblox game, edit it into shorts and post one every day to TikTok, YouTube Shorts and Reels.
             You just keep building.
           </p>
-          <div data-fade className="mt-8 max-md:[@media(max-height:740px)]:mt-5 flex flex-wrap justify-center gap-3">
+          <div data-fade className="mt-8 lg:[@media(max-height:800px)]:mt-4 max-md:[@media(max-height:740px)]:mt-5 flex flex-wrap justify-center gap-3">
             <CtaButton href={SIGNUP_HREF} size="lg">
               Get your free video
             </CtaButton>

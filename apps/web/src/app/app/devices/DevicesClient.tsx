@@ -58,11 +58,11 @@ export default function DevicesClient() {
           <ul className="mt-8 space-y-3">
             {devices.map((x) => (
               <li key={x.id} className={`${card} flex flex-wrap items-center justify-between gap-3 p-4`}>
-                <div className="flex items-center gap-3">
-                  <span className="grid h-11 w-11 place-items-center rounded-xl bg-white/10">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/10">
                     <Monitor size={22} aria-hidden />
                   </span>
-                  <p className="text-[15px] font-semibold">
+                  <p className="min-w-0 wrap-anywhere text-[15px] font-semibold">
                     {x.name}
                     <span className="block text-[13px] font-normal text-muted">
                       Last seen <span suppressHydrationWarning>{seen(x.lastSeenAt)}</span>

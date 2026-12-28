@@ -147,7 +147,7 @@ export default function ApproveView() {
                     className="block w-full text-left transition-transform duration-150 active:scale-[0.97]"
                   >
                     <span className="block overflow-hidden rounded-[12px]"><VideoThumb id={v.id} hookText={v.hookText} /></span>
-                    <span className="mt-2 line-clamp-2 block px-1 text-sm font-semibold leading-snug"><span className="sr-only">{select ? "Select" : "Open"} </span>{v.hookText}</span>
+                    <span className="mt-2 line-clamp-2 block wrap-anywhere px-1 text-sm font-semibold leading-snug"><span className="sr-only">{select ? "Select" : "Open"} </span>{v.hookText}</span>
                     <span className="block px-1 pb-1 text-xs tabular-nums text-muted">{FORMATS.find((f) => f.id === v.format)?.name} · {v.durationS}s</span>
                   </button>
                   <button

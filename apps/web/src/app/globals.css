@@ -132,9 +132,21 @@ body {
 
 /* steps: pinned scroll story, or a plain list with reduced motion */
 .steps-list { display: none; }
-@media (prefers-reduced-motion: reduce) {
+/* the two queries are LIST_QUERY and FLOW_QUERY in lib/motion.ts */
+@media (prefers-reduced-motion: reduce), (max-height: 599px) and (orientation: landscape), (min-width: 768px) and (max-width: 1023px) {
   .steps-list { display: block !important; }
   .pinned-only { display: none !important; }
+}
+/* hero without the story: text, then the whole island, nothing pinned to the screen height */
+@media (max-height: 599px) and (orientation: landscape), (min-width: 768px) and (max-width: 1023px) {
+  #how { height: auto; min-height: 0; }
+  #how [data-hero-body] { height: auto; padding-top: 96px; }
+  #how [data-hero-phone] { display: none; }
+  /* the canvas has empty sky around the island: the negative margins eat it */
+  #how [data-world] { --h: clamp(460px, min(90vw, 150svh), 720px); position: relative; inset: auto; height: var(--h); margin: calc(var(--h) * -0.22) 0 calc(var(--h) * -0.14); mask-image: none; }
+  #how [data-world]:has([data-no-island]) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation: none !important;
     transition: none !important;

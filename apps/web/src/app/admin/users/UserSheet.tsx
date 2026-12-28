@@ -58,7 +58,7 @@ export default function UserSheet({ user, onClose, onBlocked }: { user: AdminUse
         className={`absolute right-0 top-0 h-full w-full max-w-md overflow-y-auto border-l border-line bg-surface p-6 transition-transform duration-200 motion-reduce:transition-none ${shown ? "translate-x-0" : "translate-x-full"}`}
       >
         <div className="flex items-start justify-between gap-3">
-          <h2 className="break-all text-balance text-lg font-semibold">{user.email}</h2>
+          <h2 className="min-w-0 wrap-anywhere text-balance text-lg font-semibold">{user.email}</h2>
           <button className={btn} onClick={onClose} aria-label="Close"><X size={16} aria-hidden /></button>
         </div>
         <dl className="mt-4 grid grid-cols-2 gap-y-2 text-sm">

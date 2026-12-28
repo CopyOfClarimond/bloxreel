@@ -5,14 +5,19 @@ import { createPortal } from "react-dom";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+let openSheets = 0;
+let navigating = false; // a sheet closed by going somewhere else: its history entry stays
+
 /** Modal side panel: scrim, focus trap, Esc, animated in and out. `side="sheet"` = bottom sheet on mobile, right panel on desktop. */
 export default function Overlay({
   side, label, onClose, className = "", children,
-}: { side: "left" | "right" | "sheet"; label: string; onClose: () => void; className?: string; children: (close: () => void) => ReactNode }) {
+}: { side: "left" | "right" | "sheet"; label: string; onClose: () => void; className?: string; children: (close: (leaving?: unknown) => void) => ReactNode }) {
   const [closing, setClosing] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
 
-  const close = useCallback(() => {
+  // close(true) before a router.replace; a click handler passes its event, which does not count
+  const close = useCallback((away?: unknown) => {
+    if (away === true) navigating = true;
     if (closing) return;
     // Fields save on blur; removing a focused field from the page never fires it, so typed text would be lost.
     const el = document.activeElement as HTMLElement | null;
@@ -25,6 +30,23 @@ export default function Overlay({
   useEffect(() => {
     closeRef.current = close;
   });
+
+  // The Back button closes the sheet: one history entry per open sheet, `ovDepth` counts nested ones.
+  useEffect(() => {
+    const at = () => (history.state?.ovDepth ?? 0) as number;
+    const d = ++openSheets;
+    navigating = false;
+    // keeps Next's own state, so its router treats this as the same page
+    if (at() < d) history.pushState({ ...history.state, ovDepth: d }, "");
+    const onPop = () => at() < d && closeRef.current();
+    window.addEventListener("popstate", onPop);
+    return () => {
+      openSheets--;
+      window.removeEventListener("popstate", onPop);
+      // Later, so a remount or the next sheet can take the entry over. Never while navigating: back() would cancel it.
+      setTimeout(() => openSheets < d && at() === d && !navigating && history.back());
+    };
+  }, []);
 
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
@@ -69,6 +91,9 @@ export default function Overlay({
       <div
         ref={panel} data-lenis-prevent role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}
         data-side={side} data-closing={closing || undefined}
+        onClickCapture={(e) => {
+          if ((e.target as Element).closest("a[href]:not([target]):not([download])")) navigating = true;
+        }}
         className={`ov-panel absolute overflow-y-auto border-line bg-bg outline-none md:border-l ${pos} ${className}`}
       >
         {children(close)}

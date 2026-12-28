@@ -12,6 +12,9 @@ import Footer from "@/components/Footer";
 export default function Home() {
   return (
     <>
+      <noscript>
+        <style>{`.steps-list{display:block!important}.pinned-only{display:none!important}@media(max-width:1023px){#how{height:auto;min-height:0}#how [data-world]{display:none}}`}</style>
+      </noscript>
       <Nav />
       <main id="main" tabIndex={-1}>
         <Hero />

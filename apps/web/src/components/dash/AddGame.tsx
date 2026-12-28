@@ -11,7 +11,7 @@ import Overlay from "./Overlay";
 import { useSlide } from "./useSlide";
 import { useBusy } from "./ui";
 
-function Steps({ close }: { close: () => void }) {
+function Steps({ close }: { close: (leaving?: unknown) => void }) {
   const d = useDashboard();
   const router = useRouter();
   const [busy, run] = useBusy();
@@ -36,8 +36,8 @@ function Steps({ close }: { close: () => void }) {
     if (!placeId || !owns || !name.trim()) return;
     void run(async () => {
       const id = await d.addGame(name.trim(), placeId);
-      close();
-      router.push(`/app/games/${id}/approve`);
+      close(true);
+      router.replace(`/app/games/${id}/approve`); // takes over the sheet's history entry
     }).catch(() => undefined); // the store already showed why in a toast; the form stays filled in
   };
 
@@ -51,7 +51,7 @@ function Steps({ close }: { close: () => void }) {
         </div>
         <p className="mt-4 text-sm">{full}</p>
         <p className="mt-2 text-sm text-muted">All your games share the videos of your plan.</p>
-        <Link href={upgradeHref(d.account.plan)} data-autofocus onClick={close} className="btn btn-block mt-5 w-full">See plans</Link>
+        <Link href={upgradeHref(d.account.plan)} replace data-autofocus onClick={close} className="btn btn-block mt-5 w-full">See plans</Link>
       </div>
     );
 

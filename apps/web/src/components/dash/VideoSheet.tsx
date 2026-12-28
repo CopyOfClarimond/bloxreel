@@ -71,7 +71,7 @@ export default function VideoSheet({
         <VideoPlayer video={video} />
       </div>
 
-      <h3 className="mt-4 font-display text-xl font-black leading-tight">{video.hookText}</h3>
+      <h3 className="mt-4 wrap-anywhere font-display text-xl font-black leading-tight">{video.hookText}</h3>
       <div className="mt-2 flex flex-wrap gap-2">
         <Chip>{format}</Chip>
         <Chip>{video.durationS}s</Chip>

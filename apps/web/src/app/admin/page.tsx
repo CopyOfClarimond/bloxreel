@@ -68,7 +68,7 @@ export default async function Overview() {
           </div>
           <ul className="divide-y divide-line text-sm">
             {failed.map((p) => (
-              <li key={p.id} className="py-2">
+              <li key={p.id} className="wrap-anywhere py-2">
                 <span className="font-medium">{p.platform}</span> <span className="text-muted">{p.user}</span>
                 <p className="text-muted">{p.error} · <span className="tabular-nums">{fmtTime(p.time)}</span></p>
               </li>

@@ -78,7 +78,7 @@ function WhereTheyLeave({ posted }: { posted: Posted }) {
         {posted.slice(0, n).map(({ video, posts, stats }) => (
           <li key={video.id}>
             <Card className="p-4">
-              <h3 className="break-words font-semibold leading-snug">{video.hookText || "Untitled video"}</h3>
+              <h3 className="wrap-anywhere font-semibold leading-snug">{video.hookText || "Untitled video"}</h3>
               <div className="mt-3 grid gap-x-8 gap-y-5 md:grid-cols-2">
                 {posts.filter((p) => p.status === "published").map((p) => {
                   const name = PLATFORM_RULES[p.platform].label;
@@ -175,7 +175,7 @@ export default function WorkingView() {
         <ul className="grid gap-4 md:grid-cols-2">
           {lessons.map((l, i) => (
             <li key={l.id} style={{ "--i": i } as React.CSSProperties} className="anim-item flex flex-col gap-3 rounded-[20px] border border-line bg-surface p-4">
-              <p className="font-semibold leading-snug">{l.title}</p>
+              <p className="wrap-anywhere font-semibold leading-snug">{l.title}</p>
               <p className="text-xs text-muted tabular-nums">from {l.videos} videos</p>
               <div className="flex items-center gap-2 text-xs text-muted">
                 <span>Confidence</span>
@@ -247,7 +247,7 @@ export default function WorkingView() {
       {learning && <section aria-labelledby="w-next">
         <h2 id="w-next" className="mb-3 font-display text-lg font-extrabold">Next batch will try</h2>
         <Card className="flex flex-wrap gap-2 p-4">
-          {tries.length ? tries.map((l) => <Chip key={l.id} className="!whitespace-normal !text-sm !text-text"><FlaskConical size={14} aria-hidden /> {l.experiment || l.title}</Chip>) : <p className="text-sm text-muted">{lessons.length ? <>Nothing yet. Pick &quot;Use more&quot; on a lesson.</> : "New hooks and formats, until we have lessons from your posts."}</p>}
+          {tries.length ? tries.map((l) => <Chip key={l.id} className="min-w-0 wrap-anywhere !whitespace-normal !text-sm !text-text"><FlaskConical size={14} aria-hidden /> {l.experiment || l.title}</Chip>) : <p className="text-sm text-muted">{lessons.length ? <>Nothing yet. Pick &quot;Use more&quot; on a lesson.</> : "New hooks and formats, until we have lessons from your posts."}</p>}
         </Card>
       </section>}
     </div>

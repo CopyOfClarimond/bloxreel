@@ -6,13 +6,13 @@ import { useGSAP } from "@gsap/react";
 import { Play } from "lucide-react";
 import { motionPaused } from "@/lib/motionPause";
 
-/** A tiny clip that hops from the island into the hero phone. Place directly inside the hero section. */
+/** A tiny clip that hops from the island into the hero phone, always below the hero text and buttons. Place directly inside the hero section. */
 export default function FlyingClip() {
   const root = useRef<HTMLDivElement>(null);
 
   useGSAP(() => {
     const mm = gsap.matchMedia();
-    mm.add("(min-width: 1024px) and (prefers-reduced-motion: no-preference)", () => {
+    mm.add("(min-width: 1024px) and (min-height: 600px) and (prefers-reduced-motion: no-preference)", () => {
       const box = root.current!;
       const card = box.querySelector("[data-clip]")!;
       const ring = box.querySelector("[data-clip-ring]")!;
@@ -23,10 +23,13 @@ export default function FlyingClip() {
         if (!phone || motionPaused() || document.hidden || window.scrollY >= 40) return;
         const b = box.getBoundingClientRect();
         const p = phone.getBoundingClientRect();
-        const sx = b.width * 0.56;
-        const sy = b.height * 0.5;
+        const text = box.parentElement!.querySelector("[data-hero-text]")!.getBoundingClientRect();
+        const floor = text.bottom - b.top + 64; // highest the card's centre may go: half the tilted card below the text
+        if (floor > b.height - 48) return; // no room
+        const sx = b.width * 0.64;
+        const sy = Math.max(floor, b.height * 0.8);
         const tx = p.left + p.width / 2 - b.left;
-        const ty = p.top + p.height / 2 - b.top;
+        const ty = Math.max(floor, p.top - b.top + p.height * 0.12);
 
         tl?.kill();
         tl = gsap
@@ -35,7 +38,7 @@ export default function FlyingClip() {
           .set(ring, { x: tx, y: ty, xPercent: -50, yPercent: -50, opacity: 0 })
           .to(card, { scale: 1, duration: 0.2, ease: "back.out(2)" }, 0)
           .to(card, { x: tx, duration: 1.1, ease: "sine.inOut" }, 0.1)
-          .to(card, { y: Math.min(sy, ty) - 130, duration: 0.5, ease: "power2.out" }, 0.1)
+          .to(card, { y: Math.max(floor, Math.min(sy, ty) - 100), duration: 0.5, ease: "power2.out" }, 0.1)
           .to(card, { y: ty, duration: 0.6, ease: "power2.in" }, 0.6)
           .to(card, { rotation: 10, duration: 1.1, ease: "none" }, 0.1)
           .to(card, { scale: 0.2, duration: 0.4, ease: "power2.in" }, 0.8)

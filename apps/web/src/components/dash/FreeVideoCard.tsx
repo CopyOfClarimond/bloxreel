@@ -52,7 +52,7 @@ export default function FreeVideoCard({ gameId, hasPlan }: { gameId: string; has
         <ul className="mt-4 divide-y divide-line border-y border-line">
           {ready.map((v) => (
             <li key={v.id} className="flex flex-wrap items-center gap-3 py-3">
-              <span className="min-w-0 flex-1 basis-[200px] font-semibold">
+              <span className="min-w-0 flex-1 basis-[200px] wrap-anywhere font-semibold">
                 {numberOf(v) > 0 && <span className="block text-xs text-muted">Version {numberOf(v)}</span>}
                 {v.hookText || "Free video"}
               </span>
@@ -67,7 +67,7 @@ export default function FreeVideoCard({ gameId, hasPlan }: { gameId: string; has
       {allUsed && (
         <div className="mt-4 flex flex-col gap-2">
           {!hasPlan && <Link href="/app/upgrade" className="btn btn-block self-start">Make the next one with a plan</Link>}
-          {!!d.notes?.length && <p className="text-sm text-muted">We remember what you told us: {d.notes.slice(0, 3).map((n) => n.text).join("; ")}</p>}
+          {!!d.notes?.length && <p className="wrap-anywhere text-sm text-muted">We remember what you told us: {d.notes.slice(0, 3).map((n) => n.text).join("; ")}</p>}
         </div>
       )}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">

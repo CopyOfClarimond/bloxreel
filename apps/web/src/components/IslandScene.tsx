@@ -149,6 +149,7 @@ function Coins({ still }: { still: boolean }) {
       if (!m || !b) return;
       m.rotation.y = still ? i : t * 2 + i;
       m.position.y = 0.9 + (still ? 0 : Math.sin(t * 2 + i * 1.3) * 0.1);
+      if (t < hit.current[i]) hit.current[i] = -10; // R3F restarts its clock when the frameloop was off
       let age = t - hit.current[i];
       const gap = walk - COINS[i].a;
       // chord distance between avatar and coin on the same circle
@@ -367,10 +368,13 @@ function Jumper({ still }: { still: boolean }) {
 }
 
 // A blocked or missing model must not take the whole landing page down.
-class Optional extends Component<{ children: ReactNode }, { failed: boolean }> {
+class Optional extends Component<{ children: ReactNode; onFail?: () => void }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+  componentDidCatch() {
+    this.props.onFail?.();
   }
   render() {
     return this.state.failed ? null : this.props.children;
@@ -799,6 +803,16 @@ function World({ progress, layout, still, els, onReady }: { progress: Progress; 
   );
 }
 
+function hasWebGL() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return !!gl;
+  } catch {
+    return false;
+  }
+}
+
 export default function IslandScene({ progress, layout }: { progress: Progress; layout: "desktop" | "mobile" }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [els] = useState<Els>(() => ({ label: [], rec: [], timer: [] }));
@@ -807,6 +821,7 @@ export default function IslandScene({ progress, layout }: { progress: Progress; 
   const still = useMotionPaused() || reduce;
   const [ready, setReady] = useState(false);
   const onReady = useCallback(() => setReady(true), []);
+  const [dead, setDead] = useState(() => !hasWebGL());
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -821,10 +836,14 @@ export default function IslandScene({ progress, layout }: { progress: Progress; 
     };
   }, []);
 
+  if (dead) return <div data-no-island />; // only the island goes, the sky stays
+
   return (
     <div ref={wrap} style={{ position: "absolute", inset: 0, opacity: ready ? 1 : 0, transition: "opacity 300ms ease-out" }}>
       <style>{`@keyframes rec-blink{0%,50%{opacity:1}50.01%,100%{opacity:.1}}`}</style>
+      <Optional onFail={() => setDead(true)}>
       <Canvas
+        onCreated={({ gl }) => gl.domElement.addEventListener("webglcontextlost", () => setDead(true))}
         dpr={layout === "mobile" ? [1, 1.25] : [1, 1.5]} // phones: fewer pixels, less heat
         frameloop={visible ? "always" : "never"}
         gl={{ antialias: true, alpha: true, powerPreference: "high-performance", toneMapping: THREE.NeutralToneMapping }}
@@ -832,6 +851,7 @@ export default function IslandScene({ progress, layout }: { progress: Progress; 
       >
         <World progress={progress} layout={layout} still={still} els={els} onReady={onReady} />
       </Canvas>
+      </Optional>
       <div style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "hidden" }}>
         {SPOTS.map((s, i) => (
           <div key={s.title}>

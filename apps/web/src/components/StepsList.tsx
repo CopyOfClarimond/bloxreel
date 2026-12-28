@@ -37,7 +37,7 @@ export default function StepsList() {
   );
 
   return (
-    <section ref={root} className="steps-list px-6 py-16">
+    <section ref={root} id="steps" className="steps-list px-6 py-16">
       <h2 className="text-center font-display text-[32px] font-black text-white">How it works</h2>
       <div className="mx-auto mt-8 flex max-w-[520px] flex-col gap-3">
         {STEPS.map(({ icon: Icon, title, desc }, i) => (

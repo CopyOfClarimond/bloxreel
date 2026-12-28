@@ -58,7 +58,7 @@ export default function PostedView() {
         {rows.map((p, i) => (
           <li key={p.video.id} style={{ "--i": Math.min(i, 12) } as React.CSSProperties} className="anim-item rounded-[20px] border border-line bg-surface p-2">
             <span className="block overflow-hidden rounded-[12px]"><VideoThumb id={p.video.id} hookText={p.video.hookText} /></span>
-            <p className="mt-2 line-clamp-2 px-1 text-sm font-semibold leading-snug">{p.video.hookText}</p>
+            <p className="mt-2 line-clamp-2 wrap-anywhere px-1 text-sm font-semibold leading-snug">{p.video.hookText}</p>
             <p className="px-1 font-display text-lg font-black"><Odometer value={p.views} /> <span className="font-sans text-xs font-medium text-muted">views</span></p>
             <div className="flex flex-wrap gap-1.5 px-1 pt-1">
               {Object.entries(p.stats.perPlatform).map(([pl, s]) => (

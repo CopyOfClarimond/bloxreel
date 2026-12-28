@@ -76,7 +76,7 @@ export default function UsersTable({ users }: { users: AdminUserRow[] }) {
             {shown.map((u) => (
               <tr key={u.id} onClick={() => setOpenId(u.id)} className="cursor-pointer transition-colors [@media(hover:hover)]:hover:bg-white/5">
                 <td className="px-4 py-3">
-                  <button onClick={() => setOpenId(u.id)} className="text-left hover:underline">{u.email}</button>
+                  <button onClick={() => setOpenId(u.id)} className="min-w-[16ch] wrap-anywhere text-left hover:underline">{u.email}</button>
                 </td>
                 <td className="px-4 py-3 text-muted">{planLabel(u.plan)}</td>
                 <td className="px-4 py-3"><Pill tone={tone[u.status]}>{u.status.replace("_", " ")}</Pill></td>

@@ -42,7 +42,7 @@ function SidebarContent({ onNavigate, onAdd }: { onNavigate?: () => void; onAdd:
     `flex items-center gap-3 rounded-[12px] px-3 py-2 text-sm font-semibold transition-colors duration-150 hover:bg-white/[0.06] ${active ? "bg-white/[0.08] text-text" : "text-muted"}`;
   return (
     <div className="flex min-h-full flex-col gap-4 p-4">
-      <Link href="/app" onClick={onNavigate} className="font-display text-xl font-black tracking-tight">
+      <Link href="/app" replace={!!onNavigate} onClick={onNavigate} className="font-display text-xl font-black tracking-tight">
         BloxReel
       </Link>
       <nav aria-label="Games" className="flex flex-col gap-1">
@@ -52,7 +52,7 @@ function SidebarContent({ onNavigate, onAdd }: { onNavigate?: () => void; onAdd:
           d.games.map((g) => {
             const waiting = d.videos.filter((v) => v.gameId === g.id && v.status === "awaiting_approval").length;
             return (
-              <Link key={g.id} href={`/app/games/${g.id}/approve`} onClick={onNavigate} aria-current={path.startsWith(`/app/games/${g.id}/`) ? "true" : undefined} className={link(path.startsWith(`/app/games/${g.id}/`))}>
+              <Link key={g.id} href={`/app/games/${g.id}/approve`} replace={!!onNavigate} onClick={onNavigate} aria-current={path.startsWith(`/app/games/${g.id}/`) ? "true" : undefined} className={link(path.startsWith(`/app/games/${g.id}/`))}>
                 <span className="w-6 shrink-0 overflow-hidden rounded-[5px] border border-white/15">
                   <VideoThumb id={g.id} hookText={g.name} />
                 </span>
@@ -73,14 +73,14 @@ function SidebarContent({ onNavigate, onAdd }: { onNavigate?: () => void; onAdd:
           { slug: "billing", icon: CreditCard },
           { slug: "devices", icon: Monitor },
         ].map(({ slug, icon: Icon }) => (
-          <Link key={slug} href={`/app/${slug}`} onClick={onNavigate} aria-current={path === `/app/${slug}` ? "page" : undefined} className={link(path === `/app/${slug}`)}>
+          <Link key={slug} href={`/app/${slug}`} replace={!!onNavigate} onClick={onNavigate} aria-current={path === `/app/${slug}` ? "page" : undefined} className={link(path === `/app/${slug}`)}>
             <Icon size={16} aria-hidden /> {SECTIONS[slug]}
           </Link>
         ))}
         <a href={DOWNLOAD_URL} className={link(false)}>
           <Download size={16} aria-hidden /> Download app
         </a>
-        <Link href="/app/account" onClick={onNavigate} aria-current={path === "/app/account" ? "page" : undefined} className="mt-2 flex items-center gap-3 rounded-[14px] border border-line p-2.5 transition-colors duration-150 hover:bg-white/[0.06]">
+        <Link href="/app/account" replace={!!onNavigate} onClick={onNavigate} aria-current={path === "/app/account" ? "page" : undefined} className="mt-2 flex items-center gap-3 rounded-[14px] border border-line p-2.5 transition-colors duration-150 hover:bg-white/[0.06]">
           <span aria-hidden className="grid size-9 place-items-center rounded-full bg-white/10 font-display text-sm font-black">{(d.account.email[0] ?? "").toUpperCase()}</span>
           <span className="min-w-0 text-xs">
             <span className="sr-only">Account and sign out. </span>

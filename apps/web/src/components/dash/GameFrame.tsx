@@ -50,6 +50,9 @@ export default function GameFrame({ children }: { children: ReactNode }) {
       const a = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
       const i = ind.current;
       if (!a || !i) return;
+      // show the active tab inside its own row; scrollIntoView would also move the page
+      const n = nav.current!;
+      n.scrollLeft = Math.min(a.offsetLeft, Math.max(n.scrollLeft, a.offsetLeft + a.offsetWidth - n.clientWidth));
       if (first.current) i.style.transition = "none";
       i.style.transform = `translateX(${a.offsetLeft}px) scaleX(${a.offsetWidth})`;
       i.style.opacity = "1";
@@ -91,11 +94,11 @@ export default function GameFrame({ children }: { children: ReactNode }) {
   return (
     <div className="mx-auto max-w-6xl">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="min-w-0 break-words font-display text-2xl font-black tracking-tight">{game.name}</h2>
+        <h2 className="min-w-0 wrap-anywhere font-display text-2xl font-black tracking-tight">{game.name}</h2>
         <span className="flex items-center gap-2 text-muted">
           {game.platforms.map((p) => <PlatformIcon key={p} platform={p} size={16} />)}
         </span>
-        <span id="autopilot-help" className="hidden min-w-0 flex-1 truncate text-right text-xs text-muted sm:block">
+        <span id="autopilot-help" className="hidden min-w-[10rem] flex-1 text-right text-xs text-muted sm:block">
           {game.autopilot ? "Videos post by themselves at your times" : "Videos wait for your OK"}
         </span>
         <button

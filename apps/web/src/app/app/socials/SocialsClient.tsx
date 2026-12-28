@@ -129,7 +129,7 @@ export default function SocialsClient({ initial, connected, connectedSet = 1, er
                   </span>
                   <p className="text-[15px] font-semibold">
                     {s.label}
-                    <span className="block text-[13px] font-normal text-muted">{s.handle ?? "Not connected"}</span>
+                    <span className="block wrap-anywhere text-[13px] font-normal text-muted">{s.handle ?? "Not connected"}</span>
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">

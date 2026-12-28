@@ -233,6 +233,13 @@ function tycoon(ctx: CanvasRenderingContext2D, fam: string, t: number) {
   floatText(ctx, fam, "$" + fmt(money), 130, 466, 34, "#fff");
 }
 
+// one still per scene: its sky, and the bacon pose from the 4-pose sprite sheet
+const POSTER = Object.fromEntries(
+  ([["obby", "#6EC6FF", "#CDEFFF", "33.3%"], ["simulator", "#6D4AFF", "#FF7AD9", "100%"], ["tycoon", "#FFB86B", "#FFE3A3", "0%"]] as const).map(
+    ([k, a, b, x]) => [k, `url(/models/bacon-poses.webp) ${x} 80% / 400% no-repeat, linear-gradient(${a}, ${b})`],
+  ),
+) as Record<Scene, string>;
+
 export default function FakeShort({
   scene,
   paused: pausedProp = false,
@@ -339,5 +346,6 @@ export default function FakeShort({
     };
   }, [scene]);
 
-  return <canvas ref={ref} aria-hidden className="absolute inset-0 h-full w-full" />;
+  // the CSS picture shows until the first draw, and for good without JavaScript
+  return <canvas ref={ref} aria-hidden className="absolute inset-0 h-full w-full" style={{ background: POSTER[scene] }} />;
 }
