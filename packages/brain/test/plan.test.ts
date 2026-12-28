@@ -25,6 +25,11 @@ describe("findStories", () => {
     expect(ask.text).toContain('{"avoid":["old one"]}');
     expect(ask.text).toContain("Plan 2 stories.");
   });
+  it("a fact quoted from a comment is thrown away", async () => {
+    const f = fake({ stories: [story({ premise: "A stone", facts: [{ text: "10 million players", quote: "-- 10 million players" }, { text: "20 million players", quote: "20 million players" }, { text: "It costs 40", quote: "Price = 40 -- cheap" }] })] });
+    const r = await findStories(f.cfg, { index, sources: [{ path: "A.Config", text: "-- 10 million players\n--[[\n20 million players\n]]\nPrice = 40 -- cheap" }], highlights: [], count: 2, avoid: [] });
+    expect(r[0]!.facts).toEqual([{ text: "It costs 40", quote: "Price = 40 -- cheap" }]);
+  });
   it("refuses a story that ends on the picture it started with", async () => {
     for (const bad of [story({ to: "A Pebble" }), story({ from: "" })]) {
       const f = fake({ stories: [bad] }, { stories: [] });

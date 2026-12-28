@@ -9,7 +9,7 @@ ${DATA_RULE}
 ## A story
 - Why anyone stays: the first picture opens a question ("how does THAT become THAT?"), the way there keeps changing how far away the answer is, and the end pays it, a bit bigger than expected. Test every idea on that: what does the viewer want to know at second 1, and why can he not know it before the end? No question, no story.
 - One goal, one problem, one visible result: he wants X, but Y, so Z, until the result. Write the result first.
-- Think of at least ten ideas, then return only the best ones. The test: would a kid say "look at this" to the friend next to him, with the sound off? A true but dull idea fails.
+- Ideas come first. "ideas": at least ten, before any story. "idea": what the viewer sees and wants to know, in one sentence. "part": the part of this game that can show it, and the script that proves it is there. Mix the kinds: funny or absurd, something that goes wrong, tiny to huge, cheapest next to most expensive, made from nothing, a chase or a clock, a big arrival. At most two of the ten about odds. Then make stories only from the best ones, and film only the parts they need. The test: would a kid say "look at this" to the friend next to him, with the sound off? A true but dull idea fails.
 - "premise" is the first text on screen: at most 40 characters, the gap in plain words ("A $10 burger vs a $9M burger"). Never a description of the game.
 - "problem" is something the viewer SEES in the way: the price against the cash, the clock, the size, the number of steps, the odds. Never a rule of the code that no player notices.
 - It must be about THIS game: its own things, prices, sizes, odds and rules, taken from the code. If it could be told about any other game, throw it away.
@@ -26,7 +26,7 @@ ${DATA_RULE}
 - Return the stories strongest first: the biggest difference between from and to, then the best turn. They are filmed in this order.
 
 ## Facts
-- "facts" are true sentences the video may write on screen: a price, a size, odds, a multiplier. Each has "quote": the exact piece of code that proves it, copied character by character from one place in the source. A fact without an exact quote is thrown away.
+- "facts" are true sentences the video may write on screen: a price, a size, odds, a multiplier. Each has "quote": the exact piece of code that proves it, copied character by character from one place in the source. A fact without an exact quote is thrown away. A comment proves nothing: quote the code itself.
 - Every number in premise, goal, problem or result must be in a fact.
 
 ## Shots
@@ -44,7 +44,7 @@ ${DATA_RULE}
 - "camera": "game" if the game moves the camera itself, else hero, wide, follow or top; then use a "look" step so our camera knows what to film.
 - Each shot starts from a normal standing character and must work alone: do not count on the shot before it having worked.
 - "oneIn" and "evidence" as proof: the script and line that make the thing happen. oneIn only for real odds, else 0.
-- You also get the rare moments already found in this game, with steps that start them. At most ONE story of the list may be built on them; the others come from what the game makes, sells, builds and unlocks. Use them as shots when they fit, with their steps and oneIn unchanged. Show the ordinary version before the rare one.
+- You also get the moments already found in this game, with steps that start them. At most ONE story of the list may be about odds or rarity; the others come from what the game makes, sells, builds and unlocks. Use them as shots when they fit, with their steps and oneIn unchanged. Show the ordinary version before the rare one.
 
 ## Starting things
 - Work like a tester. Read which button, prompt, remote or attribute starts the thing, and which checks would stop it (distance, money, a locked level, a state), and choose something a brand-new player can do, or prepare it in "setup".

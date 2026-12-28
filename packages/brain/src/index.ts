@@ -8,6 +8,7 @@ import { DIRECTOR_SYSTEM } from "./prompts/director";
 import { planShort, type ShortInput } from "./short";
 import { planTalk, type TalkInput } from "./talk";
 import { planStory, type StoryInput, type StoryOpts } from "./story";
+import { unmark } from "./scan";
 
 export * from "./types";
 export { costUsd, DEFAULT_MODEL, DIRECTOR_MODEL, WRITER_MODEL } from "./call";
@@ -91,10 +92,9 @@ export function createBrain(cfg: BrainConfig) {
   }
 
   async function studyGame(a: { name: string; description: string; treeSummary: string }): Promise<GameProfile> {
-    const tree = a.treeSummary.replaceAll("TREE_SUMMARY", "");
     return call(cfg, {
       name: "studyGame", system: STUDY_SYSTEM,
-      content: `Game name: ${a.name}\nGame description: ${a.description}\n\n<<<TREE_SUMMARY\n${tree}\nTREE_SUMMARY>>>`,
+      content: `<<<TREE_SUMMARY\n${unmark(`Game name: ${a.name}\nGame description: ${a.description}\n\n${a.treeSummary}`)}\nTREE_SUMMARY>>>`,
       jsonSchema: STUDY_JSON, schema: GameProfileSchema, maxTokens: 3000,
     });
   }

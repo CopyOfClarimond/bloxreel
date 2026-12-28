@@ -28,7 +28,7 @@ const SECS: [Phase, number][] = [["start", 10], ["play", 130], ["moments", 35], 
 
 /** Rows of the progress list. Both "clips" and "save" belong to the row before them. */
 export const STEPS: { label: string; phases: Phase[] }[] = [
-  { label: "Finding your game's craziest moments", phases: ["start", "scan"] },
+  { label: "Finding the best video ideas in your game", phases: ["start", "scan"] },
   { label: "Playing your game", phases: ["play"] },
   { label: "Picking the best moments", phases: ["moments", "clips"] },
   { label: "Writing the story", phases: ["story"] },

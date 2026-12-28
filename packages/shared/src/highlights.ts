@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// Highlights: the rare, spectacular things a game can show (a 1 in 10,000 throw, a boss intro). Found by reading the game's
+// Highlights: the moments worth filming in a game (a boss intro, a giant fall, a 1 in 10,000 throw). Found by reading the game's
 // code (packages/brain/src/scan.ts), then played on purpose in Play mode through a fixed list of steps: DATA, never code.
 // The Luau that runs a step is one audited template (packages/director/src/trigger.luau); Rust checks every step again.
 

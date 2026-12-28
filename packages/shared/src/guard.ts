@@ -35,11 +35,11 @@ const HARMLESS = /\b(naked mole[ -]?rats?|chinks? in (the|an|your|his|her|its|my
 /** "d i s c o r d": four or more single letters in a row are read as one word. */
 const SPACED = /(?<![a-z0-9@$])[a-z0-9@$](?: [a-z0-9@$](?![a-z0-9@$])){3,}/g;
 
-/** What is wrong with a text, or null. allow = the game's own name, which may look like a link ("Paper.io"). */
+/** What is wrong with a text, or null. allow = the game's own name, which may look like a link ("Paper.io"); every other rule counts for the name too. */
 export function badWords(text: string, allow = ""): keyof typeof WORDS | null {
-  let t = text.normalize("NFKC").toLowerCase();
-  if (allow) t = t.split(allow.toLowerCase()).join(" ");
-  t = t.replace(HARMLESS, " ");
+  const low = (s: string) => s.normalize("NFKC").toLowerCase();
+  const t = low(text).replace(HARMLESS, " ");
+  const links = allow ? low(text).split(low(allow)).join(" ") : t;
   const plain = unleet(t.replace(SPACED, (w) => w.replaceAll(" ", "")));
-  return (Object.keys(WORDS) as (keyof typeof WORDS)[]).find((k) => WORDS[k].test(t) || (k !== "link" && WORDS[k].test(plain))) ?? null;
+  return (Object.keys(WORDS) as (keyof typeof WORDS)[]).find((k) => (k === "link" ? WORDS.link.test(links) : WORDS[k].test(t) || WORDS[k].test(plain))) ?? null;
 }

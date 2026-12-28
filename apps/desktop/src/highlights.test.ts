@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FilmedPlanSchema, HighlightSchema, type Highlight, type HighlightCache } from "@bloxreel/shared";
-import { leaveGameView, collectIndex, fingerprint, fromParts, loadCache, parseGrep, pickForVideo, pickStars, planStories, playHighlight, readSources, runSteps, saveCache, scanGame, shotWorked, spanLabel, StepError, storyState, worked } from "./highlights";
+import { leaveGameView, collectIndex, fingerprint, fromParts, loadCache, parseGrep, pickForVideo, pickStars, planStories, playHighlight, readSources, runSteps, saveCache, scanGame, SEARCHES, shotWorked, spanLabel, StepError, storyState, worked } from "./highlights";
 
 const H = (id: string, oneIn: number | null, over: Partial<Highlight> = {}): Highlight => HighlightSchema.parse({
   id, title: id, whyExciting: "w", oneIn, evidence: { script: "A.B", line: 1, quote: "q" }, whatTheViewerSees: "s", seconds: 2, camera: "game", group: "throws",
@@ -69,6 +69,7 @@ describe("running steps", () => {
     expect(worked("added=400 camera=0.0 guis=0 bars=0.000")).toBe(true);
   });
   it("labels never break the note format", () => expect(spanLabel(H("x", 10000, { gameName: "A; B" }))).toBe("RARE 1 in 10,000: A, B"));
+  it("only real odds are rare", () => expect(spanLabel(H("x", null))).toMatch(/^PLANNED /));
 });
 
 describe("stories", () => {
@@ -136,6 +137,13 @@ describe("the scan", () => {
     expect(i.scripts.map((s) => s.path)).toEqual(["A.Config"]);
     expect(fingerprint(i)).not.toBe(fingerprint({ ...i, hits: [] }));
     expect(await readSources(mcp, ["A.Config"], i)).toEqual([{ path: "A.Config", text: "     1→return {}" }]);
+  });
+  it("every search word gets its turn", async () => {
+    const full = async (tool: string, a: Record<string, unknown>) => tool === "script_grep" ? Array.from({ length: 50 }, (_, n) => `Path: A.${String(a.query).replace(/ /g, "_")} | Line: ${n + 1} | x`).join("\n") : "[]";
+    const i = await collectIndex(full, "G");
+    expect(SEARCHES.at(-1)).toBe("IsStudio");
+    expect(i.hits.some((h) => h.path === "A.IsStudio")).toBe(true);
+    expect(i.hits).toHaveLength(700);
   });
   it("asks once per game version, and no AI means no highlights", async () => {
     const steps: string[] = [];

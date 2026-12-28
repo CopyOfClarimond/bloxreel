@@ -119,7 +119,7 @@ export function checkDraft(d: Draft, ctx: CheckCtx): string[] {
   const all = [{ ...d.premise, what: `premise "${d.premise.text}"` }, ...d.lines.map((l) => ({ ...l, what: `line "${l.text}"` }))];
 
   if (!d.premise.text) out.push("the premise is empty");
-  for (const text of [d.premise.text, ...d.lines.map((l) => l.text)]) {
+  for (const text of [d.premise.text, ...d.lines.map((l) => l.text), ...d.counters.map((c) => `${c.label} ${c.unit}`.trim())]) {
     const bad = badWords(text);
     if (bad) out.push(`"${text}": not allowed in a video (${bad})`);
   }

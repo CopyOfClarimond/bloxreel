@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { FORMAT_IDS } from "./formats";
+import { badWords } from "./guard";
 import { VIDEO_TYPES } from "./status";
 import { TweaksSchema } from "./wishes";
 
@@ -114,7 +115,8 @@ export const RecipeSchema = z
       label: z.string().trim().max(16), unit: z.string().trim().max(6), from: count, to: count, atS: time, durS: z.number().min(0.8).max(8),
     })).max(3).optional(),
     music: z.object({ trackId: z.string().max(40), energy: z.enum(["low", "mid", "high"]), dipAtS: time.optional() }),
-    ending: z.object({ nameTag: z.string().max(60) }),
+    // The name goes on screen in every video, so it passes the word guard too.
+    ending: z.object({ nameTag: z.string().max(60).transform((n) => (badWords(n, n) ? "" : n)) }),
     lengthS: z.number(),
     experimental: z.boolean(),
     language: z.literal("en"),

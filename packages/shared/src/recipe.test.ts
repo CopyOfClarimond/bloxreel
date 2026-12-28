@@ -19,6 +19,10 @@ describe("parseRecipe", () => {
     expect(r.shots[0]!.speed).toBe(1);
     expect(r.shots.map(shownS)).toEqual([6, 3, 5]);
   });
+  it("the name tag passes the word guard", () => {
+    const tag = (nameTag: string) => parseRecipe({ ...valid, ending: { nameTag } }).ending.nameTag;
+    expect([tag("Free Robux"), tag("Paper.io")]).toEqual(["", "Paper.io"]);
+  });
   it("takes a shape, and an old recipe without one still parses", () => {
     expect(parseRecipe(valid).shape).toBeUndefined();
     expect(parseRecipe(JSON.parse(JSON.stringify(parseRecipe({ ...valid, shape: "legend" })))).shape).toBe("legend");

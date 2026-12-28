@@ -243,7 +243,7 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
         {err && <p className="err" role="alert">{err} <button className="btn" onClick={() => loadGames()}>Retry</button></p>}
         {wrong && <p className="err" role="alert">{wrong.msg} {wrong.canForce && !running && (
           <button className="btn" disabled={finishing} onClick={() => void run(last.current.n, last.current.soft, true)}>Film it anyway</button>)}</p>}
-        {Object.values(videos).some((v) => v.stage === "scanning") && <p className="muted">Claude is reading your game to find its craziest moments. This happens once per game and changes nothing in it.</p>}
+        {Object.values(videos).some((v) => v.stage === "scanning") && <p className="muted">Claude is reading your game to find the best video ideas. This happens once per game and changes nothing in it.</p>}
         {Object.values(videos).some((v) => v.stage === "recording") && <p className="muted">Studio is playing by itself. Your mouse is free, just keep Studio open.</p>}
         {running && <p className="muted">You can minimize this window, but keep the Studio window open (other windows on top are fine).</p>}
         {running

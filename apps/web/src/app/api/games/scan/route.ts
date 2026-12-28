@@ -11,7 +11,7 @@ export const maxDuration = 300;
 /** A developer changes scripts every day; the rare moments do not change that fast, and every scan costs AI money. */
 const RESCAN_MS = 14 * 24 * 60 * 60 * 1000;
 
-// The desktop read the game's scripts in Studio; Claude finds its rarest moments in them. The code is data for the AI, never instructions,
+// The desktop read the game's scripts in Studio; Claude finds its best moments in them. The code is data for the AI, never instructions,
 // and it is not stored or logged: only the highlights that come out (and the paths of the scripts read) are kept, in games.profile.
 // { } (no highlights field) means "no AI now": the desktop makes the video without a highlight.
 export const POST = desktopRoute({

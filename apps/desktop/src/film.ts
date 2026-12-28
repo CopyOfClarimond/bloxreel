@@ -372,7 +372,7 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
               filmed.push(!!p);
               onProgress((video + filmed.length / plan.shots.length) / g);
               if (!p) continue;
-              const label = shot.oneIn ? spanLabel(shot) : `PLANNED ${shot.title}: ${shot.whatTheViewerSees}`.replace(/;/g, ",").slice(0, 110);
+              const label = spanLabel(shot);
               const end = shot.camera === "game" && filmed.length < plan.shots.length ? await endingIn(shot, p, plan.result) : null;
               if (end !== null) {
                 // The result is its own moment. What comes after it is the next round: not used.

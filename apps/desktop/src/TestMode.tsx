@@ -108,7 +108,7 @@ export function ScanSwitch({ disabled }: { disabled?: boolean }) {
   return (
     <label className="switch">
       <input type="checkbox" checked={on} disabled={disabled} onChange={(e) => { setScanAllowed(e.target.checked); setOn(e.target.checked); }} />
-      <span>Let Claude read my game's scripts to find rare moments. It only reads them and changes nothing.</span>
+      <span>Let Claude read my game's scripts to find video ideas. It only reads them and changes nothing.</span>
     </label>
   );
 }
@@ -219,7 +219,7 @@ export function TestMode() {
           <h2 className="big">{!video || stepOf(video.phase) < 0 ? "Getting ready" : STEPS[stepOf(video.phase)]!.label}</h2>
           {wanted.current > 1 && <p className="num">Video {Math.min(finished + 1, wanted.current)} of {wanted.current}</p>}
           {video && <Progress v={video} ai={ai?.mode !== "none"} />}
-          <p className="muted">{video?.phase === "scan" ? "Claude is reading your game to find its craziest moments. Nothing in your game is changed." : !video || stepOf(video.phase) < 2 ? "Your character plays by itself. Keep Studio open and don't touch the game." : "Filming is done. You can use Studio again while we finish your video."}</p>
+          <p className="muted">{video?.phase === "scan" ? "Claude is reading your game to find the best video ideas. Nothing in your game is changed." : !video || stepOf(video.phase) < 2 ? "Your character plays by itself. Keep Studio open and don't touch the game." : "Filming is done. You can use Studio again while we finish your video."}</p>
           <button className="btn" disabled={stopping} onClick={() => { setStopping(true); abort.current?.abort(); }}>{stopping ? "Stopping…" : "Stop"}</button>
         </section>
       ) : result ? (

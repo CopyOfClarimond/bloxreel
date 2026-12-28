@@ -37,5 +37,6 @@ describe("badWords", () => {
   it("the game's own name may look like a link", () => {
     expect(badWords("Paper.io got an update", "Paper.io")).toBeNull();
     expect(badWords("Paper.io got an update")).toBe("link");
+    expect(badWords("Join discord now", "Join discord now")).toBe("contact");
   });
 });

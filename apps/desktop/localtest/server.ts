@@ -383,7 +383,7 @@ export async function startServer(o: Options = {}) {
       const s = await brain().nextDirectorAction({ plan: body.plan, state: body.state }).catch((e: unknown) => (log(`steering: ${e}`), null));
       return s ? { result: s.action, plan: s.plan } : { result: null };
     },
-    // Claude reads the game's scripts and finds its rarest moments. The code goes to Claude only; the log says what was found, never the code.
+    // Claude reads the game's scripts and finds its best moments. The code goes to Claude only; the log says what was found, never the code.
     "/api/games/scan": async (b) => {
       const body = ScanBodySchema.parse(b);
       await checkAi();
@@ -413,7 +413,7 @@ export async function startServer(o: Options = {}) {
           return { plans };
         }
         const highlights = await findHighlights(cfg, body.index, body.sources);
-        log(highlights.length ? `Claude found ${highlights.length} moments ${took()}:` : `Claude found no rare moments in this game ${took()}.`);
+        log(highlights.length ? `Claude found ${highlights.length} moments ${took()}:` : `Claude found no special moments in this game ${took()}.`);
         for (const h of highlights) log(`  ${h.oneIn ? `1 in ${h.oneIn.toLocaleString("en-US")}: ` : ""}${h.gameName || h.title}`);
         return { highlights };
       } catch (e) {

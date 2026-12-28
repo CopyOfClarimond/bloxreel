@@ -7,8 +7,7 @@ export type ScanSource = { path: string; text: string };
 
 /** Plain words, not patterns. Studio answers with at most 50 lines per search. */
 export const SEARCHES = [
-  "Odds", "Chance", "Rarity", "Rarest", "OneIn", "1 in ", "Legendary", "Mythic", "Secret", "Jackpot", "Cinematic", "Cutscene", "Boss", "Ultimate",
-  "Explosion", "Transform", "Evolve", "Awaken", "Meteor", "FireAllClients", "FireClient", "OnClientEvent", "RollOdds", "Shiny", "Golden", "IsStudio",
+  "Odds", "Chance", "Rarity", "OneIn", "1 in ", "Legendary", "Secret", "Jackpot", "Cinematic", "Cutscene", "Boss", "Ultimate", "Explosion", "Transform", "Evolve", "Meteor", "Giant", "Grow", "ScaleTo", "Ragdoll", "Fling", "Launch", "Monster", "Chase", "Crash", "Collapse", "Dance", "Timer", "Price", "Upgrade", "Unlock", "Speed", "FireAllClients", "FireClient", "OnClientEvent", "Golden", "IsStudio",
 ] as const;
 /** Libraries and tools: never a moment worth filming, and they eat the limits. */
 const SKIP = /\b(_Index|node_modules|Packages|TestEZ|Freecam|Topbar|TopbarPlus|Icon|ProfileService|ProfileStore|DataStore2|Roact|React|Cmdr|Adonis|Admin\w*|Qa\w*|Satchel|PlayerModule|ChatScript|RbxCharacterSounds)\b/;
@@ -29,10 +28,10 @@ export async function collectIndex(mcp: Mcp, game: string, step: (p: number) => 
   const remotes = parseTree(await mcp("search_game_tree", { ...tree, instance_type: "BaseRemoteEvent", head_limit: 200 }));
   const bindables = parseTree(await mcp("search_game_tree", { ...tree, instance_type: "BindableEvent", head_limit: 60 }));
   const hits = new Map<string, ScanIndex["hits"][number]>();
-  for (const [i, q] of SEARCHES.entries()) {
-    for (const h of parseGrep(await mcp("script_grep", { query: q }).catch(() => ""))) hits.set(`${h.path}:${h.line}`, h);
-    step((i + 1) / SEARCHES.length);
-  }
+  const found: ScanIndex["hits"][] = [];
+  for (const [i, q] of SEARCHES.entries()) { found.push(parseGrep(await mcp("script_grep", { query: q }).catch(() => ""))); step((i + 1) / SEARCHES.length); }
+  // One line of every word in turn: else the first words fill the list and the last ones never reach the AI.
+  for (let n = 0; n < 50 && hits.size < 700; n++) for (const list of found) if (list[n]) hits.set(`${list[n]!.path}:${list[n]!.line}`, list[n]!);
   return {
     game, hits: [...hits.values()].slice(0, 700),
     scripts: scripts.slice(0, 800).map((s) => ({ path: s.fullPath!, cls: s.className ?? "Script" })),
@@ -215,8 +214,8 @@ export async function playHighlight(h: Highlight, io: Io, recorded: Map<string, 
   }
 }
 
-/** The text a clip of this highlight carries to the writer (and to the edit without AI). */
-export const spanLabel = (h: Highlight) => `RARE ${[oddsText(h.oneIn), h.gameName || h.title].filter(Boolean).join(": ")}`.replace(/;/g, ",").slice(0, 90);
+/** The text a clip of this moment carries to the writer (and to the edit without AI). RARE only with real odds: a funny moment is not a rare one. */
+export const spanLabel = (h: Highlight) => (h.oneIn ? `RARE ${oddsText(h.oneIn)}: ${h.gameName || h.title}` : `PLANNED ${h.title}: ${h.whatTheViewerSees}`).replace(/;/g, ",").slice(0, 110);
 export const normalLabel = (h: Highlight) => `NORMAL ${(h.normal || "the ordinary version").replace(/;/g, ",")}`.slice(0, 90);
 
 // ---- the scan: once per game version ----
