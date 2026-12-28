@@ -151,7 +151,7 @@ export function planTalk(recipe: Recipe, cuts: number[], totalS: number, assets:
     }
   }
 
-  if (assets.talkDir) lines.forEach((l, i) => {
+  if (assets.talkDir && tw.arrows !== "none") lines.forEach((l, i) => {
     const startS = cuts[i]!, endS = cuts[i + 1] ?? totalS;
     // The tip of the drawn arrow is 16, 40 from its corner; mirrored when there is no room on the right.
     if (l.arrow) {

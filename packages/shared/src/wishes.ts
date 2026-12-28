@@ -22,6 +22,7 @@ export const TweaksSchema = z.object({
   gameSound: z.enum(["quiet", "normal", "loud"]).optional(),
   look: z.enum(["punch", "reveal", "comic"]).optional(),
   voice: z.enum(["keep", "none"]).optional(),
+  arrows: z.enum(["keep", "none"]).optional(),
 });
 export type Tweaks = z.infer<typeof TweaksSchema>;
 

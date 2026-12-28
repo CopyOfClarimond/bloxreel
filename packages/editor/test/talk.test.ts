@@ -92,6 +92,10 @@ describe("the owner's tweaks", () => {
     for (const c of big) { expect(c.cx).toBeGreaterThan(0); expect(c.cx).toBeLessThan(1080); }
     expect(Math.max(...plan(look, { captionSize: "small" }).plain!.captions.map((c) => c.size))).toBeLessThan(Math.max(...base.map((c) => c.size)));
   });
+  it("draws no arrow at all when he does not want them", () => {
+    const arrows = (tweaks?: object) => plan("punch", tweaks).plain!.overlays!.filter((o) => /arrow|swing/.test(o.path)).length;
+    expect([arrows() > 0, arrows({ arrows: "none" })]).toEqual([true, 0]);
+  });
   it("turns the game up or down, and can drop the voice but not the words", () => {
     expect(graph(plan("punch", { gameSound: "quiet" }))).toContain(",volume=0.251[gl]");
     expect(graph(plan("punch", { gameSound: "loud" }))).toContain(",volume=0.792[gl]");
