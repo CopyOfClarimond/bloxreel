@@ -30,6 +30,10 @@ describe("findStories", () => {
     expect(await run(f)).toEqual([]);
     expect(f.calls[1].messages[2].content).toContain("remake must be the id of a card");
   });
+  it("the 3 of card three needs no proof, in another card it does", async () => {
+    const f = fake({ stories: [story({ remake: "three", premise: "3 stones to try" }), story({ id: "b", premise: "3 stones to try" })] }, { stories: [] });
+    expect((await run(f)).map((s) => s.remake)).toEqual(["three"]);
+  });
   it("trends reach the prompt only when given", async () => {
     const f = fake({ stories: [story()] }, { stories: [story()] });
     await run(f);

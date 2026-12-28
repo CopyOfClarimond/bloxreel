@@ -57,7 +57,9 @@ function readStory(raw: unknown, sources: string[]): { ok: StoryPlan } | { error
   const proven = [...numbersIn(facts.map((f) => f.text).join(" ; ")).map(amount), ...odds, ...(odds.length ? [1] : [])]; // the "1" of "1 in 10,000"
   // Small counts in the notes (3 steps, 6 cuts) are not worth a paid rewrite: words on screen are proven again when the video is written.
   const notes = numbersIn(`${p.data.goal} ; ${p.data.problem} ; ${p.data.result}`).filter((x) => !(Number(amount(x)) < 10));
-  const loose = [...numbersIn(p.data.premise), ...notes].filter((x) => !proven.includes(amount(x)));
+  // Card "three" counts its own things.
+  const counts = (x: string) => p.data.remake === "three" && amount(x) === 3;
+  const loose = [...numbersIn(p.data.premise), ...notes].filter((x) => !proven.includes(amount(x)) && !counts(x));
   return loose.length ? { error: `the number ${loose.join(", ")} is in no fact with an exact quote` } : { ok: p.data };
 }
 
