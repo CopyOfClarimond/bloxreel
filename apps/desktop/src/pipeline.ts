@@ -11,7 +11,7 @@ import { buildMoments } from "@bloxreel/director/src/moments";
 import { call, errText } from "./api";
 import { filming, mcp, probeClip, studioText, textOf, uuid, wait } from "./film";
 import { planStories, scanAllowed, scanGame } from "./highlights";
-import { DISK_FULL, fitRecipeBody, friendlyError, outOfVideos, pickStudio, rawError, recipeFacts, type GameRef } from "./studio";
+import { BLOCKED, DISK_FULL, fitRecipeBody, friendlyError, outOfVideos, pickStudio, rawError, recipeFacts, REVISE_FIRST, reviseFirst, type GameRef } from "./studio";
 
 export type Stage = "waiting" | "scanning" | "recording" | "editing" | "uploading" | "done" | "failed";
 export type VideoState = { id: string; stage: Stage; p: number; error?: string; trial?: boolean; previewUrl?: string; note?: string };
@@ -46,15 +46,41 @@ function carriers<T extends { span?: number }>(p: T[], max: number): T[] {
   return [...p].sort((x, y) => rank(x) - rank(y)).slice(0, max);
 }
 
+/** The promise, or "Cancelled." at once: a Rust command or a server call cannot be stopped from here. */
+const orAbort = <T>(signal: AbortSignal, run: () => Promise<T>) => new Promise<T>((res, rej) => {
+  const cancel = () => rej(new Error("Cancelled."));
+  if (signal.aborted) return cancel();
+  signal.addEventListener("abort", cancel, { once: true });
+  run().then(res, rej).finally(() => signal.removeEventListener("abort", cancel));
+});
+
+/** Stop button, sign out, quit: waits until Studio is stopped and the credits are back, but not forever. */
+export async function stopBatch(abort: AbortController | undefined, batch: Promise<unknown> | undefined) {
+  abort?.abort();
+  await Promise.race([batch?.catch(() => {}), new Promise((r) => setTimeout(r, 15_000))]);
+}
+
+/** After a crash: a finished video whose upload had started is sent to the end (upload.rs keeps the sent parts). */
+export async function resumeUploads() {
+  for (const u of await invoke<{ videoId: string; path: string }[]>("pending_uploads")) {
+    try {
+      await invoke("upload_video", { videoId: u.videoId, kind: "final", path: u.path, clip: null });
+      await invoke("remove_files", { paths: [u.path] });
+    } catch (e) {
+      errText(e);
+    }
+  }
+}
+
 /** One Play session for all videos of the group, then one edit per video. One boolean per video, same order. */
-async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: AbortSignal, up: Update, dir: string, studio: string, gameId: string, stopAfterCurrent: () => boolean): Promise<boolean[]> {
+async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: AbortSignal, up: Update, dir: string, studio: string, gameId: string, stopAfterCurrent: () => boolean, halt: { why?: string }): Promise<boolean[]> {
   const jobs = new Set<string>();
   const stopJobs = () => jobs.forEach((job) => void invoke("ffmpeg_cancel", { job }));
   signal.addEventListener("abort", stopJobs, { once: true });
-  const ff = async (args: string[], totalS: number) => {
-    const job = `ff-${uuid()}`;
+  const ff = async (args: string[], totalS: number, job = `ff-${uuid()}`) => {
     jobs.add(job);
-    try { await invoke("ffmpeg_run", { job, args, totalS }); } finally { jobs.delete(job); }
+    // A cancelled job is killed, and ffmpeg's own error must not be what the user reads.
+    try { await invoke("ffmpeg_run", { job, args, totalS }); } catch (e) { signal.throwIfAborted(); throw e; } finally { jobs.delete(job); }
   };
   const files: string[] = []; // everything this group wrote; removed at the end
   const refunded = new Set<string>();
@@ -62,7 +88,10 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
   const { film, stop } = filming({ videoIds: vids.map((v) => v.videoId), studio, gameId, signal, files,
     onProgress: (p) => vids.forEach((v) => up({ id: v.videoId, stage: "recording", p, trial: v.isTrial })) });
   const fail = async (v: { videoId: string; isTrial: boolean }, e: unknown) => {
-    up({ id: v.videoId, stage: "failed", p: 0, trial: v.isTrial, error: errText(e) });
+    const error = errText(e);
+    // A blocked ffmpeg or a full disk would fail every other video the same way.
+    if (error === DISK_FULL || error.startsWith(BLOCKED)) halt.why ??= error;
+    up({ id: v.videoId, stage: "failed", p: 0, trial: v.isTrial, error });
     // Gives the credit back (once). Not-refundable states return 409; cleanup refunds stale reservations after 3 h.
     if (!refunded.has(v.videoId)) { refunded.add(v.videoId); await call("/api/videos/refund", { videoId: v.videoId }).catch(() => {}); }
   };
@@ -85,6 +114,11 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
     video: for (const [i, v] of vids.entries()) {
       const { videoId, isTrial: trial } = v;
       const set = (stage: Stage, p = 0, extra: Partial<VideoState> = {}) => up({ id: videoId, stage, p, trial, ...extra });
+      if (halt.why) {
+        results[i] = false;
+        await fail(v, new Error(halt.why));
+        continue;
+      }
       // "Cancel after this video": the rest of the group is not made, their credits come back.
       if (i > 0 && stopAfterCurrent()) {
         results[i] = false;
@@ -108,7 +142,7 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
         set("uploading");
         const un = await listen<{ video: string; p: number }>("upload-progress", (e) => { if (e.payload.video === videoId) set("uploading", p = e.payload.p); });
         try {
-          return await online(() => invoke("upload_video", { videoId, ...args }), "uploading", () => p);
+          return await online(() => orAbort(signal, () => invoke("upload_video", { videoId, ...args })), "uploading", () => p);
         } finally {
           un();
         }
@@ -146,7 +180,7 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
       if (!small.length) throw new Error("We could not find a good moment to film. Try again.");
 
       // 4. Upload the small files only (never the ~75 MB raw recordings).
-      for (const s of small) await upload({ kind: "clip", path: s.path, clip: { id: s.id, startS: 0, endS: s.durS, signals: s.cut.signals, score: s.cut.score, note: s.cut.note } });
+      for (const s of small) signal.throwIfAborted(), await upload({ kind: "clip", path: s.path, clip: { id: s.id, startS: 0, endS: s.durS, signals: s.cut.signals, score: s.cut.score, note: s.cut.note } });
 
       // 5. The server writes the story from the frames + facts (can take minutes).
       set("editing");
@@ -154,7 +188,7 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
       const facts = recipeFacts(stats, recs.reduce((a, r) => a + r.durS, 0));
       // The server answers a second call with the saved recipe.
       const body = fitRecipeBody(videoId, frames, facts, undefined, stories[i]);
-      const r = await online(() => call<{ recipe: Recipe; isTrial: boolean; /** The recorded talk (mp3, base64), or files on this computer from the test kit's own server. */ voice?: string | { path: string; durS: number }[] }>("/api/videos/recipe", body), "editing");
+      const r = await online(() => orAbort(signal, () => call<{ recipe: Recipe; isTrial: boolean; /** The recorded talk (mp3, base64), or files on this computer from the test kit's own server. */ voice?: string | { path: string; durS: number }[] }>("/api/videos/recipe", body)), "editing");
       signal.throwIfAborted();
 
       if (r.isTrial) {
@@ -182,6 +216,7 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
       const sources = Object.fromEntries(small.map((s) => [s.id, infos[s.id]!]));
       // Checked here too: whatever a server sends, no text of it may reach ffmpeg as a command or a file name.
       let recipe = parseRecipe(r.recipe), voice = Array.isArray(r.voice) && (await invoke<{ testMode: boolean }>("config")).testMode ? r.voice : undefined;
+      if (voice?.length && recipe.style === "talk") recipe = fitTalk(recipe, sources, voice);
       if (typeof r.voice === "string" && recipe.spoken) {
         const path = await invoke<string>("save_voice", { id: videoId, bytes: Array.from(atob(r.voice), (c) => c.charCodeAt(0)) });
         files.push(path);
@@ -198,12 +233,11 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
       const out = `${dir}/${videoId}-final.mp4`;
       files.push(out);
       const job = `render-${videoId}`;
-      jobs.add(job);
       const un = await listen<{ job: string; p: number }>("ffmpeg-progress", (e) => e.payload.job === job && set("editing", e.payload.p));
       try {
-        await invoke("ffmpeg_run", { job, args: buildFfmpegArgs(plan, out, "master"), totalS: plan.totalS });
+        await ff(buildFfmpegArgs(plan, out, "master"), plan.totalS, job);
       } finally {
-        un(); jobs.delete(job);
+        un();
       }
 
       // 7. Resumable upload of the finished video.
@@ -231,24 +265,27 @@ export async function runBatch(game: GameRef, count: number, signal: AbortSignal
   await invoke("mcp_connect");
   const dir = await invoke<string>("work_dir");
   let fails = 0, scanned = false, done = 0;
+  const halt: { why?: string } = {};
   await invoke("keep_awake", { on: true }).catch(() => {}); // a sleeping PC would stop a long batch
   try {
     while (done < count && !signal.aborted && !stopAfterCurrent()) {
       // Before reserving: a wrong Studio or a full disk must not cost a credit.
       const studio = pickStudio(textOf(await mcp("list_roblox_studios", {})), game, force).id;
       if (await invoke<number>("free_space_gb") < 5) throw new Error(DISK_FULL);
+      await invoke("ffmpeg_check"); // a blocked video cutter must not cost a credit either
       const g = Math.min(scanAllowed() ? PLANNED_GROUP : GROUP, count - done);
       const vids: { videoId: string; isTrial: boolean }[] = [];
-      let last = false;
+      let last = false, revise = false;
       while (vids.length < g) {
         try {
           const r = await call<{ videoId: string; isTrial: boolean }>("/api/videos/reserve", { gameId: game.id, kind: "real" });
           vids.push(r);
           up({ id: r.videoId, stage: "waiting", p: 0, trial: r.isTrial });
+          if (r.isTrial) break; // one free video at a time: the server takes a second reservation to mean the first one died
         } catch (e) {
           if (outOfVideos(e)) {
             if (!vids.length) return friendlyError(e);
-            last = true; break;
+            last = true; revise = reviseFirst(e); break;
           }
           for (const v of vids) await call("/api/videos/refund", { videoId: v.videoId }).catch(() => {});
           throw e;
@@ -259,12 +296,7 @@ export async function runBatch(game: GameRef, count: number, signal: AbortSignal
         const scan = { mcp: studioText(studio), api: (body: Record<string, unknown>) => call("/api/games/scan", { ...body, videoId }), gameId: game.id, game: game.name };
         // No AI, no luck, an odd game: the video is made without a highlight or a story.
         // Cancel does not wait for the scan: runGroup then stops at once and gives the credits back.
-        const quietly = (what: string, run: () => Promise<unknown>) => new Promise((res, rej) => {
-          const cancel = () => rej(new Error("Cancelled."));
-          if (signal.aborted) return cancel();
-          signal.addEventListener("abort", cancel, { once: true });
-          run().then(res, rej);
-        }).catch((e) => invoke("log_error", { msg: `${what}: ${errText(e)}` }));
+        const quietly = (what: string, run: () => Promise<unknown>) => orAbort(signal, run).catch((e) => invoke("log_error", { msg: `${what}: ${errText(e)}` }));
         up({ id: videoId, stage: "scanning", p: 0, trial: isTrial });
         if (!scanned) {
           scanned = true;
@@ -272,11 +304,12 @@ export async function runBatch(game: GameRef, count: number, signal: AbortSignal
         }
         await quietly("plan", () => planStories({ ...scan, need: vids.length + 2 }));
       }
-      const ok = await runGroup(vids, signal, up, dir, studio, game.id, stopAfterCurrent);
+      const ok = await runGroup(vids, signal, up, dir, studio, game.id, stopAfterCurrent, halt);
+      if (halt.why) break;
       done += vids.length;
       fails = ok.some(Boolean) ? 0 : fails + 1;
       if (fails >= 2) break; // two groups without a video stop the batch; free videos just run out (no_videos_left)
-      if (last) break;
+      if (last) return revise && ok.some(Boolean) ? REVISE_FIRST : undefined;
     }
   } finally {
     await invoke("keep_awake", { on: false }).catch(() => {});

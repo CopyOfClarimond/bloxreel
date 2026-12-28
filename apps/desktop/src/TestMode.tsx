@@ -1,15 +1,22 @@
 // The screen of the local test kit: one button, one video, then watch it. Nothing starts in Studio without a press.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { FREE, WISH_MAX } from "@bloxreel/shared";
 import { call, errText, isSignedOut } from "./api";
 import { scanAllowed, setScanAllowed } from "./highlights";
-import { runBatch } from "./pipeline";
+import { QuitAsk } from "./Ask";
+import { runBatch, stopBatch } from "./pipeline";
 import { progress, stepOf, STEPS, track, type Tracked } from "./progress";
-import { WrongPlaceError, type StudioInfo } from "./studio";
+import { NO_STUDIO, WrongPlaceError, type StudioInfo } from "./studio";
 
 export type StudioStatus = { running: boolean; connected: boolean; mcpFound: boolean; directorOk: boolean };
 type Ai = { mode: "claude" | "api" | "none"; note?: string };
-type Result = { file: string; src: string; note?: string };
+type Result = { id: string; version: number; file: string; src: string; note?: string };
+type Status = { status: string; file: string | null; note: string | null; error: string | null; step: string | null };
+
+const EXAMPLES = ["Bigger captions", "Louder game sound", "Another idea", "No voice"];
+const videoTitle = (file: string) => file.split(/[\\/]/).pop()!.replace(/\.mp4$/i, "");
+const playable = async (file: string) => convertFileSrc(await invoke<string>("local_video", { file, action: "play" }));
 
 /** "Mini Golf (placeId: 123)" / "Mini Golf.rbxl" -> "Mini Golf": this name ends up on the video. */
 export const placeName = (s: StudioInfo) => (s.name ?? s.file ?? "").replace(/\s*\(placeId: \d+\)\s*$/, "").replace(/\.rbxlx?$/i, "").split(/[\\/]/).pop()!.trim().slice(0, 60) || "My game";
@@ -26,6 +33,52 @@ export function CopyReport() {
     setTimeout(() => setState(""), 2500);
   };
   return <button className="link" onClick={copy} aria-live="polite">{state === "ok" ? "Copied. Paste it in a message." : state === "bad" ? "Could not copy. Try again." : "Copy problem report"}</button>;
+}
+
+/** "Make it again, but...": asks the helper for a new version and waits for it. */
+function Revise({ result, onDone }: { result: Result; onDone: (r: Result) => void }) {
+  const [wish, setWish] = useState("");
+  const [step, setStep] = useState<string>(); // set while working
+  const [err, setErr] = useState<string>();
+  const busy = useRef(false); // a double click must not ask twice
+  if (result.version >= FREE.videos) return <p className="muted">That was the last free change.</p>;
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy.current) return;
+    busy.current = true;
+    setErr(undefined); setStep("Reading what you asked");
+    try {
+      const { videoId } = await call<{ videoId: string }>("/api/videos/revise", { videoId: result.id, wish });
+      for (;;) {
+        const s = await call<Status>("/api/videos/status", { videoId });
+        if (s.status === "ready" && s.file) {
+          onDone({ id: videoId, version: result.version + 1, file: s.file, src: await playable(s.file), note: s.note ?? undefined });
+          setWish("");
+          return;
+        }
+        if (s.status === "failed") throw new Error(s.error ?? "");
+        setStep(s.step ?? "Working");
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      busy.current = false; setStep(undefined);
+    }
+  };
+
+  return (
+    <form className="card" onSubmit={(e) => void send(e)}>
+      <label htmlFor={`wish-${result.id}`}><h2>What should we change?</h2></label>
+      <textarea id={`wish-${result.id}`} className="field" rows={3} maxLength={WISH_MAX} value={wish} disabled={!!step} onChange={(e) => setWish(e.target.value)} />
+      <span className="muted num">{wish.length}/{WISH_MAX}</span>
+      <div className="chips">{EXAMPLES.map((x) => <button key={x} type="button" className="btn" disabled={!!step} onClick={() => setWish((w) => (w ? `${w}, ${x}` : x).slice(0, WISH_MAX))}>{x}</button>)}</div>
+      {err && <p className="err" role="alert">{err}</p>}
+      <button className="btn btn-cta" disabled={!!step}>{err ? "Try again" : `Make version ${result.version + 1}`}</button>
+      <p className="muted" aria-live="polite">{step && `${step}…`}</p>
+    </form>
+  );
 }
 
 /** Title, bar, time left and the four steps. */
@@ -79,6 +132,7 @@ export function TestMode() {
   const [watching, setWatching] = useState(false);
   const abort = useRef<AbortController | undefined>(undefined);
   const busy = useRef(false); // a double click must not film twice
+  const batch = useRef<Promise<unknown>>(undefined);
   const player = useRef<HTMLDialogElement>(null);
 
   const connect = useCallback(async () => {
@@ -117,11 +171,12 @@ export function TestMode() {
           if (open.length > 1) return setChoices(open);
           s = open[0];
         }
-        if (!s) throw new Error("Open your game in Roblox Studio first.");
+        if (!s) throw new Error(NO_STUDIO);
         const name = placeName(s);
         // The local server takes the place's name as the game id; studioId says exactly which Studio to film.
         const game = { id: name, name, placeId: s.placeId ?? null, universeId: s.universeId ?? 0, studioId: s.id };
-        await runBatch(game, n, abort.current.signal, (v) => { seen[v.id] = track(seen[v.id], v, Date.now()); setVideos({ ...seen }); }, undefined, true);
+        batch.current = runBatch(game, n, abort.current.signal, (v) => { seen[v.id] = track(seen[v.id], v, Date.now()); setVideos({ ...seen }); }, undefined, true);
+        await batch.current;
       } catch (e) {
         setErr(e instanceof WrongPlaceError ? "Several games are open in Studio. Close the ones you don't want to film, then try again." : errText(e));
       }
@@ -129,9 +184,9 @@ export function TestMode() {
       const made: Result[] = [];
       for (const v of Object.values(seen).filter((v) => v.phase === "done")) {
         try {
-          const st = await call<{ file: string | null; note: string | null }>("/api/videos/status", { videoId: v.id });
+          const st = await call<Status>("/api/videos/status", { videoId: v.id });
           if (!st.file) throw new Error("The video was made but not saved. Try again.");
-          made.push({ file: st.file, src: convertFileSrc(await invoke<string>("local_video", { file: st.file, action: "play" })), note: st.note ?? undefined });
+          made.push({ id: v.id, version: 1, file: st.file, src: await playable(st.file), note: st.note ?? undefined });
         } catch (e) {
           setErr(errText(e));
         }
@@ -155,6 +210,7 @@ export function TestMode() {
 
   return (
     <main className="app test">
+      <QuitAsk stop={() => stopBatch(abort.current, batch.current)} />
       <header className="row"><h1>BloxReel</h1><span className="pill">Test</span></header>
 
       {running ? (
@@ -173,9 +229,12 @@ export function TestMode() {
             <span className="play" aria-hidden="true" />
           </button>
           {results.length > 1 && <div className="pair">{results.map((r, i) => <button key={r.file} className="btn" aria-pressed={i === shown} onClick={() => setShown(i)}>Video {i + 1}</button>)}</div>}
+          <p className="name">{videoTitle(result.file)}</p>
           {result.note && <p className="muted">{result.note}</p>}
           <button className="btn btn-cta" onClick={watch}>Watch</button>
           <div className="pair"><button className="btn" onClick={() => void file("reveal")}>Show in folder</button><button className="btn" disabled={!ready} onClick={() => void film(undefined, wanted.current)}>Make another</button></div>
+          {/* All stay mounted, so switching videos keeps a running change and typed text. */}
+          {results.map((r, i) => <div key={i} hidden={i !== shown}><Revise result={r} onDone={(n) => setResults((all) => all.map((x, k) => (k === i ? n : x)))} /></div>)}
         </section>
       ) : choices ? (
         <section className="stage" key="pick">
@@ -201,7 +260,7 @@ export function TestMode() {
         </section>
       )}
 
-      <footer><CopyReport /><span>{navigator.userAgent.includes("Mac") ? "The red button only hides this window. Cmd+Q quits." : "Closing this window only hides it. Quit from the tray icon."}</span></footer>
+      <footer><CopyReport /><span>{running ? "You can minimize this window while it films." : navigator.userAgent.includes("Mac") ? "The red button only hides this window. Cmd+Q quits." : "Closing this window only hides it. Quit from the tray icon."}</span></footer>
 
       <dialog ref={player} className="player" aria-label="Your video" onClose={() => setWatching(false)}>
         {watching && result && <video src={result.src} controls autoPlay loop playsInline onError={() => { player.current?.close(); void file("open"); }} />}

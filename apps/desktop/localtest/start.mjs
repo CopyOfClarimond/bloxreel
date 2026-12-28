@@ -87,9 +87,11 @@ async function main() {
   if (!ready() && !((await step("Getting the video cutter...", process.execPath, [join(desktop, "scripts", "fetch-ffmpeg.mjs"), win ? "windows" : "macos", "--native"])) && ready()))
     fail("downloading the video cutter did not work. Check the internet, wait five minutes and try again.");
 
-  // The helper records the voice with the same ffmpeg.
-  const own = readdirSync(bin).find((x) => x.startsWith("ffmpeg-") && x.includes(win ? "windows" : `${process.arch === "arm64" ? "aarch64" : "x86_64"}-apple`));
-  if (own) process.env.BLOXREEL_FFMPEG = join(bin, own);
+  // The helper records the voice and cuts new versions with the same ffmpeg.
+  for (const n of ["ffmpeg", "ffprobe"]) {
+    const own = readdirSync(bin).find((x) => x.startsWith(`${n}-`) && x.includes(win ? "windows" : `${process.arch === "arm64" ? "aarch64" : "x86_64"}-apple`));
+    if (own) process.env[`BLOXREEL_${n.toUpperCase()}`] = join(bin, own);
+  }
 
   // 3. Our server, then the app.
   if (existsSync(join(root, "packages", "brain"))) await (await import("./build.mjs")).buildServer();

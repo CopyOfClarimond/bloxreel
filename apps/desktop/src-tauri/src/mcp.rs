@@ -119,22 +119,29 @@ pub fn studio_running() -> bool {
 
 // verify: where Studio's MCP server binary lives and how it is started (path, `--stdio` flag). Env var overrides.
 fn mcp_binary() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("BLOXREEL_STUDIO_MCP") {
+    if let Some(p) = std::env::var("BLOXREEL_STUDIO_MCP").ok().filter(|_| crate::api::env_allowed()) {
         return Some(p.into());
     }
     if cfg!(target_os = "windows") {
-        let versions = PathBuf::from(std::env::var("LOCALAPPDATA").ok()?).join("Roblox").join("Versions");
-        let all: Vec<PathBuf> = std::fs::read_dir(versions).ok()?.flatten().map(|e| e.path()).collect();
-        // Old version folders keep a stale StudioMCP.exe: prefer folders that also hold Studio itself.
-        let live: Vec<&PathBuf> = all.iter().filter(|d| d.join("RobloxStudioBeta.exe").exists()).collect();
-        let pick = |dirs: Vec<&PathBuf>| dirs.into_iter().map(|d| d.join("StudioMCP.exe")).filter(|p| p.exists())
-            .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
-        pick(live).or_else(|| pick(all.iter().collect()))
+        let env = |k: &str| std::env::var(k).ok().map(PathBuf::from);
+        let local = env("LOCALAPPDATA");
+        let roots = [(&local, "Roblox"), (&env("ProgramFiles(x86)"), "Roblox"), (&local, "Bloxstrap"), (&local, "Fishstrap")];
+        pick_mcp(roots.into_iter().filter_map(|(base, name)| Some(base.as_ref()?.join(name).join("Versions"))))
     } else {
         let rel = "RobloxStudio.app/Contents/MacOS/StudioMCP";
         let home = std::env::var("HOME").ok().map(|h| PathBuf::from(h).join("Applications").join(rel));
         [Some(PathBuf::from("/Applications").join(rel)), home].into_iter().flatten().find(|p| p.exists())
     }
+}
+
+/// The newest StudioMCP.exe in any of these Versions folders.
+fn pick_mcp(versions: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+    let all: Vec<PathBuf> = versions.flat_map(|v| std::fs::read_dir(v).into_iter().flatten().flatten().map(|e| e.path())).collect();
+    // Old version folders keep a stale StudioMCP.exe: prefer folders that also hold Studio itself.
+    let live: Vec<&PathBuf> = all.iter().filter(|d| d.join("RobloxStudioBeta.exe").exists()).collect();
+    let pick = |dirs: Vec<&PathBuf>| dirs.into_iter().map(|d| d.join("StudioMCP.exe")).filter(|p| p.exists())
+        .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+    pick(live).or_else(|| pick(all.iter().collect()))
 }
 
 impl Mcp {
@@ -513,6 +520,16 @@ async fn run_step(st: &McpState, code: &str, dm: &str, studio_id: &str) -> Resul
 mod tests {
     use super::*;
     const T: &str = "local CONFIG = {}\n--[[CONFIG]]\nprint(1)";
+    #[test]
+    fn mcp_is_found_in_a_second_folder_and_next_to_studio() {
+        let root = std::env::temp_dir().join(format!("bloxreel-mcp-{}", std::process::id()));
+        for f in ["b/old/StudioMCP.exe", "b/live/StudioMCP.exe", "b/live/RobloxStudioBeta.exe"] {
+            std::fs::create_dir_all(root.join(f).parent().unwrap()).unwrap();
+            std::fs::write(root.join(f), "x").unwrap();
+        }
+        assert_eq!(pick_mcp([root.join("none"), root.join("b")].into_iter()), Some(root.join("b").join("live").join("StudioMCP.exe")));
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn is_error_result_fails() {
         assert!(tool_ok(json!({ "content": [{ "text": "ok" }] })).is_ok());

@@ -7,6 +7,16 @@ const SERVICE: &str = "app.bloxreel.desktop";
 /// The local test kit (apps/desktop/localtest). Only this exact address switches test mode on.
 pub const TEST_BASE: &str = "http://127.0.0.1:3199";
 
+/// Env overrides are for developers: a release build only lets BLOXREEL_API point at the local test kit.
+pub fn base_url(env: Option<String>, built: Option<String>, debug: bool) -> String {
+    env.filter(|e| debug || e.trim_end_matches('/') == TEST_BASE).or(built)
+        .unwrap_or_else(|| "http://localhost:3100".into()).trim_end_matches('/').to_string()
+}
+
+pub fn env_allowed() -> bool {
+    cfg!(debug_assertions) || std::env::var("BLOXREEL_API").is_ok_and(|v| v.trim_end_matches('/') == TEST_BASE)
+}
+
 pub struct ApiState {
     pub client: reqwest::Client,
     pub base: String,
@@ -54,7 +64,7 @@ fn entry() -> Result<keyring::Entry, String> {
 
 /// The only server routes the app may call (docs/desktop-api.md). Exact match, all POST.
 const ROUTES: &[&str] = &[
-    "/api/device/start", "/api/device/poll", "/api/device/sign-out", "/api/me", "/api/videos/reserve", "/api/videos/refund", "/api/videos/recipe",
+    "/api/device/start", "/api/device/poll", "/api/device/sign-out", "/api/me", "/api/videos/reserve", "/api/videos/refund", "/api/videos/recipe", "/api/videos/revise",
     "/api/agent/step", "/api/games/scan", "/api/uploads/start", "/api/uploads/complete", "/api/uploads/abort", "/api/videos/status",
 ];
 
@@ -140,4 +150,17 @@ pub fn install_id(app: &AppHandle) -> String {
         let _ = std::fs::write(&p, &id);
         id
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn release_takes_no_env_but_the_test_kit() {
+        let env = |e: &str, debug| base_url(Some(e.into()), Some("https://ours.example/".into()), debug);
+        assert_eq!(env("https://evil.example", false), "https://ours.example");
+        assert_eq!(env("http://127.0.0.1:3198", false), "https://ours.example");
+        assert_eq!(env(TEST_BASE, false), TEST_BASE);
+        assert_eq!(env("http://dev.example/", true), "http://dev.example");
+    }
 }

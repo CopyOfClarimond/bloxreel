@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createReader, fitRecipeBody, friendlyError, outOfVideos, pickStudio, recipeFacts, stepState, WrongPlaceError } from "./studio";
+import { createReader, DISK_FULL, fitRecipeBody, friendlyError, outOfVideos, pickStudio, pollLink, recipeFacts, stepState, WrongPlaceError } from "./studio";
 
 const list = (...s: object[]) => JSON.stringify({ studios: s });
 const game = { name: "Tycoon", placeId: 5, universeId: 9 };
@@ -13,7 +13,7 @@ it("running out of videos is a plain sentence, not a failure", () => {
 });
 
 describe("pickStudio", () => {
-  it("none open", () => expect(() => pickStudio(list(), game)).toThrow("Open your game in Roblox Studio first."));
+  it("none open: says both reasons", () => expect(() => pickStudio(list(), game)).toThrow(/Open your game in Studio\..*turn on Studio MCP/));
   it("matches universe, then place", () => {
     expect(pickStudio(list({ id: "a", mode: "Edit", placeId: 1 }, { id: "b", mode: "Edit", universeId: 9 }), game).id).toBe("b");
     expect(pickStudio(list({ id: "a", mode: "Edit", placeId: 1 }, { id: "c", mode: "Edit", placeId: 5 }), game).id).toBe("c");
@@ -93,6 +93,16 @@ it("a busy game stays inside the server's limits, changed stats first, one per n
 });
 
 describe("friendlyError", () => {
+  it("revise_first ends the batch with the website sentence", () => {
+    const e = 'http 409: {"error":"revise_first"}';
+    expect(outOfVideos(e)).toBe(true);
+    expect(friendlyError(e)).toBe("Your free video is ready. Tell us on the website what to change and we make the next version.");
+  });
+  it("shows the server's sentence while the free video is still being made", () => {
+    const e = 'http 409: {"error":"Your free video is still being made. Give it a few minutes, then try again."}';
+    expect(outOfVideos(e)).toBe(false);
+    expect(friendlyError(e)).toBe("Your free video is still being made. Give it a few minutes, then try again.");
+  });
   it("maps server errors", () => {
     expect(friendlyError('http 402: {"error":"no_videos_left"}')).toMatch(/no videos left/);
     expect(friendlyError('http 403: {"error":"blocked"}')).toMatch(/blocked/);
@@ -120,4 +130,20 @@ describe("fitRecipeBody", () => {
     const frames = [5, 0, 9, 1, 8, 7, 6, 12, 11, 10, 4, 3, 2, 13].map((score) => ({ momentId: `m${score}`, score, jpegs: ["a"] }));
     expect(fitRecipeBody("v", frames, []).frames.map((x) => x.momentId)).toEqual(frames.filter((f) => f.score >= 2).map((f) => f.momentId));
   });
+});
+
+it("a blocked ffmpeg is shown whole, a full disk is said plainly", () => {
+  const blocked = "Your antivirus or Windows blocked ffmpeg.exe in C:\\a b\\{x}. Allow it in Windows Security > Protection history, or reinstall BloxReel. No video was used up.";
+  expect(friendlyError(blocked)).toBe(blocked);
+  expect(friendlyError("There is not enough space on the disk. (os error 112)")).toBe(DISK_FULL);
+  expect(friendlyError("ffmpeg failed (Some(1)): av_interleaved_write_frame(): No space left on device")).toBe(DISK_FULL);
+});
+
+it("sign-in polling: a lost connection is ignored until the code runs out", async () => {
+  const answers = ["network: down", "slow_down", "approved"], waits: number[] = [];
+  const poll = async () => { const a = answers.shift()!; if (a.startsWith("network")) throw a; return a; };
+  expect(await pollLink(poll, 5, 60_000, () => false, async (ms) => void waits.push(ms))).toBe("approved");
+  expect(waits).toEqual([5, 5, 5005]);
+  expect(await pollLink(async () => { throw "network: down"; }, 1, 0, () => false, async () => {})).toBe("expired");
+  await expect(pollLink(async () => { throw "http 500: x"; }, 1, 60_000, () => false, async () => {})).rejects.toBe("http 500: x");
 });

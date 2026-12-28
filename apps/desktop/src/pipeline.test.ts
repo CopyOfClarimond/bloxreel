@@ -7,7 +7,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/path", () => ({ resolveResource: async (p: string) => `/res/${p}` }));
 
 import { loadCache, saveCache, setScanAllowed } from "./highlights";
-import { runBatch, splitMoments, type VideoState } from "./pipeline";
+import { resumeUploads, runBatch, splitMoments, stopBatch, type VideoState } from "./pipeline";
 
 const VIDEO = "11111111-1111-4111-8111-111111111111";
 const game = { id: "g1", name: "Tycoon", placeId: 5, universeId: 9 };
@@ -62,6 +62,8 @@ function world(over: Record<string, (a: any) => any> = {}) {
     director_run: (a) => { if (a.kind === "start") { run = a.params.run; t0 = now(); } },
     import_clip: (a) => { const p = `/work/clips/${a.id}-raw.mp4`; written.add(p); lengths.set(p, lengths.get(a.src)!); return p; },
     ffprobe: (a) => JSON.stringify({ streams: [{ codec_type: "video", width: 1920, height: 1080, avg_frame_rate: "30/1", duration: String(lengths.get(a.path)) }, { codec_type: "audio" }] }),
+    pending_uploads: () => [],
+    ffmpeg_check: () => {},
     ffmpeg_run: (a) => { const out = a.args.at(-1); written.add(out); lengths.set(out, a.totalS); },
     read_jpegs: (a) => a.paths.map(() => "/9j/AA"),
     log_error: (a) => { w.errors.push(a.msg); },
@@ -449,4 +451,63 @@ it("splitMoments: a story keeps at most 12 clips, every shot's ends and the whol
   const kept = splitMoments(cuts, 1, 12, () => 0, () => true)[0]!.map((c) => c.t);
   expect(kept).toHaveLength(12);
   expect(kept).toEqual(expect.arrayContaining([0, 4, 5, 9, 10, 11, 12, 13, 14]));
+});
+
+const BLOCKED_MSG = "Your antivirus or Windows blocked ffmpeg.exe in C:/x. Allow it in Windows Security > Protection history, or reinstall BloxReel. No video was used up.";
+
+it("a blocked ffmpeg is found before a credit is reserved", async () => {
+  const w = world({ ffmpeg_check: () => { throw BLOCKED_MSG; } });
+  await expect(runBatch(game, 1, new AbortController().signal, () => {})).rejects.toBe(BLOCKED_MSG);
+  expect(w.count("/api/videos/reserve")).toBe(0);
+});
+
+it("ffmpeg blocked during the batch: every credit back, no next group", async () => {
+  setScanAllowed(false);
+  let n = 0;
+  const w = world({ "/api/videos/reserve": () => ({ videoId: `${++n}${VIDEO.slice(1)}`, isTrial: false }), ffmpeg_run: () => { throw BLOCKED_MSG; } });
+  await make(w, undefined, 9);
+  expect(w.count("director:start")).toBe(1);
+  expect([w.count("/api/videos/reserve"), w.count("/api/videos/refund")]).toEqual([7, 7]);
+  expect(w.ups.filter((v) => v.stage === "failed").every((v) => v.error === BLOCKED_MSG)).toBe(true);
+});
+
+it("cancel during a clip cut or the last upload says Cancelled and refunds", async () => {
+  const w = world({ ffmpeg_run: () => new Promise((_res, rej) => setTimeout(() => rej("ffmpeg failed (None): "), 500)) });
+  expect(await make(w, () => w.count("ffmpeg_run") > 0)).toMatchObject({ stage: "failed", error: "Cancelled." });
+  const u = world({ upload_video: (a) => (a.kind === "final" ? new Promise(() => {}) : undefined) });
+  expect(await make(u, () => u.count("upload:final") > 0)).toMatchObject({ stage: "failed", error: "Cancelled." });
+  expect(u.count("/api/videos/refund")).toBe(1);
+});
+
+it("stopBatch aborts and does not wait longer than 15 s", async () => {
+  const abort = new AbortController();
+  let over = false;
+  void stopBatch(abort, new Promise(() => {})).then(() => { over = true; });
+  await vi.advanceTimersByTimeAsync(14_000);
+  expect([abort.signal.aborted, over]).toEqual([true, false]);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(over).toBe(true);
+});
+
+it("a killed app's finished upload is sent again, and its file removed only then", async () => {
+  const w = world({ pending_uploads: () => [{ videoId: "a", path: "/work/a-final.mp4" }, { videoId: "b", path: "/work/b-final.mp4" }], upload_video: (a) => { if (a.videoId === "b") throw "network: x"; } });
+  await resumeUploads();
+  expect(w.count("upload:final")).toBe(2);
+  expect(w.removed).toEqual(["/work/a-final.mp4"]);
+});
+
+it("reserves one free video at a time: a second reservation would close the first", async () => {
+  let n = 0;
+  const w = world({
+    "/api/videos/reserve": () => {
+      if (n++) throw 'http 409: {"error":"revise_first"}';
+      return { videoId: VIDEO, isTrial: true };
+    },
+    "/api/videos/recipe": () => ({ recipe: {}, isTrial: true }),
+    "/api/videos/status": () => ({ status: "ready" }),
+  });
+  await make(w, undefined, 3);
+  // made first, only then the next one is asked for
+  expect(w.calls.indexOf("/api/videos/recipe")).toBeLessThan(w.calls.lastIndexOf("/api/videos/reserve"));
+  expect(w.count("/api/videos/reserve")).toBe(2);
 });

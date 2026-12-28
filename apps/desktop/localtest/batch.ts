@@ -138,6 +138,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
   const premises: string[] = (() => { try { const j: unknown = JSON.parse(readFileSync(seenFile, "utf8")); return Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []; } catch { return []; } })();
 
   const recentLooks = week.videos.flatMap((v) => state.videos[v.id]?.recipe?.look ?? []);
+  const recentShapes = week.videos.flatMap((v) => state.videos[v.id]?.recipe?.shape ?? []);
   const recentStyles: Style[] = week.videos.flatMap((v) => state.videos[v.id]?.recipe?.style ?? []);
   const typical = (step: Step) => { const l = attemptsOf(state, step); return l.length ? mean(l) : TYPICAL[step]; };
   if (o.ownerRedo && !o.redo) throw new Error("--owner-redo needs --redo <id>.");
@@ -327,7 +328,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
           const talk = !video.music && (video.style === "talk" || (!video.style && canSpeak()));
           const story = reused ?? await (video.music ? brain.planStory : talk ? brain.planTalk : brain.planShort)({
             game: week.game, lessons: revise ? noted : [...noted, ...fix.map(lesson)], recentPremises: premises.slice(-20), plan: "cheap", videoType: "gameplay_highlight",
-            moments, facts: { stats: [], seconds: total }, frames, recentStyles, styles: video.style ? [video.style] : ["clip"], looks: video.look ? [video.look] : undefined, recentLooks,
+            moments, facts: { stats: [], seconds: total }, frames, recentStyles, styles: video.style ? [video.style] : ["clip"], looks: video.look ? [video.look] : undefined, recentLooks, recentShapes,
           }, {
             thread,
             problems: revise ? { final: JSON.stringify({ premise: recipe!.hookText, lines: (recipe!.voice ?? recipe!.lines).map(({ text, atS }) => ({ text, atS })) }), list: fix } : undefined,
@@ -395,6 +396,7 @@ export async function runWeek(o: { week: Week; root: string; outDir?: string; co
       premises.push(best.recipe.hookText);
       if (best.recipe.style) recentStyles.push(best.recipe.style);
       if (best.recipe.look) recentLooks.push(best.recipe.look);
+      if (best.recipe.shape) recentShapes.push(best.recipe.shape);
       try { writeFileSync(seenFile, JSON.stringify(premises.slice(-50))); } catch { /* only a memory aid */ }
     } else {
       s.status = "look";
