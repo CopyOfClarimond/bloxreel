@@ -90,3 +90,19 @@ it("planTalk: a name the video's fonts cannot write gets a told story, not a tal
   expect(systems.length).toBeGreaterThan(0);
   expect(systems[0]).not.toContain(JSON.stringify(TALK_SYSTEM.slice(0, 80)).slice(1, -1));
 });
+
+it("planTalk: the critic knows what the owner asked for", async () => {
+  const seen: string[] = [];
+  const client = { messages: { create: async (p: { model: string }) => {
+    const critic = p.model.includes("haiku");
+    if (critic) seen.push(JSON.stringify(p));
+    return { stop_reason: "end_turn", usage: {}, content: [{ type: "text", text: JSON.stringify(critic ? { rejects: [], swipeSecond: -1, sendTo: "me", pass: true } : draft()) }] };
+  } } };
+  const input = {
+    game: { name: "+1 Stone Skipping", genre: "", description: "Kakusei 1 in 100 throws, Colossus 1 in 1,000 throws", mechanics: [], currencies: [], rarityWords: [] }, lessons: [], recentPremises: [], plan: "cheap" as const, videoType: "gameplay_highlight" as const,
+    moments: [{ id: "a", clipId: "11111111-1111-4111-8111-111111111111", startS: 0, endS: 60, signals: [] }], frames: [{ momentId: "a", jpegs: ["/9j/"], atS: [0] }],
+  };
+  await planTalk({ client: client as never, log: () => {} }, input);
+  await planTalk({ client: client as never, log: () => {} }, { ...input, ownerWishes: ["start with the time stop"] });
+  expect(seen.map((s) => s.includes("start with the time stop"))).toEqual([false, true]);
+});

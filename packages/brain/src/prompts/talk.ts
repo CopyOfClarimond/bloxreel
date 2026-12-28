@@ -11,7 +11,7 @@ const WHY = `## Why these videos work (this is the job)
 2. The first sentence is a promise to ONE kind of viewer: something he gets ("you can get this for free"), somebody he is ("if you're a fan of niche car games"), or a list he wants ("actually good games you need to play"). A rule or an open question is a promise too. Whoever it fits stays; that is the whole trick.
 3. Then at once: what do you DO in this game, in one plain sentence. A viewer who does not get the game in five seconds is gone.
 4. Nothing is described that is not shown. Every noun gets its own picture on the very word: "pets" is a pet, "eggs" is an egg. That is why a sentence is cut into 2 to 4 pieces with a different picture for each.
-5. It climbs: the plain thing, the better thing, "and the best part is", the maddest thing. The maddest picture comes after the middle, never first: the first half says that it exists.
+5. It climbs: the plain thing, the better thing, "and the best part is", the maddest thing. The maddest picture comes after the middle, never first: the first half says that it exists. Only when ownerWishes ask to open on it, open on it, and say in the first half how you get there.
 6. Facts only this game has carry it: exact odds, exact names, exact rewards. "One in 10,000, time stops" is worth ten adjectives. One honest adjective per video is enough.
 7. The start is small on purpose ("at the beginning you're just a rookie with a pebble"): the viewer sees himself there and wants the way up.
 8. Something stays open until the last second: the name of the game, the last gift, the question whether he would make it. He stays for that, and it is paid.

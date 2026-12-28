@@ -156,7 +156,7 @@ export function planTalk(recipe: Recipe, cuts: number[], totalS: number, assets:
     // The tip of the drawn arrow is 16, 40 from its corner; mirrored when there is no room on the right.
     if (l.arrow) {
       const left = l.arrow.x > 0.66;
-      overlays.push({ path: file(assets.talkDir!, "arrow"), x: Math.round(l.arrow.x * 1080 - (left ? 304 : 16)), y: Math.round(l.arrow.y * 1920 - 40), w: 320, h: 200, bob: true, flip: left, startS, endS });
+      overlays.push({ path: file(assets.talkDir!, "arrow"), x: Math.round(l.arrow.x * 1080 - (left ? 304 : 16)), y: Math.round(l.arrow.y * 1920 - 40), w: 320, h: 200, bob: true, flip: left, startS, endS: Math.min(endS, startS + 1.2) }); // what it points at may move on
     } else if (/\bsave (this|the|it)\b/i.test(l.text)) overlays.push({ path: file(assets.talkDir!, "swing"), x: 660, y: 960, w: 270, h: 306, bob: true, startS, endS });
   });
 
