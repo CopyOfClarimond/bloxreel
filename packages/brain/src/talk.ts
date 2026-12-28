@@ -34,20 +34,26 @@ const wordsOf = (t: string) => sayable(t).split(" ").filter(Boolean).length;
 export const beatS = (t: string) => r2(Math.max(0.45, wordsOf(t) / TALK_WPS));
 const bare = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}+ ]/gu, "").trim();
 
+/** "250,000,000,000,000" -> "250 trillion": the zeros take seconds to say, are planned as one word, and nobody can read them. */
+const shortNumbers = (t: string) => t.replace(/(?<![\d.,])\d{1,3}(?:,\d{3}){2,4}(?![\d,]|\.\d)|(?<![\d.,])\d{7,15}(?![\d,]|\.\d)/g, (m) => {
+  const n = Number(m.replace(/,/g, "")), [size, word] = n >= 1e12 ? [1e12, "trillion"] : n >= 1e9 ? [1e9, "billion"] : [1e6, "million"];
+  return n >= 1e6 && Number.isInteger((n / size) * 10) ? `${n / size} ${word}` : m;
+});
+
 export function tidyTalk(d: TalkDraft, ctx: CheckCtx): TalkDraft {
   const beats = d.beats.filter((b) => b.text.trim()).map((b) => {
-    const moment = bareId(b.moment, /^m\d+\b/, ctx.moments), max = ctx.moments.get(moment), text = b.text.trim();
+    const moment = bareId(b.moment, /^m\d+\b/, ctx.moments), max = ctx.moments.get(moment), text = shortNumbers(b.text.trim()), key = shortNumbers(b.key.trim());
     // Close to the end of a recording there is not enough left for the words: start a little earlier.
     const startS = max === undefined || b.startS > max ? b.startS : Math.max(0, Math.min(b.startS, max - beatS(text) - 0.2));
     return {
       ...b, text, moment, startS: r2(Math.max(0, startS)), focusX: clamp(b.focusX, 0, 1), focusY: clamp(b.focusY, 0, 1), zoom: clamp(b.zoom, 1, 2.2),
-      key: bare(text).includes(bare(b.key)) ? b.key.trim() : "", arrowX: clamp(b.arrowX, 0.05, 0.95), arrowY: clamp(b.arrowY, 0.1, 0.62),
+      key: bare(text).includes(bare(key)) ? key : "", arrowX: clamp(b.arrowX, 0.05, 0.95), arrowY: clamp(b.arrowY, 0.1, 0.62),
       evidence: b.evidence.map((e) => bareId(e, /^(m\d+(\.[ef]\d+)?|[sc]\d+|p1)\b/, ctx.evidence)),
     };
   });
   // Moving pictures carry a guessed arrow off its thing: only punch, which shows still menus, gets any.
   let arrows = 0;
-  return { ...d, title: d.title.trim(), beats: beats.map((b) => ({ ...b, arrow: b.arrow && d.look === "punch" && ++arrows <= 3 })), cover: clamp(d.cover, 0, Math.max(0, beats.length - 1)) };
+  return { ...d, title: shortNumbers(d.title.trim()), beats: beats.map((b) => ({ ...b, arrow: b.arrow && d.look === "punch" && ++arrows <= 3 })), cover: clamp(d.cover, 0, Math.max(0, beats.length - 1)) };
 }
 
 /** Every rule that code can judge. An empty list means the draft may go to the critic. */

@@ -53,13 +53,13 @@ In punch and reveal the voice never says the name of the game; the editor shows 
 
 ## Beats
 - 14 to 24 beats, 65 to 120 words in all. A beat is 1 to 9 words that belong to one picture; most have 3 to 6. Joined together they are normal sentences with normal punctuation.
-- One beat is one shot: the length of the shot is how long the words take (about 4 words a second). You give only the second where it starts. Start when the thing is already clearly visible; never on a white flash, a black screen, an empty sea, or a fade.
+- One beat is one shot: the length of the shot is how long the words take (about 4 words a second). You give only the second where it starts. Start when the thing is already clearly visible; never on a white flash, a black screen, an empty sea, or a fade. It must stay in the picture until the words end: once it has sunk, flown off or left, that second is over. For a result (a distance, a number) show the thing arriving, not the empty place after it.
 - The picture shows what the words say, on that word. No picture for a word? Then say something else.
 - Never the same picture twice in a row, and never more than two beats from the same few seconds. A long action may go on over two beats: then start the second where the first one ends.
 - Mix far and near, bright and dark, person and thing. If black bars lie at the top and bottom of a frame, zoom 1.16. Otherwise zoom 1, or up to 1.6 for something small, up to 2.2 only to show one thing on a menu page. focusX and focusY (0 to 1) stay in the middle.
 - Words on screen lie across the middle and lower part (55 to 75 % of the height): the thing that matters should be above that.
 - key: the one word or two of the beat that get a loud colour, copied exactly. Use it in about every third beat, "" otherwise.
-- arrow true points a red arrow at arrowX, arrowY (0 to 1 on the finished picture, after your zoom), just beside the thing, never on a face. Only in punch, on something that stands still in the recording: the first beat, and at most two more. Otherwise arrow false and 0.5, 0.5.
+- arrow true points a red arrow at arrowX, arrowY (0 to 1 on the finished picture, after your zoom), just beside the thing, never on a face. Only in punch, on something that stands still for the whole beat (never a thrown, flying or running thing): the first beat, and at most two more. Otherwise arrow false and 0.5, 0.5.
 - cover: the number of the beat with the most striking single picture. In comic it stands behind the title and beside the name.
 
 ## True
@@ -126,7 +126,7 @@ REJECT only for these, each with the exact beat and a fix the footage can carry:
 1. Untrue: a number, name, odds, reward or event that log, facts or frames do not show, a shape's own claim that is not shown (the rule never broken on screen, "3 things" with two, the what-if result missing), or a claim of luck, tries, time, money, players, or something "only for you".
 2. The first sentence promises nothing to anybody (a rule or an open question is a promise), or its picture is empty, a flash, black or a plain menu.
 3. After six seconds you still do not know what you do in this game.
-4. The picture under a beat does not show what the words say, or the thing starts only after the beat is over.
+4. The picture under a beat does not show what the words say, or the thing starts only after the beat is over, or it is gone before the words end (an empty sea, sky or floor), or an arrow points at something that moves away.
 5. It does not climb: the maddest thing comes early, or the second half repeats the first.
 6. It sounds like a company, a trailer or a list of features, or it fits any other game as well.
 7. Read aloud in one go the beats are not normal spoken sentences.

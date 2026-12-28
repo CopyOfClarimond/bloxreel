@@ -41,6 +41,15 @@ describe("checkTalk", () => {
     expect(tidyTalk(draft({ look: "punch", beats }), ctx).beats.map((b) => b.arrow)).toEqual(beats.map((_, i) => i < 3));
     expect(tidyTalk(draft({ beats }), ctx).beats.some((b) => b.arrow)).toBe(false);
   });
+  it("says big round numbers in words, and they still match their proof", () => {
+    const c: CheckCtx = { ...ctx, evidence: new Map([["m1.f1", "x"], ["p1", "Diamond Trail 250000000000000 wins, 1,500,000 coins, 1 in 100"]]) };
+    const t = (text: string) => tidyTalk(draft(change(9, { text, key: text.split(" ")[2]! })), c);
+    expect(t("It costs 250,000,000,000,000 wins!").beats[9]).toMatchObject({ text: "It costs 250 trillion wins!", key: "250 trillion" });
+    expect(t("It costs 1500000 coins!").beats[9]!.text).toBe("It costs 1.5 million coins!");
+    expect(t("It costs 1,234,567 or 10,000!").beats[9]!.text).toBe("It costs 1,234,567 or 10,000!");
+    const loose = (text: string) => checkTalk(t(text), c, "+1 Stone Skipping").join("; ").includes("trillion wins!\": the number");
+    expect([loose("It costs 250,000,000,000,000 wins!"), loose("It costs 260 trillion wins!")]).toEqual([false, true]);
+  });
   it("drops a key word that is not said and starts early enough to have a picture", () => {
     const d = tidyTalk(draft(change(0, { key: "pets", startS: 59.9 })), ctx);
     expect(d.beats[0]).toMatchObject({ key: "" });

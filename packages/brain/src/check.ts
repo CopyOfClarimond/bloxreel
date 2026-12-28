@@ -105,7 +105,7 @@ export const bannedIn = (text: string, shown = ""): string[] => [
 
 /** "1,200" -> "1200", "2.50" -> "2.5", "4.5K" -> "4.5k". "160 m" is a distance, not 160 million. */
 export const numbersIn = (text: string): string[] =>
-  [...text.matchAll(/(\d[\d,]*(?:\.\d+)?)(?:([KMBTkmbt])\b|\s([KMBT])\b)?/g)].map((m) => `${Number(m[1]!.replace(/,/g, ""))}${(m[2] ?? m[3] ?? "").toLowerCase()}`);
+  [...text.matchAll(/(\d[\d,]*(?:\.\d+)?)(?:([KMBTkmbt])\b|\s([KMBT]|million|billion|trillion)\b)?/g)].map((m) => `${Number(m[1]!.replace(/,/g, ""))}${(m[2] ?? m[3] ?? "").slice(0, 1).toLowerCase()}`);
 
 /** "4.5k" -> 4500. */
 export const amount = (x: string) => Number.parseFloat(x) * ({ k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[x.slice(-1)] ?? 1);

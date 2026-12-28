@@ -23,6 +23,12 @@ describe("fitTalk", () => {
   it("lets an action that goes on over two lines go on without a jump", () => expect(r.shots[1]!.startS).toBeCloseTo(r.shots[0]!.endS));
 });
 
+it("a line said slower than planned starts its shot earlier instead of running on", () => {
+  const r = recipe("punch"), shots = r.shots.map((s, i) => (i ? s : { ...s, startS: 1, endS: 2 }));
+  const s = fitTalk({ ...r, shots }, clips, [{ durS: 1.4 }, voice[1]!, voice[2]!]).shots[0]!;
+  expect(s.startS).toBeCloseTo(0.6); expect(s.endS).toBeCloseTo(2);
+});
+
 describe("planTalk", () => {
   const plan = (look: "punch" | "reveal" | "comic") => planEdit(fitTalk(recipe(look), clips, voice), clips, assets);
   it("lights up each word while it is heard, and the key word in red", () => {
