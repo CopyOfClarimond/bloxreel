@@ -12,7 +12,10 @@ export function platformErrorKind(e: unknown): ErrorKind | null {
 }
 
 /** AI text goes out on the user's channel, without a look when autopilot is on: text in a game can talk the AI into a link, so links go. */
-export const noLinks = (s: string) => s.replace(/(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]{1,63}\.(?:com|net|org|gg|co|xyz|link|shop|app|me|ly|tk|ru|site|online|info)\b\S*/gi, "").replace(/ {2,}/g, " ").trim();
+export const noLinks = (s: string, gameName = "") =>
+  s.replace(/(?:https?:\/\/|www\.)\S+|\b(?:[a-z0-9-]{1,63}\.)+(?:com|net|org|gg|co|xyz|link|shop|app|me|ly|tk|ru|site|online|info|io|tv|cc|to|ai|dev|live|store|us|uk|eu|de|fun|top|club|pro|vip|click|games?|space|website|biz)\b\S*/gi,
+    // A game may be called "Paper.io".
+    (m) => (gameName.toLowerCase().includes(m.toLowerCase().replace(/[.,!?]+$/, "")) ? m : "")).replace(/ {2,}/g, " ").trim();
 
 export const dayKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
@@ -46,7 +49,7 @@ export async function markNeedsReconnect(d: Deps, social: SocialRow): Promise<vo
   });
 }
 
-/** Fail a video that is still being made, give the credit back. A video that already got further is left alone. */
-export async function failVideo(d: Deps, videoId: string, reason: string): Promise<void> {
-  await d.db.closeVideo(videoId, ["uploading", "validating", "failed"], reason, null);
+/** Fail a video that is still being made, give the credit back. A video that already got further is left alone. cap as in closeVideo. */
+export async function failVideo(d: Deps, videoId: string, reason: string, cap: number | null = null): Promise<void> {
+  await d.db.closeVideo(videoId, ["uploading", "validating", "failed"], reason, cap);
 }

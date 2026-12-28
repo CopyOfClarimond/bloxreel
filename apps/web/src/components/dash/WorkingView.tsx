@@ -1,10 +1,12 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowDown, ArrowUp, Copy, FlaskConical, Minus } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, FlaskConical, Lock, Minus } from "lucide-react";
 import { toast } from "sonner";
-import { FORMATS, PLATFORM_RULES } from "@bloxreel/shared";
+import { FORMATS, learns, PLANS, PLATFORM_RULES, type PlanId } from "@bloxreel/shared";
+import { upgradeHref } from "@/lib/data/plan";
 import { useDashboard, useGameData } from "@/lib/data/store";
 import Odometer from "./Odometer";
 import RetentionChart from "./RetentionChart";
@@ -52,10 +54,10 @@ function Ring({ n }: { n: number }) {
   return (
     <div className="relative size-24" role="img" aria-label={`${n} of ${MIN_POSTS} videos posted`}>
       <svg viewBox="0 0 80 80" className="size-full -rotate-90" aria-hidden>
-        <circle cx="40" cy="40" r={r} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="8" />
+        <circle cx="40" cy="40" r={r} fill="none" stroke="rgba(11,37,64,0.12)" strokeWidth="8" />
         <circle
           cx="40" cy="40" r={r} fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round"
-          strokeDasharray={c} strokeDashoffset={c * (1 - n / MIN_POSTS)} className="text-accent transition-[stroke-dashoffset] duration-200 ease-out"
+          strokeDasharray={c} strokeDashoffset={c * (1 - n / MIN_POSTS)} className="text-white transition-[stroke-dashoffset] duration-200 ease-out"
         />
       </svg>
       <span aria-hidden className="absolute inset-0 grid place-items-center font-display text-2xl font-black tabular-nums">{n}/{MIN_POSTS}</span>
@@ -76,7 +78,7 @@ function WhereTheyLeave({ posted }: { posted: Posted }) {
         {posted.slice(0, n).map(({ video, posts, stats }) => (
           <li key={video.id}>
             <Card className="p-4">
-              <h3 className="break-words font-semibold leading-snug">{video.hookText || "Untitled video"}</h3>
+              <h3 className="wrap-anywhere font-semibold leading-snug">{video.hookText || "Untitled video"}</h3>
               <div className="mt-3 grid gap-x-8 gap-y-5 md:grid-cols-2">
                 {posts.filter((p) => p.status === "published").map((p) => {
                   const name = PLATFORM_RULES[p.platform].label;
@@ -97,10 +99,23 @@ function WhereTheyLeave({ posted }: { posted: Posted }) {
   );
 }
 
+/** Stands where the lessons and drop-offs are on Pro. No blurred stand-ins: there is nothing behind it. */
+function LearningLocked({ plan }: { plan: PlanId | null }) {
+  return (
+    <Card className="flex flex-col items-start gap-3 p-5">
+      <h2 className="flex items-center gap-2 font-display text-lg font-extrabold"><Lock size={16} aria-hidden /> {PLANS.pro.label} learns from these numbers</h2>
+      <p className="text-sm text-muted">It writes down what works for your game, shows where viewers left and why, and plans your next videos from that.</p>
+      <Link href={upgradeHref(plan)} className="btn btn-quiet">See plans</Link>
+    </Card>
+  );
+}
+
 export default function WorkingView() {
   const { gameId } = useParams<{ gameId: string }>();
   const d = useDashboard();
   const { game, posted } = useGameData(gameId);
+  const { plan } = d.account;
+  const learning = learns(plan);
   const lessons = useMemo(() => d.lessons.filter((l) => l.gameId === gameId), [d.lessons, gameId]);
 
   const rows = useMemo<Row[]>(
@@ -121,18 +136,21 @@ export default function WorkingView() {
       <div className="flex flex-col gap-8">
       <Card className="anim-in flex flex-col items-center gap-4 px-6 py-12 text-center">
         <Ring n={rows.length} />
-        <h2 className="font-display text-xl font-black">We learn after your first {MIN_POSTS} posts</h2>
-        <p className="max-w-sm text-sm text-muted">{rows.length} of {MIN_POSTS} posted. Once there are enough views to compare, lessons and best formats show up here.</p>
+        <h2 className="font-display text-xl font-black">{learning ? "We learn" : "Your best videos show up"} after your first {MIN_POSTS} posts</h2>
+        <p className="max-w-sm text-sm text-muted">{rows.length} of {MIN_POSTS} posted. Once there are enough views to compare, {learning ? "lessons and best formats" : "this week's numbers and your best formats"} show up here.</p>
       </Card>
-      <WhereTheyLeave posted={posted} />
+      {learning ? <WhereTheyLeave posted={posted} /> : <LearningLocked plan={plan} />}
       </div>
     );
 
   const thisW = rows.filter((r) => r.postedAt >= d.now - WEEK);
   const lastW = rows.filter((r) => r.postedAt < d.now - WEEK && r.postedAt >= d.now - 2 * WEEK);
 
-  const byFormat = Object.entries(Object.groupBy(rows, (r) => r.format))
-    .map(([id, rs]) => ({ id, name: FORMATS.find((f) => f.id === id)?.name ?? id, avg: Math.round(sum(rs ?? [], "views") / (rs?.length ?? 1)), n: rs?.length ?? 0 }))
+  // Object.groupBy is missing in Safari before 17.4.
+  const formats = new Map<string, Row[]>();
+  for (const r of rows) formats.set(r.format, [...(formats.get(r.format) ?? []), r]);
+  const byFormat = [...formats]
+    .map(([id, rs]) => ({ id, name: FORMATS.find((f) => f.id === id)?.name ?? id, avg: Math.round(sum(rs, "views") / rs.length), n: rs.length }))
     .sort((a, b) => b.avg - a.avg);
   const maxAvg = Math.max(...byFormat.map((f) => f.avg), 1);
   const hooks = [...rows].sort((a, b) => b.views - a.views).slice(0, 5);
@@ -149,14 +167,15 @@ export default function WorkingView() {
         </div>
       </section>
 
+      {!learning ? <LearningLocked plan={plan} /> : <>
       <WhereTheyLeave posted={posted} />
 
       <section aria-labelledby="w-learn">
         <h2 id="w-learn" className="mb-3 font-display text-lg font-extrabold">What we learned</h2>
         <ul className="grid gap-4 md:grid-cols-2">
           {lessons.map((l, i) => (
-            <li key={l.id} style={{ "--i": i } as React.CSSProperties} className="anim-item flex flex-col gap-3 rounded-[20px] border border-line bg-surface p-4 shadow-card">
-              <p className="font-semibold leading-snug">{l.title}</p>
+            <li key={l.id} style={{ "--i": i } as React.CSSProperties} className="anim-item flex flex-col gap-3 rounded-[20px] border border-line bg-surface p-4">
+              <p className="wrap-anywhere font-semibold leading-snug">{l.title}</p>
               <p className="text-xs text-muted tabular-nums">from {l.videos} videos</p>
               <div className="flex items-center gap-2 text-xs text-muted">
                 <span>Confidence</span>
@@ -180,6 +199,7 @@ export default function WorkingView() {
         </ul>
         {!lessons.length && <p className="text-sm text-muted">No lessons yet. We write them once your posts have a few days of views.</p>}
       </section>
+      </>}
 
       <div className="grid gap-8 lg:grid-cols-2">
         <section aria-labelledby="w-fmt">
@@ -190,8 +210,8 @@ export default function WorkingView() {
                 <li key={f.id} className="grid grid-cols-[110px_1fr_48px] items-center gap-3 text-sm">
                   <span className="truncate">{f.name}</span>
                   <svg viewBox="0 0 100 8" preserveAspectRatio="none" className="h-2 w-full overflow-hidden rounded-full">
-                    <rect width="100" height="8" fill="rgba(255,255,255,0.08)" />
-                    <rect width={(f.avg / maxAvg) * 100} height="8" fill="rgba(255,255,255,0.7)" />
+                    <rect width="100" height="8" fill="rgba(11,37,64,0.1)" />
+                    <rect width={(f.avg / maxAvg) * 100} height="8" fill="rgba(11,37,64,0.75)" />
                   </svg>
                   <span className="text-right font-semibold tabular-nums">{compact(f.avg)}</span>
                 </li>
@@ -224,12 +244,12 @@ export default function WorkingView() {
         </section>
       </div>
 
-      <section aria-labelledby="w-next">
+      {learning && <section aria-labelledby="w-next">
         <h2 id="w-next" className="mb-3 font-display text-lg font-extrabold">Next batch will try</h2>
         <Card className="flex flex-wrap gap-2 p-4">
-          {tries.length ? tries.map((l) => <Chip key={l.id} className="!whitespace-normal !text-sm !text-text"><FlaskConical size={14} aria-hidden /> {l.experiment || l.title}</Chip>) : <p className="text-sm text-muted">{lessons.length ? <>Nothing yet. Pick &quot;Use more&quot; on a lesson.</> : "New hooks and formats, until we have lessons from your posts."}</p>}
+          {tries.length ? tries.map((l) => <Chip key={l.id} className="min-w-0 wrap-anywhere !whitespace-normal !text-sm !text-text"><FlaskConical size={14} aria-hidden /> {l.experiment || l.title}</Chip>) : <p className="text-sm text-muted">{lessons.length ? <>Nothing yet. Pick &quot;Use more&quot; on a lesson.</> : "New hooks and formats, until we have lessons from your posts."}</p>}
         </Card>
-      </section>
+      </section>}
     </div>
   );
 }

@@ -48,17 +48,17 @@ export default function UserSheet({ user, onClose, onBlocked }: { user: AdminUse
 
   return (
     <div className="fixed inset-0 z-40">
-      <div className={`absolute inset-0 bg-black/50 transition-opacity duration-200 motion-reduce:transition-none ${shown ? "opacity-100" : "opacity-0"}`} onClick={onClose} />
+      <div className={`absolute inset-0 bg-[#0b2540]/50 transition-opacity duration-200 motion-reduce:transition-none ${shown ? "opacity-100" : "opacity-0"}`} onClick={onClose} />
       <div
         ref={ref}
         data-lenis-prevent
         role="dialog"
         aria-modal="true"
         aria-label={`User ${user.email}`}
-        className={`absolute right-0 top-0 h-full w-full max-w-md overflow-y-auto border-l border-line bg-surface p-6 shadow-card transition-transform duration-200 motion-reduce:transition-none ${shown ? "translate-x-0" : "translate-x-full"}`}
+        className={`absolute right-0 top-0 h-full w-full max-w-md overflow-y-auto border-l border-line bg-surface p-6 transition-transform duration-200 motion-reduce:transition-none ${shown ? "translate-x-0" : "translate-x-full"}`}
       >
         <div className="flex items-start justify-between gap-3">
-          <h2 className="break-all text-balance text-lg font-semibold">{user.email}</h2>
+          <h2 className="min-w-0 wrap-anywhere text-balance text-lg font-semibold">{user.email}</h2>
           <button className={btn} onClick={onClose} aria-label="Close"><X size={16} aria-hidden /></button>
         </div>
         <dl className="mt-4 grid grid-cols-2 gap-y-2 text-sm">
@@ -81,14 +81,14 @@ export default function UserSheet({ user, onClose, onBlocked }: { user: AdminUse
           <button className={btn} disabled={!!busy} onClick={() => run("refund", () => refundLastVideo({ userId: user.id }))}>{busy === "refund" ? "Refunding..." : "Refund last video"}</button>
           {confirmBlock ? (
             <>
-              <button className={`${btn} border-red-400/50 text-red-300`} disabled={!!busy} onClick={() => { setConfirmBlock(false); run("block", () => setBlocked({ userId: user.id, blocked: !blocked }), () => onBlocked(!blocked)); }}>Confirm {blocked ? "unblock" : "block"}</button>
+              <button className={`${btn} border-red-400/50 text-red-700`} disabled={!!busy} onClick={() => { setConfirmBlock(false); run("block", () => setBlocked({ userId: user.id, blocked: !blocked }), () => onBlocked(!blocked)); }}>Confirm {blocked ? "unblock" : "block"}</button>
               <button className={btn} onClick={() => setConfirmBlock(false)}>Cancel</button>
             </>
           ) : (
             <button className={btn} disabled={!!busy} onClick={() => setConfirmBlock(true)}>{blocked ? "Unblock" : "Block"}</button>
           )}
         </div>
-        <p role="status" aria-live="polite" className={`mt-3 min-h-5 text-sm ${res && !res.ok ? "text-red-300" : "text-muted"}`}>{res?.message}</p>
+        <p role="status" aria-live="polite" className={`mt-3 min-h-5 text-sm ${res && !res.ok ? "text-red-700" : "text-muted"}`}>{res?.message}</p>
       </div>
     </div>
   );

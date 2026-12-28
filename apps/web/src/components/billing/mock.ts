@@ -16,6 +16,10 @@ export type BillingData = {
   planTotal: number;
   packVideos: number;
   postsPerDay: number;
+  /** yearly and more than a month left: no smaller plan yet */
+  noDown: boolean;
+  /** 18+ already confirmed */
+  adult: boolean;
 };
 
 /** Everything the client needs to open Paddle.js. Price ids and the client token are public by design. */
@@ -37,6 +41,8 @@ export const MOCK_BILLING: BillingData = {
   resumeIn: ["9 Feb", "9 Mar", "9 Apr"],
   planUsed: 12,
   planTotal: 30,
-  packVideos: 8,
-  postsPerDay: 1,
+  packVideos: 0,
+  postsPerDay: 3,
+  noDown: false,
+  adult: true,
 };

@@ -8,7 +8,7 @@ import { createBrowserSupabase } from "@/lib/supabase/client";
 import { cacheKey, clearDashCache } from "./cache";
 import { buildMock, wallClock } from "./mock";
 import {
-  addGameAction, approveVideosAction, editCaptionAction, fetchDashboard, rejectVideoAction, removeGameAction,
+  addGameAction, approveVideosAction, editCaptionAction, fetchDashboard, rejectVideoAction, removeGameAction, removeNoteAction,
   saveSettingsAction, setLessonWeightAction, setSlotsAction, unscheduleAction,
 } from "./server";
 import { assignSlots, formatSlot } from "@bloxreel/shared";
@@ -30,6 +30,9 @@ type Actions = {
   /** returns the new game's id */
   addGame(name: string, placeId: string): Promise<string>;
   removeGame(gameId: string): Promise<void>;
+  /** "Make it again, but...": null when the new version is on its way, else the sentence to show. */
+  revise(videoId: string, wish: string): Promise<string | null>;
+  removeNote(noteId: string): Promise<void>;
   /** quiet = refresh in the background without the loading skeleton. */
   reload(quiet?: boolean): void;
 };
@@ -38,7 +41,7 @@ export type Dashboard = DashboardData & Actions & { status: Status; now: number 
 
 const Ctx = createContext<Dashboard | null>(null);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-type Out = { ok: true } | { ok: false; error: string };
+type Out = { ok: true; notice?: string } | { ok: false; error: string };
 const empty = (): DashboardData => ({
   games: [], videos: [], posts: [], stats: {}, lessons: [], devices: [],
   account: { id: "", email: "", plan: null, videosLeft: 0, freeVideos: 0, packVideos: 0, runwayDays: 0, devicesLinked: 0, socials: [] },
@@ -110,6 +113,7 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
             return false;
           }
           void load.current(true); // swap optimistic ids for the real rows
+          if (r.notice) toast(r.notice);
         }
         if (ok) toast.success(ok);
         return true;
@@ -132,7 +136,7 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
         const slots = assignSlots(existing, vids.length, game.settings, wallClock());
         const tz = game.settings.timezone;
         const msg = vids.length === 1 ? `Scheduled for ${formatSlot(slots[0], tz)}` : `${vids.length} videos scheduled, first ${formatSlot(slots[0], tz)}`;
-        await commit(
+        const done = await commitOk(
           (s) => ({
             ...s,
             videos: s.videos.map((v) => (ids.includes(v.id) ? { ...v, status: "approved", tiktok: tiktok ?? undefined } : v)),
@@ -147,7 +151,7 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
           () => a.approve(ids, tiktok),
           () => approveVideosAction({ videoIds: vids.map((v) => v.id), tiktok }),
         );
-        return slots;
+        return done ? slots : [];
       },
       reject: (id) =>
         commit((s) => ({ ...s, videos: s.videos.map((v) => (v.id === id ? { ...v, status: "rejected" } : v)) }), saved(), () => a.reject(id), () => rejectVideoAction(id)),
@@ -266,6 +270,36 @@ export function DashboardProvider({ children, now: nowProp }: { children: ReactN
           () => a.removeGame(gameId),
           () => removeGameAction(gameId),
         ),
+      async revise(videoId, wish) {
+        if (isDemo) {
+          await sleep(300);
+          const old = ref.current.videos.find((v) => v.id === videoId);
+          if (!old) return "Video not found.";
+          if (ref.current.videos.some((v) => v.parentId === videoId)) return "A new version of this video is already there.";
+          const id = `${videoId}+`;
+          setData((s) => ({
+            ...s,
+            videos: [...s.videos, { ...old, id, parentId: videoId, status: "validating", createdAt: wallClock() }],
+            notes: [{ id: `n-${id}`, text: wish }, ...(s.notes ?? [])],
+            account: old.isTrial ? { ...s.account, freeVideos: Math.max(0, s.account.freeVideos - 1) } : s.account,
+          }));
+          setTimeout(() => setData((s) => ({
+            ...s,
+            videos: s.videos.map((v) => (v.id === id ? { ...v, status: old.isTrial ? "ready" : "awaiting_approval" } : v.id === videoId && !old.isTrial ? { ...v, status: "rejected" } : v)),
+          })), 4000);
+          return null;
+        }
+        const r = await fetch("/api/videos/revise", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ videoId, wish }) }).catch(() => null);
+        if (r?.ok) {
+          await load.current(true);
+          return null;
+        }
+        if (r?.status === 409) void load.current(true); // this tab is out of date
+        const body = (await r?.json().catch(() => null)) as { error?: string } | null;
+        return body?.error ?? "Couldn't reach the server. Your text is still here, so try again.";
+      },
+      removeNote: (noteId) =>
+        commit((s) => ({ ...s, notes: s.notes?.filter((n) => n.id !== noteId) }), null, () => a.removeNote(noteId), () => removeNoteAction(noteId)),
       reload(quiet = false) {
         if (!isDemo) return void load.current(quiet);
         if (quiet) return;

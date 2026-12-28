@@ -50,10 +50,14 @@ export default function TikTokSection({ opts, onChange, handle }: { opts: Tiktok
         <div className="mt-2 flex flex-col gap-2 rounded-[12px] bg-white/[0.04] p-3 text-sm">
           <label className="flex items-center gap-2"><input type="checkbox" checked={c.yourBrand} onChange={(e) => setC({ yourBrand: e.target.checked })} className="size-4" /> Your brand</label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={c.branded} onChange={(e) => setC({ branded: e.target.checked })} className="size-4" /> Branded content</label>
-          {commercialInvalid(opts) && <p role="status" className="text-xs text-amber-300">Pick at least one to continue.</p>}
+          {commercialInvalid(opts) && <p role="status" className="text-xs text-amber-800">Pick at least one to continue.</p>}
         </div>
       )}
-      <p className="mt-3 text-xs text-muted">By posting, you agree to TikTok&apos;s Music Usage Confirmation.</p>
+      <p className="mt-3 text-xs text-muted">
+        By posting, you agree to TikTok&apos;s{" "}
+        {c.on && c.branded && <><a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">Branded Content Policy</a> and{" "}</>}
+        <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">Music Usage Confirmation</a>.
+      </p>
     </section>
   );
 }

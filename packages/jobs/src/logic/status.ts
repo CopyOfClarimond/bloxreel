@@ -1,5 +1,6 @@
 import type { Deps } from "../deps";
-import { markNeedsReconnect, platformErrorKind, sendOnce } from "./common";
+import { markNeedsReconnect, platformErrorKind } from "./common";
+import { cancelAtPlatform, failPost, tellUser } from "./publish";
 
 export const STATUS_MAX_CHECKS = 30; // 1 min apart = 30 min
 
@@ -7,14 +8,13 @@ export type StatusOutcome = { state: "done" | "processing" | "failed" | "skipped
 
 export async function checkPostStatus(d: Deps, postId: string, check: number): Promise<StatusOutcome> {
   const post = await d.db.getPost(postId);
+  if (post?.status === "failed") await tellUser(d, post); // the retry of a run that died before its mail
   if (!d.config.postingEnabled || !post || post.status !== "publishing" || !post.platformPostId) return { state: "skipped" };
   const social = post.socialAccountId ? await d.db.getSocial(post.socialAccountId) : null;
   const adapter = d.platforms[post.platform];
 
   const fail = async (reason: string): Promise<StatusOutcome> => {
-    await d.db.markPost(post.id, { status: "failed", lastError: reason.slice(0, 500) });
-    const user = await d.db.getUser(post.userId);
-    if (user) await sendOnce(d, user.id, user.email, "post_failed", `${post.id}:${post.slotAt}`, { platform: post.platform, title: post.title, error: reason });
+    await failPost(d, post, reason);
     return { state: "failed", reason };
   };
 
@@ -26,11 +26,12 @@ export async function checkPostStatus(d: Deps, postId: string, check: number): P
       return { state: "done" };
     }
     if (r.status === "failed") return fail(r.reason ?? "platform rejected the video");
-    if (check >= STATUS_MAX_CHECKS) return fail("timed out waiting for the platform");
+    if (check >= STATUS_MAX_CHECKS && (await cancelAtPlatform(d, post, post.platformPostId))) return fail("timed out waiting for the platform");
     return { state: "processing" };
   } catch (e) {
     if (platformErrorKind(e) === "auth" && social) await markNeedsReconnect(d, social);
-    if (check >= STATUS_MAX_CHECKS) return fail("timed out waiting for the platform");
+    // Gone at Zernio: it can be given up. Anything else: we do not know, so it stays and is asked again.
+    if (check >= STATUS_MAX_CHECKS && platformErrorKind(e) === "invalid") return fail("timed out waiting for the platform");
     throw e;
   }
 }

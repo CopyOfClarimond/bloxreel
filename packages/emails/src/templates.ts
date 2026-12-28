@@ -10,6 +10,7 @@ import { RenewalReminder, type RenewalReminderProps } from "./templates/renewal_
 import { PaymentFailed, type PaymentFailedProps } from "./templates/payment_failed";
 import { WeeklyReport, type WeeklyReportProps } from "./templates/weekly_report";
 import { SpendAlert, type SpendAlertProps } from "./templates/spend_alert";
+import { CancelFailed, type CancelFailedProps } from "./templates/cancel_failed";
 import { AccountDeleted, type AccountDeletedProps } from "./templates/account_deleted";
 import { ActivationNudge, type ActivationNudgeProps } from "./templates/activation_nudge";
 import { DeletionWarning, type DeletionWarningProps } from "./templates/deletion_warning";
@@ -28,6 +29,7 @@ export type TemplateProps = {
   payment_failed: PaymentFailedProps;
   weekly_report: WeeklyReportProps;
   spend_alert: SpendAlertProps;
+  cancel_failed: CancelFailedProps;
   account_deleted: AccountDeletedProps;
   activation_nudge: ActivationNudgeProps;
   deletion_warning: DeletionWarningProps;
@@ -57,6 +59,7 @@ export const TEMPLATES: { [K in TemplateName]: Entry<TemplateProps[K]> } = {
   payment_failed: { subject: () => "Your payment didn't go through", component: PaymentFailed, category: "transactional" },
   weekly_report: { subject: (p) => `${p.totalViews.toLocaleString("en-US")} views this week`, component: WeeklyReport, category: "transactional" },
   spend_alert: { subject: (p) => `AI spend alert: $${p.spentUsd.toFixed(2)} of $${p.limitUsd.toFixed(2)}`, component: SpendAlert, category: "ops" },
+  cancel_failed: { subject: (p) => `Cancel failed for ${p.count} deleted ${p.count === 1 ? "account" : "accounts"}`, component: CancelFailed, category: "ops" },
   account_deleted: { subject: () => "Your BloxReel account is deleted", component: AccountDeleted, category: "transactional" },
   activation_nudge: { subject: (p) => (p.step === "install" ? "Install the BloxReel desktop app" : "Make your first BloxReel video"), component: ActivationNudge, category: "transactional" },
   deletion_warning: { subject: (p) => `Free videos are deleted on ${p.deleteDate}`, component: DeletionWarning, category: "transactional" },
@@ -76,6 +79,7 @@ export const SAMPLE_PROPS: TemplateProps = {
   payment_failed: { updateCardUrl: "https://example.com/billing/card" },
   weekly_report: { totalViews: 12840, bestVideoTitle: "Boss fight clutch", bestVideoViews: 6120, postsThisWeek: 7, scheduledNextWeek: 7, dashboardUrl: "https://example.com/results" },
   spend_alert: { spentUsd: 41.5, limitUsd: 50, dashboardUrl: "https://example.com/ops/spend" },
+  cancel_failed: { count: 2 },
   account_deleted: { signUpUrl: "https://example.com/signup" },
   activation_nudge: { step: "install", hours: 1, ctaUrl: "https://example.com/download" },
   deletion_warning: { deleteDate: "Dec 20", keepUrl: "https://example.com/app" },

@@ -4,7 +4,7 @@ import { inboxKey, plainVideoError, refundVideo, reserveVideo, watchKey } from "
 
 type Rec = { table: string; op: string; arg?: unknown; filters: Record<string, unknown> };
 // Tiny chainable fake: records writes, answers selects from `rows`.
-function fake(o: { game?: boolean; video?: { id: string; status: string } | null; rpc?: Record<string, { data?: unknown; error?: { message: string } | null }>; freeTries?: number }) {
+function fake(o: { game?: boolean; video?: { id: string; status: string } | null; rpc?: Record<string, { data?: unknown; error?: { message: string } | null }>; freeTries?: number; planned?: number }) {
   const log: Rec[] = [];
   const rpcArgs: any[] = [];
   const db = {
@@ -15,9 +15,10 @@ function fake(o: { game?: boolean; video?: { id: string; status: string } | null
         insert: (arg: unknown) => { rec.op = "insert"; rec.arg = arg; log.push(rec); return Promise.resolve({ error: null }); },
         update: (arg: unknown) => { rec.op = "update"; rec.arg = arg; return b; },
         delete: () => { rec.op = "delete"; return b; },
+        not: () => b,
         eq: (k: string, v: unknown) => { rec.filters[k] = v; return b; },
         maybeSingle: async () => ({ data: table === "games" ? (o.game === false ? null : { id: "g" }) : (o.video ?? null) }),
-        then: (res: (v: unknown) => unknown) => { log.push(rec); return Promise.resolve({ error: null, count: table === "credit_ledger" ? o.freeTries ?? 0 : undefined }).then(res); },
+        then: (res: (v: unknown) => unknown) => { log.push(rec); return Promise.resolve({ error: null, count: table === "credit_ledger" ? o.freeTries ?? 0 : o.planned ?? 0 }).then(res); },
       };
       return b;
     },
@@ -40,28 +41,27 @@ describe("reserveVideo", () => {
   it("403 when blocked", async () => {
     const { db } = fake({ rpc: { reserve_video: { error: { message: "blocked" } } } });
     expect(await reserveVideo(db, "u", "g")).toMatchObject({ ok: false, status: 403 });
+    const revise = fake({ rpc: { reserve_video: { error: { message: "revise_first" } } } });
+    expect(await reserveVideo(revise.db, "u", "g")).toEqual({ ok: false, status: 409, reason: "revise_first" });
+    const making = fake({ rpc: { reserve_video: { error: { message: "still_making" } } } });
+    expect(await reserveVideo(making.db, "u", "g")).toEqual({ ok: false, status: 409, reason: "Your free video is still being made. Give it a few minutes, then try again." });
   });
   it("unknown rpc error throws (becomes a 500, not a silent success)", async () => {
     const { db } = fake({ rpc: { reserve_video: { error: { message: "boom" } } } });
     await expect(reserveVideo(db, "u", "g")).rejects.toThrow(/boom/);
   });
-  it("trial bucket marks the video as trial; only a joined AI intro may set has_ai", async () => {
+  it("trial bucket marks the video as trial", async () => {
     const { db, log } = fake({ rpc: { reserve_video: { data: "trial" } } });
     const r = await reserveVideo(db, "u", "g");
     expect(r).toMatchObject({ ok: true, isTrial: true });
     expect(log.find((x) => x.op === "update")?.arg).toEqual({ is_trial: true });
-    const ai = fake({ rpc: { reserve_video: { data: "plan" } } });
-    await reserveVideo(ai.db, "u", "g");
-    const row = ai.log.find((x) => x.op === "insert")?.arg;
-    expect(row).toMatchObject({ type: "gameplay_highlight", status: "reserved" });
-    expect(row).not.toHaveProperty("has_ai");
   });
 });
 
 describe("free video farming", () => {
-  it("free videos that keep failing stop being free after 7 tries: all three plus four failures", async () => {
-    for (const [freeTries, allowed] of [[6, true], [7, false]] as const) {
-      const f = fake({ freeTries, rpc: { reserve_video: { data: "plan" } } });
+  it("free videos stop after 7 tries that reached a recipe, or 25 tries in all", async () => {
+    for (const [planned, freeTries, allowed] of [[6, 6, true], [7, 7, false], [0, 24, true], [0, 25, false]] as const) {
+      const f = fake({ planned, freeTries, rpc: { reserve_video: { data: "plan" } } });
       await reserveVideo(f.db, "u", "g");
       expect(f.rpcArgs[0]).toMatchObject({ p_allow_trial: allowed });
     }
@@ -89,6 +89,7 @@ describe("watchKey", () => {
   it("a free video never gives its master, a paid one only after the checks", () => {
     expect(watchKey(v)).toBe("P");
     expect(watchKey({ ...v, preview_key: null })).toBeNull();
+    for (const status of ["awaiting_approval", "approved", "posted"]) expect(watchKey({ ...v, status })).toBe("M"); // paid: unlocked
     expect(watchKey({ ...v, is_trial: false })).toBe("M");
     expect(watchKey({ ...v, is_trial: false, status: "validating" })).toBeNull();
   });

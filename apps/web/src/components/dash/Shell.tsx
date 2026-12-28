@@ -42,7 +42,7 @@ function SidebarContent({ onNavigate, onAdd }: { onNavigate?: () => void; onAdd:
     `flex items-center gap-3 rounded-[12px] px-3 py-2 text-sm font-semibold transition-colors duration-150 hover:bg-white/[0.06] ${active ? "bg-white/[0.08] text-text" : "text-muted"}`;
   return (
     <div className="flex min-h-full flex-col gap-4 p-4">
-      <Link href="/app" onClick={onNavigate} className="font-display text-xl font-black tracking-tight">
+      <Link href="/app" replace={!!onNavigate} onClick={onNavigate} className="font-display text-xl font-black tracking-tight">
         BloxReel
       </Link>
       <nav aria-label="Games" className="flex flex-col gap-1">
@@ -52,7 +52,7 @@ function SidebarContent({ onNavigate, onAdd }: { onNavigate?: () => void; onAdd:
           d.games.map((g) => {
             const waiting = d.videos.filter((v) => v.gameId === g.id && v.status === "awaiting_approval").length;
             return (
-              <Link key={g.id} href={`/app/games/${g.id}/approve`} onClick={onNavigate} aria-current={path.startsWith(`/app/games/${g.id}/`) ? "true" : undefined} className={link(path.startsWith(`/app/games/${g.id}/`))}>
+              <Link key={g.id} href={`/app/games/${g.id}/approve`} replace={!!onNavigate} onClick={onNavigate} aria-current={path.startsWith(`/app/games/${g.id}/`) ? "true" : undefined} className={link(path.startsWith(`/app/games/${g.id}/`))}>
                 <span className="w-6 shrink-0 overflow-hidden rounded-[5px] border border-white/15">
                   <VideoThumb id={g.id} hookText={g.name} />
                 </span>
@@ -73,14 +73,14 @@ function SidebarContent({ onNavigate, onAdd }: { onNavigate?: () => void; onAdd:
           { slug: "billing", icon: CreditCard },
           { slug: "devices", icon: Monitor },
         ].map(({ slug, icon: Icon }) => (
-          <Link key={slug} href={`/app/${slug}`} onClick={onNavigate} aria-current={path === `/app/${slug}` ? "page" : undefined} className={link(path === `/app/${slug}`)}>
+          <Link key={slug} href={`/app/${slug}`} replace={!!onNavigate} onClick={onNavigate} aria-current={path === `/app/${slug}` ? "page" : undefined} className={link(path === `/app/${slug}`)}>
             <Icon size={16} aria-hidden /> {SECTIONS[slug]}
           </Link>
         ))}
-        <a href={DOWNLOAD_URL} className={link(false)}>
+        <a href={DOWNLOAD_URL} download className={link(false)}>
           <Download size={16} aria-hidden /> Download app
         </a>
-        <Link href="/app/account" onClick={onNavigate} aria-current={path === "/app/account" ? "page" : undefined} className="mt-2 flex items-center gap-3 rounded-[14px] border border-line p-2.5 transition-colors duration-150 hover:bg-white/[0.06]">
+        <Link href="/app/account" replace={!!onNavigate} onClick={onNavigate} aria-current={path === "/app/account" ? "page" : undefined} className="mt-2 flex items-center gap-3 rounded-[14px] border border-line p-2.5 transition-colors duration-150 hover:bg-white/[0.06]">
           <span aria-hidden className="grid size-9 place-items-center rounded-full bg-white/10 font-display text-sm font-black">{(d.account.email[0] ?? "").toUpperCase()}</span>
           <span className="min-w-0 text-xs">
             <span className="sr-only">Account and sign out. </span>
@@ -149,13 +149,13 @@ export default function Shell({ children }: { children: ReactNode }) {
         <SidebarContent onAdd={() => setAdding(true)} />
       </aside>
       <div className="md:pl-[264px]">
-        {isDemo && <div role="region" aria-label="Demo notice" className="bg-amber-400/15 px-4 py-2 text-center text-sm font-medium text-amber-200">Demo mode: sample data, nothing is saved.</div>}
-        <header className="sticky top-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-bg/85 px-4 py-3 backdrop-blur md:px-8">
+        {isDemo && <div role="region" aria-label="Demo notice" className="bg-amber-400/15 px-4 py-2 text-center text-sm font-medium text-amber-800">Demo mode: sample data, nothing is saved.</div>}
+        <header className="sticky top-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:gap-x-3 border-b border-line bg-bg/85 px-4 py-3 backdrop-blur md:px-8">
           <button type="button" aria-label="Open menu" onClick={() => setDrawer(true)} className="btn btn-quiet size-10 !p-0 md:!hidden">
             <MenuIcon size={18} aria-hidden />
           </button>
-          <h1 className="mr-auto font-display text-xl font-extrabold tracking-tight md:text-2xl">{titleFor(path)}</h1>
-          {d.status === "loading" ? <Skeleton className="h-9 w-40" /> : (<>
+          <h1 className="mr-auto font-display text-xl font-extrabold tracking-tight max-sm:min-w-0 max-sm:flex-1 max-sm:basis-32 max-sm:truncate max-sm:!text-nowrap max-sm:text-lg md:text-2xl">{titleFor(path)}</h1>
+          {status === "loading" ? <Skeleton className="h-9 w-40" /> : status === "ready" && (<>
           {left === 0 ? (
             <Link href="/app/upgrade" className="btn btn-block btn-sm">
               <Clapperboard size={16} aria-hidden /> Get videos to film
@@ -172,8 +172,8 @@ export default function Shell({ children }: { children: ReactNode }) {
           <span className="flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1.5 text-sm font-semibold">
             <Odometer value={left} /> <span className="text-muted">{free && d.account.freeVideos === left ? "free " : ""}{left === 1 ? "video left" : "videos left"}</span>
           </span>
-          {!free && <span className={`rounded-full border px-3 py-1.5 text-sm font-semibold tabular-nums ${low ? "border-amber-400/40 bg-amber-400/10 text-amber-300" : "border-line bg-surface text-muted"}`}>
-            {d.account.runwayDays} days of posts left
+          {!free && <span className={`rounded-full border px-3 py-1.5 text-sm font-semibold tabular-nums ${low ? "border-amber-400/40 bg-amber-400/10 text-amber-800" : "border-line bg-surface text-muted"}`}>
+            {d.account.runwayDays} {d.account.runwayDays === 1 ? "day" : "days"} of videos left
           </span>}
           </>)}
         </header>
@@ -198,7 +198,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       )}
       {adding && <AddGame onClose={() => setAdding(false)} />}
       <Toaster
-        theme="dark" position={mobile ? "top-center" : "bottom-right"} closeButton
+        theme="light" position={mobile ? "top-center" : "bottom-right"} closeButton
         style={{ "--normal-bg": "var(--surface)", "--normal-text": "var(--text)", "--normal-border": "var(--line)" } as React.CSSProperties}
       />
     </div>

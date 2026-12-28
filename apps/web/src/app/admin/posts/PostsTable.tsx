@@ -34,12 +34,12 @@ export default function PostsTable({ posts }: { posts: FailedPost[] }) {
             {rows.map((p) => (
               <tr key={p.id}>
                 <td className="px-4 py-3">{p.platform}</td>
-                <td className="px-4 py-3 text-muted">{p.user}</td>
-                <td className="px-4 py-3">{p.error}</td>
+                <td className="min-w-[14ch] wrap-anywhere px-4 py-3 text-muted">{p.user}</td>
+                <td className="min-w-[14ch] wrap-anywhere px-4 py-3">{p.error}</td>
                 <td className="px-4 py-3 tabular-nums text-muted">{fmtTime(p.time)}</td>
                 <td className="px-4 py-3 text-right">
                   <button className={btn} disabled={!!busy || res[p.id]?.ok} onClick={() => retry(p.id)}>{busy === p.id ? "Retrying..." : res[p.id]?.ok ? res[p.id].message : "Retry"}</button>
-                  {res[p.id] && !res[p.id].ok && <p role="alert" className="mt-1 text-xs text-red-300">{res[p.id].message}</p>}
+                  {res[p.id] && !res[p.id].ok && <p role="alert" className="mt-1 text-xs text-red-700">{res[p.id].message}</p>}
                 </td>
               </tr>
             ))}

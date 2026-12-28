@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 import { Environment, Paddle } from "@paddle/paddle-node-sdk";
 import { PLAN_IDS, PLANS, type PlanId } from "@bloxreel/shared";
 import { serverEnv } from "@/lib/env";
@@ -101,6 +102,9 @@ export async function processPaddleEvent(db: Db, evt: PaddleEvt): Promise<Paddle
   return outcome;
 }
 
+/** More than a month of a yearly period is left (or no end date is known). */
+export const yearlyLocked = (end: string | null | undefined): boolean => !end || Date.parse(end) - Date.now() > 31 * 86_400_000;
+
 /** n months later, on the last day of a shorter month (Jan 31 -> Feb 28), like Postgres' interval '1 month'. */
 export function addMonth(isoTime: string, n = 1): string {
   const d = new Date(isoTime);
@@ -172,6 +176,11 @@ async function handle(db: Db, evt: PaddleEvt): Promise<PaddleOutcome> {
     if (!(await update())) {
       const { error } = await db.from("subscriptions").insert(row);
       if (error && error.code !== "23505") throw new Error(`subscriptions insert: ${error.message}`);
+      // A new subscription next to a live one: charged twice. Only an alarm, a failed read must not lose the event.
+      if (!error && row.status !== "canceled") {
+        const { data: other } = await db.from("subscriptions").select("id").eq("user_id", userId).in("status", ["active", "past_due", "paused"]).neq("paddle_subscription_id", d.id).limit(1);
+        if (other?.length) Sentry.captureMessage(`user ${userId} has a second live subscription (${d.id})`);
+      }
       if (error && !(await update())) return "stale"; // the row is newer; or it was made this moment by an older event and is updated now
     }
     if (d.customerId) await db.from("profiles").update({ paddle_customer_id: d.customerId }).eq("id", userId).is("paddle_customer_id", null);
@@ -192,6 +201,7 @@ async function handle(db: Db, evt: PaddleEvt): Promise<PaddleOutcome> {
         const { error } = await db.rpc("grant_credits", { p_user: userId, p_n: price.videos * (it.quantity ?? 1), p_bucket: "pack", p_ref: i ? `${ref}:${i}` : ref, p_expires: null });
         if (error) throw new Error(`grant_credits: ${error.message}`);
       } else if (price?.kind === "sub") {
+        if (d.origin === "subscription_payment_method_change") continue; // a $0 payment for saving a new card, not a new month
         // Switching plans mid-month is a small prorated payment, not a new month. The old plan can be on it too, as a credit.
         if (d.origin === "subscription_update") {
           if (!bigger || PLANS[price.plan].videosPerMonth > PLANS[bigger].videosPerMonth) bigger = price.plan;
@@ -225,7 +235,11 @@ async function handle(db: Db, evt: PaddleEvt): Promise<PaddleOutcome> {
 
   // Money went back (BACKEND §10): the unused videos of that payment go too. Partial refunds are left to the owner.
   if (t === "adjustment.created" || t === "adjustment.updated") {
-    if (d.status !== "approved" || d.type !== "full" || !["refund", "chargeback"].includes(d.action ?? "") || !d.transactionId) return "ignored";
+    const handled = d.status === "approved" && d.type === "full" && ["refund", "chargeback"].includes(d.action ?? "") && !!d.transactionId;
+    // Money going back that the code leaves alone needs a person; a chargeback always does. Ids only.
+    if (/^chargeback/.test(d.action ?? "") || (!handled && d.action === "refund"))
+      Sentry.captureMessage(`paddle ${d.action} (${d.type}, ${d.status}): adjustment ${d.id}, transaction ${d.transactionId}`);
+    if (!handled || !d.transactionId) return "ignored";
     const { error } = await db.from("billing_events").insert({ event_id: `refunded:${d.transactionId}`, type: "refund_marker", occurred_at: evt.occurredAt });
     if (error && error.code !== "23505") throw new Error(`refund marker: ${error.message}`);
     await revoke(db, d.transactionId, evt.occurredAt, d.subscriptionId);

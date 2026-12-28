@@ -114,7 +114,7 @@ describe("on the full schema", () => {
       await svc("select grant_credits($1,10,'pack','paddle:p',null)", [u]);
       expect(await room()).toBe(3);
       await subscribe("cheap");
-      for (const [plan, cap] of [["cheap", 3], ["pro", 8], ["studio", 16]] as const) {
+      for (const [plan, cap] of ["cheap", "pro", "studio"].map((x) => [x, AI_CAPS_USD[x as "cheap"]] as const)) {
         await svc("update subscriptions set plan = $1", [plan]);
         expect(await room()).toBe(cap);
       }
@@ -124,16 +124,27 @@ describe("on the full schema", () => {
     it("the month starts on the billing day, when the videos arrive", async () => {
       await subscribe("cheap", "2 days");
       await spend(2.9, "3 days");
-      expect(await room()).toBe(3);
+      expect(await room()).toBe(AI_CAPS_USD.cheap);
       await spend(1, "1 day");
-      expect(await room()).toBe(2);
+      expect(await room()).toBe(AI_CAPS_USD.cheap - 1);
+    });
+    it("a used pack video adds its share, a refunded one takes it back", async () => {
+      await subscribe("cheap");
+      await svc("select grant_credits($1,10,'pack','paddle:p',null)", [u]);
+      expect(await room()).toBe(AI_CAPS_USD.cheap);
+      const grant = (await one("select id from credit_ledger where ref = 'paddle:p'")).id;
+      const entry = (delta: number) => svc("insert into credit_ledger(user_id, delta, bucket, reason, ref, grant_id) values ($1,$2,'pack','x',gen_random_uuid()::text,$3)", [u, delta, grant]);
+      await entry(-1); await entry(-1);
+      expect(await room()).toBeCloseTo(AI_CAPS_USD.cheap + 2 * AI_CAPS_USD.pack);
+      await entry(1);
+      expect(await room()).toBeCloseTo(AI_CAPS_USD.cheap + AI_CAPS_USD.pack);
     });
     it("stops at the video's cap and at the plan's cap", async () => {
       await subscribe("cheap");
       const v = await video(await newGame(db, u), "recording");
       expect(Number((await hold(v))[0]!.left_usd)).toBe(0.25);
       expect(Number((await hold(v))[0]!.left_usd)).toBeCloseTo(0.15);
-      await spend(2.75);
+      await spend(AI_CAPS_USD.cheap - 0.25);
       expect(Number((await hold(v))[0]!.left_usd)).toBeCloseTo(0.05);
       expect(await hold(v)).toEqual([]);
       await svc("update subscriptions set plan = 'pro'");

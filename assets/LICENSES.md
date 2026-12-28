@@ -22,6 +22,17 @@ All music is CC0 (public domain dedication) per the OpenGameArt.org page of each
 ## Font
 - fonts/font.ttf - Montserrat Black, https://github.com/JulietaUla/Montserrat (fonts/ttf/Montserrat-Black.ttf) - SIL OFL 1.1, text in fonts/OFL.txt. (google/fonts ships only the variable font, whose default weight is Thin, so the static Black is used.)
 
+- fonts/caption.ttf - TikTok Sans, a fixed Bold cut (opsz 12, wght 700) of the variable font in https://github.com/google/fonts/tree/main/ofl/tiktoksans - SIL OFL 1.1, text in fonts/caption-OFL.txt.
+
+## Emoji and bubbles
+- emoji/*.png - Noto Emoji, 2D/png/128 of https://github.com/googlefonts/noto-emoji - SIL OFL 1.1 (its LICENSE file, checked 2026-12-23).
+- bubble/*.png - drawn by us.
+
+## Voice (runs on our own computer, not inside the app)
+- Qwen3-TTS-12Hz-1.7B-VoiceDesign (Apache 2.0), through qwen-tts (Apache 2.0). faster-whisper (MIT) finds the lines.
+- fonts/comic.ttf - Luckiest Guy by Astigmatic (Apache 2.0, text in fonts/comic-LICENSE.txt) - https://github.com/google/fonts/tree/main/apache/luckiestguy
+- talk/*.png (arrows, name tag) - drawn by us
+
 ## SFX
 Real recordings, all CC0 (licence field on each OpenGameArt page checked 2026-12-18). Trimmed, peak-normalised to -1 dB, 44.1 kHz stereo wav. Replaced our earlier synthesised set, which sounded fake.
 - sfx/boom.wav - explosion.wav by TinyWorlds - https://opengameart.org/content/explosion-0 - CC0

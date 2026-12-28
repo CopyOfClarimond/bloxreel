@@ -65,8 +65,8 @@ export interface LearnDeps {
 // ---------- recipe -> what was on screen when ----------
 /** Read loosely: saved videos keep version 1, new ones are version 2, and an odd one must not stop the study. */
 type AnyRecipe = Partial<{
-  /** Seconds of intro in front of everything else, and what it is when it is not an AI intro. */
-  introS: number; introName: "intro title";
+  /** Seconds of intro title in front of everything else. */
+  introS: number;
   version: number; format: string; hookText: string; lengthS: number; premise: { text?: string }; story: unknown;
   shots: { startS: number; endS: number; speed?: number; freezeEndS?: number }[];
   captions: { text: string; atS: number }[];
@@ -99,7 +99,7 @@ export function timeline(recipe: unknown): Timeline {
     t = endS;
   });
   if (v2) return { shots, lines: [
-    ...(lead ? [{ startS: 0, endS: lead, text: "", role: r.introName ?? "AI intro" }] : []),
+    ...(lead ? [{ startS: 0, endS: lead, text: "", role: "intro title" }] : []),
     ...(r.lines ?? []).map((l) => ({ startS: lead + l.atS, endS: lead + l.atS + l.durS, text: l.text, role: l.role })),
   ] };
   const caps = [...(r.captions ?? [])].sort((a, b) => a.atS - b.atS);
@@ -124,7 +124,7 @@ function seen(tl: Timeline, fromS: number, toS: number): { onScreen: string; cau
   const lineText = !line ? "no line" : line.text ? `line ${tl.lines.indexOf(line) + 1} '${line.text}' (${line.role})` : `the ${line.role}`;
   return {
     onScreen: shotText ? `${lineText}, ${shotText}` : lineText,
-    cause: line ? (line.role === "hook" || line.role === "end card" || line.role === "AI intro" || line.role === "intro title" ? `the ${line.role}` : `the "${line.role}" line`)
+    cause: line ? (line.role === "hook" || line.role === "end card" || line.role === "intro title" ? `the ${line.role}` : `the "${line.role}" line`)
       : frozen ? "a frozen shot" : shot && shot.speed > 1 ? "a sped-up shot" : "a shot with no line",
   };
 }

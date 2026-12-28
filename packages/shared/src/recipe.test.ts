@@ -19,6 +19,14 @@ describe("parseRecipe", () => {
     expect(r.shots[0]!.speed).toBe(1);
     expect(r.shots.map(shownS)).toEqual([6, 3, 5]);
   });
+  it("the name tag passes the word guard", () => {
+    const tag = (nameTag: string) => parseRecipe({ ...valid, ending: { nameTag } }).ending.nameTag;
+    expect([tag("Free Robux"), tag("Paper.io")]).toEqual(["", "Paper.io"]);
+  });
+  it("takes a shape, and an old recipe without one still parses", () => {
+    expect(parseRecipe(valid).shape).toBeUndefined();
+    expect(parseRecipe(JSON.parse(JSON.stringify(parseRecipe({ ...valid, shape: "legend" })))).shape).toBe("legend");
+  });
   it("a version 1 row fails cleanly and its format still has a label", () => {
     const v1 = { version: 1, format: "wait-for-it", hookId: "h061", hookText: "Watch", lengthS: 20, shots: [{ clipId: "a", startS: 0, endS: 4 }], captions: [], endCard: { gameName: "G", cta: "Play" } };
     expect(() => parseRecipe(v1)).toThrow(ZodError);

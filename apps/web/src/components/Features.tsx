@@ -50,7 +50,7 @@ function VisPlatforms() {
   return (
     <div className="flex gap-4">
       {[siTiktok, siYoutubeshorts, siInstagram].map((s) => (
-        <svg key={s.slug} className="feat-plat" viewBox="0 0 24 24" width={22} height={22} fill="#fff" fillOpacity={0.7} role="img" aria-label={s.title}>
+        <svg key={s.slug} className="feat-plat text-white" viewBox="0 0 24 24" width={22} height={22} fill="currentColor" fillOpacity={0.7} role="img" aria-label={s.title}>
           <path d={s.path} />
         </svg>
       ))}
@@ -61,7 +61,7 @@ function VisPlatforms() {
 function VisToggle() {
   return (
     <div className="feat-track h-[26px] w-[44px] rounded-full bg-white p-[3px]">
-      <span className="feat-knob block h-5 w-5 rounded-full bg-[#0A0A0A]" />
+      <span className="feat-knob block h-5 w-5 rounded-full bg-black" />
     </div>
   );
 }
@@ -79,12 +79,12 @@ function VisBars() {
 }
 
 const CARDS: { Icon: LucideIcon; title: string; text: string; Vis: () => React.ReactElement }[] = [
-  { Icon: Link2, title: "Connect once", text: "Open Studio, click connect. That's the setup.", Vis: VisConnect },
+  { Icon: Link2, title: "Connect once", text: "Add your game, link the app, open Studio. That's the setup.", Vis: VisConnect },
   { Icon: Video, title: "Films real gameplay", text: "Your actual game, played and filmed. No stock footage.", Vis: VisRec },
   { Icon: Scissors, title: "Edits like a pro", text: "Cuts, zooms, captions and music, with a clear first line.", Vis: VisTimeline },
   { Icon: Share2, title: "Posts everywhere", text: "TikTok, YouTube Shorts and Reels. Captions written for each.", Vis: VisPlatforms },
   { Icon: Power, title: "Autopilot or approve", text: "Check every video, or let it post on its own.", Vis: VisToggle },
-  { Icon: TrendingUp, title: "Learns what works", text: "It studies how every video did and plans the next batch around it.", Vis: VisBars },
+  { Icon: TrendingUp, title: "Learns what works", text: "On Pro and Studio it studies how every video did and plans the next batch around it.", Vis: VisBars },
 ];
 
 function Card({ Icon, title, text, Vis }: (typeof CARDS)[number]) {
@@ -98,8 +98,6 @@ function Card({ Icon, title, text, Vis }: (typeof CARDS)[number]) {
     const r = el.getBoundingClientRect();
     const px = (e.clientX - r.left) / r.width;
     const py = (e.clientY - r.top) / r.height;
-    el.style.setProperty("--mx", `${e.clientX - r.left}px`);
-    el.style.setProperty("--my", `${e.clientY - r.top}px`);
     q.current ??= {
       rx: gsap.quickTo(el, "rotationX", { duration: 0.5, ease: "power3" }),
       ry: gsap.quickTo(el, "rotationY", { duration: 0.5, ease: "power3" }),
@@ -119,14 +117,9 @@ function Card({ Icon, title, text, Vis }: (typeof CARDS)[number]) {
           ref={ref}
           onPointerMove={move}
           onPointerLeave={leave}
-          className="group relative flex h-full min-h-[240px] flex-col overflow-hidden rounded-[22px] border border-line bg-surface p-6 shadow-card"
+          className="relative flex h-full min-h-[240px] flex-col overflow-hidden rounded-[28px] bg-[#e6f4ff] p-6"
           style={{ transformStyle: "preserve-3d" }}
         >
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
-            style={{ background: "radial-gradient(240px circle at var(--mx,50%) var(--my,50%), rgba(255,255,255,.06), transparent)" }}
-          />
           <span className="relative flex h-10 w-10 items-center justify-center rounded-[12px] bg-white/[.06]">
             <Icon size={20} className="text-white" />
           </span>
@@ -211,8 +204,8 @@ export default function Features() {
             gsap.set(one(".feat-knob"), { x: 18 });
             gsap
               .timeline({ scrollTrigger: st })
-              .fromTo(one(".feat-track"), { backgroundColor: "rgba(255,255,255,.2)" }, { backgroundColor: "#fff", duration: 0.3 }, 0.3)
-              .fromTo(one(".feat-knob"), { x: 0, backgroundColor: "#fff" }, { x: 18, backgroundColor: "#0A0A0A", duration: 0.3, ease: "back.out(1.5)" }, 0.3);
+              .fromTo(one(".feat-track"), { backgroundColor: "rgba(11,37,64,.2)" }, { backgroundColor: "var(--color-white)", duration: 0.3 }, 0.3)
+              .fromTo(one(".feat-knob"), { x: 0, backgroundColor: "var(--color-white)" }, { x: 18, backgroundColor: "var(--color-black)", duration: 0.3, ease: "back.out(1.5)" }, 0.3);
           } else {
             gsap
               .timeline({ scrollTrigger: st })

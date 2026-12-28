@@ -1,6 +1,6 @@
 import type { PublishOpts } from "@bloxreel/platforms";
 import type { Deps, PostRow } from "../deps";
-import { MIN, dayKey, markNeedsReconnect, platformErrorKind, sendOnce } from "./common";
+import { DAY, MIN, dayKey, markNeedsReconnect, platformErrorKind, sendOnce } from "./common";
 import { STATUS_MAX_CHECKS, checkPostStatus } from "./status";
 
 export type PublishOutcome =
@@ -15,9 +15,62 @@ const VIDEO_URL_TTL_S = 24 * 3600;
 
 export async function failPost(d: Deps, post: PostRow, error: string): Promise<void> {
   await d.db.markPost(post.id, { status: "failed", lastError: error.slice(0, 500) });
+  await tellUser(d, { ...post, status: "failed", lastError: error });
+}
+
+/** The mail about a post that did not go out. Safe to call again: it is sent once. */
+export async function tellUser(d: Deps, post: PostRow): Promise<void> {
+  if (post.lastError === "social account disconnected") return; // the user did that
   const user = await d.db.getUser(post.userId);
-  // slotAt in the ref: a post the user tried again (new slot) and that fails again is news.
-  if (user) await sendOnce(d, user.id, user.email, "post_failed", `${post.id}:${post.slotAt}`, { platform: post.platform, title: post.title, error });
+  if (!user || user.blockedAt) return;
+  if (post.status === "failed") {
+    // slotAt in the ref: a post the user tried again (new slot) and that fails again is news.
+    await sendOnce(d, user.id, user.email, "post_failed", `${post.id}:${post.slotAt}`, { platform: post.platform, title: post.title, error: post.lastError ?? "" });
+  } else if (post.status === "needs_reconnect") {
+    const social = post.socialAccountId ? await d.db.getSocial(post.socialAccountId) : null;
+    const about = social?.id ?? post.platform;
+    if (await d.db.emailSentSince(user.id, "reconnect_needed", `${about}:`, d.now() - 2 * DAY)) return;
+    await sendOnce(d, user.id, user.email, "reconnect_needed", `${about}:${dayKey(d.now())}`, { platform: post.platform, handle: social?.handle ?? null });
+  }
+}
+
+/** Hourly: whoever was not told about a post of the last day (the run died between the mark and the mail). */
+export async function tellMissed(d: Deps): Promise<number> {
+  const posts = await d.db.listFailedPosts(d.now() - DAY);
+  for (const p of posts) {
+    await tellUser(d, p).catch((e: unknown) => d.logger.warn("post mail failed", { postId: p.id, error: e instanceof Error ? e.message : String(e) }));
+  }
+  return posts.length;
+}
+
+/** What Zernio holds for a post whose answer never came. It throws when that cannot be asked: then nothing is sent again or given up. */
+const ask = (d: Deps, post: PostRow) =>
+  d.platforms[post.platform].find(`bloxreel-post-${post.id}`).catch((e: unknown) => {
+    throw platformErrorKind(e) === "auth" ? e : new Error(`could not ask the platform: ${e instanceof Error ? e.message : String(e)}`);
+  });
+
+/** Takes a post back from Zernio before it counts as failed. false = it could not: it stays 'publishing' and is never sent again. */
+export async function cancelAtPlatform(d: Deps, post: PostRow, platformPostId: string): Promise<boolean> {
+  try {
+    await d.platforms[post.platform].cancel(platformPostId);
+    return true;
+  } catch (e) {
+    d.logger.warn("post could not be cancelled", { postId: post.id, error: e instanceof Error ? e.message : String(e) });
+    await d.db.markPost(post.id, { platformPostId, lastError: "still waiting at the platform" });
+    return false;
+  }
+}
+
+/** A post without an answer that ran out of tries: what Zernio says decides. */
+async function giveUpUnsent(d: Deps, post: PostRow, error: string): Promise<void> {
+  const held = await ask(d, post);
+  if (held?.status === "published") {
+    await d.db.markPost(post.id, { platformPostId: held.platformPostId, status: "published" });
+    await d.db.markVideo(post.videoId, { status: "posted" });
+    return;
+  }
+  if (held?.status === "processing" && !(await cancelAtPlatform(d, post, held.platformPostId))) return;
+  await failPost(d, post, error);
 }
 
 /** The approve screen stores its toggles ({ comments, duet, stitch, commercial }); the platform adapter wants the opposite flags. */
@@ -39,7 +92,12 @@ export async function publishPost(d: Deps, postId: string, runId: string): Promi
   if ((await d.db.getKillSwitch()) === "all") return { state: "skipped", reason: "kill_switch" };
 
   // From here the post is ours: a second run, an unschedule or a moved slot can no longer get in between.
-  if (!(await d.db.claimPost(postId, runId))) return { state: "skipped", reason: "not due or already running" };
+  if (!(await d.db.claimPost(postId, runId))) {
+    // A run that marked the post and died before its mail: its retry sends it.
+    const left = await d.db.getPost(postId);
+    if (left) await tellUser(d, left);
+    return { state: "skipped", reason: "not due or already running" };
+  }
   const post = (await d.db.getPost(postId))!;
 
   const user = await d.db.getUser(post.userId);
@@ -78,6 +136,18 @@ export async function publishPost(d: Deps, postId: string, runId: string): Promi
       }
       if (s.status === "processing") return { state: "processing", platformPostId: id };
       retryOf = `-${id}`;
+    } else if (post.attempts > 1) {
+      const held = await ask(d, post);
+      if (held?.status === "published") {
+        await d.db.markPost(post.id, { platformPostId: held.platformPostId, status: "published" });
+        await d.db.markVideo(video.id, { status: "posted" });
+        return { state: "published", platformPostId: held.platformPostId };
+      }
+      if (held?.status === "processing") {
+        await d.db.markPost(post.id, { platformPostId: held.platformPostId });
+        return { state: "processing", platformPostId: held.platformPostId };
+      }
+      if (held) retryOf = `-${held.platformPostId}`;
     }
     const head = await d.storage.headObject(video.masterKey);
     if (!head) throw Object.assign(new Error("master missing in storage"), { name: "PlatformError", kind: "invalid" });
@@ -89,7 +159,7 @@ export async function publishPost(d: Deps, postId: string, runId: string): Promi
         title: post.title || (post.caption ?? "").slice(0, 100), // YouTube refuses an empty title
         description: post.caption ?? undefined,
         tags: post.hashtags,
-        isAi: video.hasAi,
+        isAi: !!(video.recipe as { spoken?: unknown } | null)?.spoken, // a made voice is AI content too
       },
       opts: toPublishOpts(post.platformOpts),
       // Same key on every retry of this post, so a lost response never double-posts. A new key only after a confirmed failure.
@@ -122,14 +192,14 @@ export async function publishPost(d: Deps, postId: string, runId: string): Promi
   }
 }
 
-/** Trigger onFailure: retries are spent. Never lose the post: mark failed and tell the user. */
+const MAX_ATTEMPTS = 9; // 3 runs of 3 tries
+
+/** Trigger onFailure: one run's retries are spent. Below MAX_ATTEMPTS recoverPosts queues it again (a platform outage must not kill the post); after that mark failed and tell the user. */
 export async function publishRetriesExhausted(d: Deps, postId: string, error: string): Promise<void> {
   const post = await d.db.getPost(postId);
   // Already handed to the platform: recoverPosts asks for the real result. Still 'scheduled': never tried, the dispatcher sends it again.
-  if (post?.status === "publishing" && !post.platformPostId) await failPost(d, post, error);
+  if (post?.status === "publishing" && !post.platformPostId && post.attempts >= MAX_ATTEMPTS) await giveUpUnsent(d, post, error);
 }
-
-const MAX_ATTEMPTS = 9; // 3 runs of 3 tries
 
 /** Hourly: posts whose run or status check died would stay in 'publishing' forever. */
 export async function recoverPosts(d: Deps): Promise<number> {
@@ -138,7 +208,7 @@ export async function recoverPosts(d: Deps): Promise<number> {
   for (const p of stuck) {
     try {
       if (p.platformPostId) await checkPostStatus(d, p.id, STATUS_MAX_CHECKS);
-      else if (p.attempts >= MAX_ATTEMPTS) await failPost(d, p, p.lastError ?? "Posting did not finish");
+      else if (p.attempts >= MAX_ATTEMPTS) await giveUpUnsent(d, p, p.lastError ?? "Posting did not finish");
       else await d.db.markPost(p.id, { status: "scheduled" });
     } catch (e) {
       d.logger.warn("recover post failed", { postId: p.id, error: e instanceof Error ? e.message : String(e) });

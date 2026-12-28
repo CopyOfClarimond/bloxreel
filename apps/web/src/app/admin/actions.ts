@@ -35,10 +35,17 @@ export async function refundLastVideo(input: unknown): Promise<Result> {
   if (!p.success) return { ok: false, message: "Bad request" };
   const { userId } = p.data;
   return run("admin.refund", userId, {}, async (db) => {
-    const { data } = await db.from("videos").select("id").eq("user_id", userId).not("status", "in", "(refunded,rejected)").order("created_at", { ascending: false }).limit(1).maybeSingle();
+    // Only a video that cost a credit: a paid new version has no 'video:<id>' row. shortcut: the last 100 charges, plenty for "the last one".
+    const { data: rows } = await db.from("credit_ledger").select("ref").eq("user_id", userId).or("ref.like.video:%,ref.like.refund:%").order("id", { ascending: false }).limit(200);
+    const refs = (rows ?? []).map((r) => String(r.ref).split(":"));
+    const back = new Set(refs.filter(([k]) => k === "refund").map(([, id]) => id));
+    const ids = refs.flatMap(([k, id]) => (k === "video" && !back.has(id) ? [id!] : []));
+    const { data } = ids.length
+      ? await db.from("videos").select("id").eq("user_id", userId).in("id", ids).neq("status", "refunded").order("created_at", { ascending: false }).limit(1).maybeSingle()
+      : { data: null };
     if (!data) return "No video to refund";
-    const { error } = await db.rpc("refund_video", { p_video: data.id });
-    return error?.message ?? null;
+    const { data: refunded, error } = await db.rpc("refund_video", { p_video: data.id });
+    return error?.message ?? (refunded === false ? "Already refunded" : null);
   });
 }
 
@@ -47,7 +54,7 @@ export async function setBlocked(input: unknown): Promise<Result> {
   if (!p.success) return { ok: false, message: "Bad request" };
   const { userId, blocked } = p.data;
   return run(blocked ? "admin.block" : "admin.unblock", userId, {}, async (db) => {
-    const { error } = await db.from("profiles").update({ blocked_at: blocked ? new Date().toISOString() : null }).eq("id", userId);
+    const { error } = await db.from("profiles").update(blocked ? { blocked_at: new Date().toISOString() } : { blocked_at: null, upload_strikes: 0 }).eq("id", userId);
     return error?.message ?? null;
   });
 }

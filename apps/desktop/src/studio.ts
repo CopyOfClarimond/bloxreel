@@ -1,4 +1,5 @@
 // Pure logic (no Tauri imports) so vitest can run it.
+import type { FilmedPlan } from "@bloxreel/shared";
 
 /** studioId: the exact open Studio to film (test mode). */
 export type GameRef = { id: string; name: string; placeId: number | null; universeId: number; studioId?: string };
@@ -12,7 +13,13 @@ export class WrongPlaceError extends Error {
   }
 }
 
-export const NO_STUDIO = "Open your game in Roblox Studio first.";
+/** Studio runs but lists nothing: we cannot tell "no place open" from "MCP switched off", so both are said. */
+export const NO_STUDIO = "Studio shows no open game. Open your game in Studio. If it is already open, turn on Studio MCP: Assistant, the ... menu, Manage MCP Servers.";
+/** How media.rs starts its sentence for a blocked ffmpeg or ffprobe; it goes to the screen whole. */
+export const BLOCKED = "Your antivirus or Windows blocked ";
+export const isBlocked = (s: string) => s.startsWith(BLOCKED) || s.startsWith("Your Mac blocked ");
+export const STUDIO_GONE = "The Studio window you were filming is closed. Open your game again, then press the button once more.";
+export const BLIND = "Studio's window is minimized, so Roblox draws nothing. Open the window and leave it open. No video was used up.";
 export const PLAY_MODE = "Stop the play test in Studio first, then try again.";
 export const DISK_FULL = "Your disk is almost full. Free up at least 5 GB and try again.";
 export const NO_CHARACTER = "Your character never spawned. Make sure pressing Play in Studio drops you into the game, then try again.";
@@ -23,6 +30,8 @@ export function pickStudio(text: string, game: { name: string; placeId: number |
   try { studios = (JSON.parse(text) as { studios?: StudioInfo[] }).studios ?? []; } catch { /* not JSON: treated as none */ }
   studios = studios.filter((s) => s && typeof s.id === "string");
   if (!studios.length) throw new Error(NO_STUDIO);
+  // The chosen one was closed: never film another one in its place.
+  if (game.studioId && !studios.some((s) => s.id === game.studioId)) throw new Error(STUDIO_GONE);
   const hit = (game.studioId ? studios.find((s) => s.id === game.studioId) : undefined)
     ?? (game.universeId ? studios.find((s) => s.universeId === game.universeId) : undefined)
     ?? (game.placeId ? studios.find((s) => s.placeId === game.placeId) : undefined)
@@ -113,10 +122,12 @@ export const recipeFacts = (facts: Fact[], seconds: number) => ({
 // ---- recipe body size ----
 export type Frame = { momentId: string; jpegs: string[]; score: number };
 /** Body under maxBytes: first drop every third jpeg, then whole frames of the lowest-score moments. */
-export function fitRecipeBody(videoId: string, frames: Frame[], facts: unknown, maxBytes = 3_000_000) {
-  const body = (fs: Frame[]) => ({ videoId, frames: fs.map(({ momentId, jpegs }) => ({ momentId, jpegs })), facts });
+export function fitRecipeBody(videoId: string, frames: Frame[], facts: unknown, maxBytes = 3_000_000, plan?: FilmedPlan | null) {
+  const body = (fs: Frame[]) => ({ videoId, frames: fs.map(({ momentId, jpegs }) => ({ momentId, jpegs })), facts, ...(plan ? { plan } : {}) });
   const size = (fs: Frame[]) => JSON.stringify(body(fs)).length;
-  let fs = frames;
+  // The server refuses more than 12 frame sets: the best ones stay, in their order.
+  const best = new Set([...frames].sort((a, b) => b.score - a.score).slice(0, 12));
+  let fs = frames.filter((f) => best.has(f));
   if (size(fs) > maxBytes) fs = fs.map((f) => ({ ...f, jpegs: f.jpegs.slice(0, 2) }));
   while (size(fs) > maxBytes && fs.length > 1) {
     const low = fs.reduce((a, b) => (b.score < a.score ? b : a));
@@ -130,11 +141,18 @@ const raw = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.
 export const rawError = raw;
 const sentence = (s: string) => s.length < 220 && /^[A-Z][^{}]*[a-z][^{}]*[.!?]$/.test(s.trim());
 
+/** A free account has its one filmed video: the next versions are asked for on the website. */
+export const REVISE_FIRST = "Your free video is ready. Tell us on the website what to change and we make the next version.";
+export const reviseFirst = (e: unknown) => raw(e).includes("revise_first");
+
 /** The server has no video left to give: a normal end of a batch, not a failure. */
-export const outOfVideos = (e: unknown) => raw(e).includes("no_videos_left");
+export const outOfVideos = (e: unknown) => raw(e).includes("no_videos_left") || reviseFirst(e);
 
 export function friendlyError(e: unknown): string {
+  if ((e as { name?: unknown } | null)?.name === "AbortError") return "Cancelled."; // signal.throwIfAborted()
   const r = raw(e);
+  if (isBlocked(r)) return r;
+  if (/os error 112\b|No space left/i.test(r)) return DISK_FULL;
   if (r === "signed_out") return "You were signed out. Link this PC again.";
   if (r.startsWith("network")) return "No internet connection. Check it and try again.";
   const m = /^http (\d+): ?([\s\S]*)$/.exec(r);
@@ -142,6 +160,7 @@ export function friendlyError(e: unknown): string {
     const status = Number(m[1]);
     let code = "";
     try { code = String((JSON.parse(m[2]!) as { error?: unknown }).error ?? ""); } catch { /* not JSON */ }
+    if (code === "revise_first") return REVISE_FIRST;
     if (code === "no_videos_left") return "You have no videos left. Get more on the website.";
     if (code === "blocked") return "This account is blocked. Contact support.";
     if (code === "no_game") return "That game was not found. Pick it again on the website.";
@@ -150,4 +169,19 @@ export function friendlyError(e: unknown): string {
     return sentence(code) ? code : "Something went wrong.";
   }
   return sentence(r) ? r : "Something went wrong.";
+}
+
+/** Waits for Approve on the website. A dropped connection is ignored until the code runs out. */
+export async function pollLink(poll: () => Promise<string>, waitMs: number, expiresMs: number, stopped: () => boolean, sleep = (ms: number) => new Promise<unknown>((r) => setTimeout(r, ms))) {
+  const end = Date.now() + expiresMs;
+  while (!stopped()) {
+    await sleep(waitMs);
+    if (stopped()) break;
+    let s = "pending";
+    try { s = await poll(); } catch (e) { if (!raw(e).startsWith("network")) throw e; }
+    if (s === "approved" || s === "denied" || s === "expired") return s;
+    if (s === "slow_down") waitMs += 5000;
+    if (Date.now() >= end) return "expired";
+  }
+  return "stopped";
 }

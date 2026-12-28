@@ -12,9 +12,10 @@ const compact = (n: number) => new Intl.NumberFormat("en-US", { notation: "compa
 
 function Sparkline({ series }: { series: number[] }) {
   const max = Math.max(...series, 1);
-  const pts = series.map((v, i) => `${(i / Math.max(series.length - 1, 1)) * 100},${26 - (v / max) * 24}`).join(" ");
+  const line = series.length === 1 ? [series[0]!, series[0]!] : series; // one reading still shows, as a flat line
+  const pts = line.map((v, i) => `${(i / Math.max(line.length - 1, 1)) * 100},${26 - (v / max) * 24}`).join(" ");
   return (
-    <svg viewBox="0 0 100 28" role="img" aria-label="Views over the last 7 days" className="h-7 w-full text-muted">
+    <svg viewBox="0 0 100 28" role="img" aria-label="Views over time" className="h-7 w-full text-muted">
       <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
     </svg>
   );
@@ -55,9 +56,9 @@ export default function PostedView() {
       </div>
       <ul className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,180px)]">
         {rows.map((p, i) => (
-          <li key={p.video.id} style={{ "--i": Math.min(i, 12) } as React.CSSProperties} className="anim-item rounded-[20px] border border-line bg-surface p-2 shadow-card">
+          <li key={p.video.id} style={{ "--i": Math.min(i, 12) } as React.CSSProperties} className="anim-item rounded-[20px] border border-line bg-surface p-2">
             <span className="block overflow-hidden rounded-[12px]"><VideoThumb id={p.video.id} hookText={p.video.hookText} /></span>
-            <p className="mt-2 line-clamp-2 px-1 text-sm font-semibold leading-snug">{p.video.hookText}</p>
+            <p className="mt-2 line-clamp-2 wrap-anywhere px-1 text-sm font-semibold leading-snug">{p.video.hookText}</p>
             <p className="px-1 font-display text-lg font-black"><Odometer value={p.views} /> <span className="font-sans text-xs font-medium text-muted">views</span></p>
             <div className="flex flex-wrap gap-1.5 px-1 pt-1">
               {Object.entries(p.stats.perPlatform).map(([pl, s]) => (

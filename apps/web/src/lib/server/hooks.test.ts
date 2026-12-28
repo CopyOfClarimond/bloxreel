@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { AI_CAPS_USD, LIMITS } from "@bloxreel/shared";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ hold: [] as any[], holdArgs: undefined as any, inserts: [] as any[], deleted: [] as any[], create: vi.fn() }));
@@ -45,7 +46,7 @@ it("no call when the database books nothing (cap reached, blocked); the day cap 
   vi.stubEnv("AI_DAILY_ALERT_USD", "");
   expect(await run()).toBeNull();
   expect(h.create).not.toHaveBeenCalled();
-  expect(h.holdArgs).toMatchObject({ p_user: "u", p_video: "v", p_video_cap: 0.25, p_caps: { free: 2, cheap: 3, pro: 8, studio: 16 }, p_day_cap: 100 });
+  expect(h.holdArgs).toMatchObject({ p_user: "u", p_video: "v", p_video_cap: LIMITS.agentMaxUsdPerVideo, p_caps: AI_CAPS_USD, p_day_cap: 100 });
 });
 it("no key: null", async () => {
   vi.stubEnv("ANTHROPIC_API_KEY", "");

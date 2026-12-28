@@ -60,7 +60,9 @@ export function errorFromResponse(
   const code = ids[0];
 
   let kind: ErrorKind;
-  if (status === 401 || has(ids, "invalid_grant", "access_token_invalid", "token_expired", "scope_not_authorized", "190", "UNAUTHENTICATED", "authError", "reconnect_required", "account_reconnect_required", "account_disconnected", "invalid_credentials")) kind = "auth";
+  // OUR Zernio key is wrong or was rotated, not the user's login: never tell users to reconnect
+  if (has(ids, "invalid_credentials", "missing_credentials")) kind = "transient";
+  else if (status === 401 || has(ids, "invalid_grant", "access_token_invalid", "token_expired", "scope_not_authorized", "190", "UNAUTHENTICATED", "authError", "reconnect_required", "account_reconnect_required", "account_disconnected")) kind = "auth";
   else if (has(ids, "quotaExceeded", "dailyLimitExceeded", "uploadLimitExceeded", "spam_risk_too_many_posts", "reached_active_user_cap", "2207042", "usage_limit_reached", "payment_required")) kind = "quota";
   else if (status === 429 || has(ids, "rate_limit_exceeded", "rateLimitExceeded", "userRateLimitExceeded", "4", "17", "32", "613")) kind = "rate_limit";
   // idempotency_conflict: the first request with this key is still running, so try again later.

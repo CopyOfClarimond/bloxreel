@@ -1,4 +1,4 @@
-import { LINE_TARGET, PREMISE_MAX, readS, shownS, STORY_SECONDS, type LineRole, type SfxId } from "@bloxreel/shared";
+import { badWords, LINE_TARGET, PREMISE_MAX, readS, shownS, STORY_SECONDS, type LineRole, type SfxId } from "@bloxreel/shared";
 import { BANNED } from "./prompts/writer";
 
 /** What the writer returns: moment aliases (m1...) and evidence ids instead of database ids. */
@@ -17,21 +17,47 @@ export type Draft = {
 };
 
 /** evidence: id -> its text ("" for a frame). moments: alias -> clip length. */
-export type CheckCtx = { evidence: Map<string, string>; moments: Map<string, number>; recentPremises: string[] };
+export type CheckCtx = { evidence: Map<string, string>; moments: Map<string, number>; recentPremises: string[];
+  /** Log line id -> second in its moment. Only for recordings without camera cuts of our own. */
+  times?: Map<string, number>;
+  /** Moment -> seconds where the game's own camera (a cooking view, a cutscene) ends. */
+  camEnds?: Map<string, number[]> };
 
+/** Seconds of empty picture allowed before something appears. */
+const LEAD_S = 0.25;
 const r2 = (x: number) => Math.round(x * 100) / 100;
 const clamp = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi);
 export const draftLength = (d: Pick<Draft, "shots">) => d.shots.reduce((n, s) => n + shownS(s as never), 0);
 
+/** The model sometimes adds a name to an id ("m2 burger wrap"): keep the known leading id. */
+export const bareId = (id: string, lead: RegExp, known: ReadonlyMap<string, unknown>) => {
+  const short = lead.exec(id)?.[0];
+  return !known.has(id) && short && known.has(short) ? short : id;
+};
+
 /** Repairs the small arithmetic slips that are not worth a second call. Anything bigger is left for checkDraft. */
 export function tidyDraft(d: Draft, ctx: CheckCtx): Draft {
+  const proof = <T extends { evidence: string[] }>(x: T): T => ({ ...x, evidence: x.evidence.map((e) => bareId(e, /^(m\d+(\.[ef]\d+)?|[sc]\d+|p1)\b/, ctx.evidence)) });
   const shots = d.shots.map((s) => {
-    const max = ctx.moments.get(s.moment);
+    const moment = bareId(s.moment, /^m\d+\b/, ctx.moments);
+    const max = ctx.moments.get(moment);
     const endS = max !== undefined && s.endS > max && s.endS <= max + 0.3 ? max : s.endS;
-    return { ...s, startS: r2(Math.max(0, s.startS)), endS: r2(endS), focusX: clamp(s.focusX, 0, 1), focusY: clamp(s.focusY, 0, 1), zoom: clamp(s.zoom, 1, 1.6), freezeEndS: clamp(s.freezeEndS, 0, 1) };
+    // The thing the shot is about arrives late: start just before it, same length, so nobody looks at an empty table.
+    const first = Math.min(...[...(ctx.times ?? [])].filter(([id]) => id.startsWith(`${moment}.`)).map(([, t]) => t));
+    const late = first - LEAD_S - Math.max(0, s.startS);
+    const by = late > 0 && late <= 1 && first < endS ? Math.min(late, Math.max(0, (max ?? endS) - endS)) : 0;
+    return { ...s, moment, startS: r2(Math.max(0, s.startS) + by), endS: r2(endS + by), focusX: clamp(s.focusX, 0, 1), focusY: clamp(s.focusY, 0, 1), zoom: clamp(s.zoom, 1, 1.6), freezeEndS: clamp(s.freezeEndS, 0, 1) };
   });
+  // The ending stays on the finished thing: when the game's camera lets go, hold the last picture instead of showing the room after it.
+  const last = shots[shots.length - 1];
+  const camEnd = last && ctx.camEnds?.get(last.moment)?.find((t) => t >= last.startS + 0.6 && t < last.endS);
+  if (last && camEnd !== undefined) {
+    const endS = r2(camEnd - 0.1);
+    last.freezeEndS = r2(clamp(last.freezeEndS + (last.endS - endS) / last.speed, 0, 1));
+    last.endS = endS;
+  }
   let total = draftLength({ shots });
-  const lines = [...d.lines].map((l) => ({ ...l, text: l.text.trim() })).sort((a, b) => a.atS - b.atS);
+  const lines = [...d.lines].map((l) => ({ ...proof(l), text: l.text.trim() })).sort((a, b) => a.atS - b.atS);
   const firstAt = readS(d.premise.text) - 0.05;
   if (lines[0] && lines[0].atS < firstAt && lines[0].atS > firstAt - 0.8) lines[0].atS = r2(firstAt + 0.05);
   for (const l of lines) if (l.role === "result" && l.atS < d.resultAtS && l.atS > d.resultAtS - 1.6) l.atS = r2(d.resultAtS);
@@ -60,26 +86,29 @@ export function tidyDraft(d: Draft, ctx: CheckCtx): Draft {
   if (!sfx.some((s) => s.atS <= 3)) sfx.unshift({ atS: 0, id: "hit" });
   return {
     ...d, shots, lines,
-    premise: { ...d.premise, text: d.premise.text.trim() },
+    premise: { ...proof(d.premise), text: d.premise.text.trim() },
+    otherPremises: d.otherPremises.map(proof),
     sfx: sfx.slice(0, 14),
-    counters: d.counters.map((c) => ({ ...c, atS: r2(Math.max(0, c.atS)), durS: r2(clamp(Math.min(c.durS, total - c.atS), 0, 8)) })).filter((c) => c.durS >= 0.8).slice(0, 2),
+    counters: d.counters.map((c) => ({ ...proof(c), atS: r2(Math.max(0, c.atS)), durS: r2(clamp(Math.min(c.durS, total - c.atS), 0, 8)) })).filter((c) => c.durS >= 0.8).slice(0, 2),
   };
 }
 
 const plain = (s: string) => ` ${s.toLowerCase().replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+/** The phrases of a list that a text contains, without case or punctuation. */
+export const saysAny = (text: string, phrases: readonly string[]) => phrases.filter((p) => plain(text).includes(` ${p} `));
 const PROVABLE: readonly string[] = BANNED.named;
 const ALWAYS = Object.entries(BANNED).flatMap(([k, v]) => (k === "named" ? [] : [...v]));
 export const bannedIn = (text: string, shown = ""): string[] => [
-  ...ALWAYS.filter((p) => plain(text).includes(` ${p} `)),
+  ...saysAny(text, ALWAYS),
   ...PROVABLE.filter((p) => plain(text).includes(` ${p} `) && !plain(shown).includes(` ${p} `)),
 ];
 
 /** "1,200" -> "1200", "2.50" -> "2.5", "4.5K" -> "4.5k". "160 m" is a distance, not 160 million. */
 export const numbersIn = (text: string): string[] =>
-  [...text.matchAll(/(\d[\d,]*(?:\.\d+)?)(?:([KMBTkmbt])\b|\s([KMBT])\b)?/g)].map((m) => `${Number(m[1]!.replace(/,/g, ""))}${(m[2] ?? m[3] ?? "").toLowerCase()}`);
+  [...text.matchAll(/(\d[\d,]*(?:\.\d+)?)(?:([KMBTkmbt])\b|\s([KMBT]|million|billion|trillion)\b)?/g)].map((m) => `${Number(m[1]!.replace(/,/g, ""))}${(m[2] ?? m[3] ?? "").slice(0, 1).toLowerCase()}`);
 
 /** "4.5k" -> 4500. */
-const amount = (x: string) => Number.parseFloat(x) * ({ k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[x.slice(-1)] ?? 1);
+export const amount = (x: string) => Number.parseFloat(x) * ({ k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[x.slice(-1)] ?? 1);
 
 const PERSON = /\b(i|i'm|i've|i'll|me|my|mine|we|we're|our|us)\b/i;
 
@@ -90,6 +119,10 @@ export function checkDraft(d: Draft, ctx: CheckCtx): string[] {
   const all = [{ ...d.premise, what: `premise "${d.premise.text}"` }, ...d.lines.map((l) => ({ ...l, what: `line "${l.text}"` }))];
 
   if (!d.premise.text) out.push("the premise is empty");
+  for (const text of [d.premise.text, ...d.lines.map((l) => l.text), ...d.counters.map((c) => `${c.label} ${c.unit}`.trim())]) {
+    const bad = badWords(text);
+    if (bad) out.push(`"${text}": not allowed in a video (${bad})`);
+  }
   if (d.premise.text.length > PREMISE_MAX) out.push(`the premise has ${d.premise.text.length} characters; the limit is ${PREMISE_MAX}`);
   if (ctx.recentPremises.some((p) => plain(p) === plain(d.premise.text))) out.push("the premise was already used for this game");
   if (d.lines.length < 3 || d.lines.length > 7) out.push(`${d.lines.length} lines; write 4 to 7`);
@@ -135,6 +168,17 @@ export function checkDraft(d: Draft, ctx: CheckCtx): string[] {
     if (l.durS < readS(l.text) * 0.82) out.push(`${what}: ${l.durS} s is too short to read; it needs ${readS(l.text).toFixed(1)} s`);
     if (l.atS + l.durS > total + 0.05) out.push(`${what}: runs past the end of the video (${total.toFixed(1)} s)`);
     if (d.lines[i + 1] && l.atS + l.durS > d.lines[i + 1]!.atS + 0.01) out.push(`${what}: overlaps the next line`);
+    // A line about a logged event belongs over that event's pictures.
+    if (l.evidence.some((e) => ctx.times?.has(e))) {
+      const from = new Set(l.evidence.map((e) => e.split(".")[0]));
+      let t = 0, over = 0;
+      for (const s of d.shots) {
+        const end = t + shownS(s as never);
+        if (from.has(s.moment)) over += Math.max(0, Math.min(end, l.atS + l.durS) - Math.max(t, l.atS));
+        t = end;
+      }
+      if (over < l.durS * 0.4) out.push(`${what}: most of it plays over another moment; put it over a shot of ${[...from].join(" or ")}, or make that shot longer`);
+    }
     if (l.role === "result" && l.atS < d.resultAtS - 0.1) out.push(`${what}: tells the result before the picture does (${d.resultAtS} s)`);
   });
   if (d.lines[0] && d.lines[0].atS < readS(d.premise.text) - 0.1) out.push(`the first line starts before the premise can be read (${readS(d.premise.text).toFixed(1)} s)`);

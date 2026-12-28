@@ -1,3 +1,4 @@
+import { LIMITS } from "@bloxreel/shared";
 import type { Deps } from "../deps";
 import { prepareForApproval } from "./approve";
 import { failVideo } from "./common";
@@ -9,7 +10,7 @@ export type ValidateOutcome = { ok: true } | { ok: false; reason: string };
 
 async function reject(d: Deps, userId: string, videoId: string, key: string | null, reason: string): Promise<ValidateOutcome> {
   if (key) await d.storage.deleteObject(key);
-  await failVideo(d, videoId, reason);
+  await failVideo(d, videoId, reason, LIMITS.refundsAfterRecipePerDay);
   const strikes = await d.db.addUploadStrike(userId);
   await d.db.audit(userId, "upload_rejected", { videoId, reason, strikes });
   if (strikes >= MAX_STRIKES) d.logger.warn("user hit upload strike limit", { userId, strikes });
@@ -42,6 +43,8 @@ export async function validateVideo(d: Deps, videoId: string, startIntro?: (vide
   if (!res.ok) return reject(d, v.userId, v.id, v.masterKey, res.problems.join("; ").slice(0, 300));
 
   if (!(await d.db.markVideo(v.id, { status: "ready", bytes: head.size, durationS: res.durationS }, ["validating"]))) return { ok: false, reason: "closed while validating" };
+  // Only here: a clip that merely has the right size must not wipe the strikes of bad videos.
+  await d.db.clearUploadStrikes(v.userId);
   const intro = await startIntro?.(v.id).catch((e: unknown) => {
     d.logger.error("intro could not start", { videoId: v.id, error: e instanceof Error ? e.message : String(e) });
     return false;

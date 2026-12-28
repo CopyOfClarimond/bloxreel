@@ -8,6 +8,6 @@ Return {"youtubeTitle","youtubeDescription","tiktokCaption","instagramCaption","
 - tiktokCaption and instagramCaption: one or two short sentences that add something the video does not say. Name the game once.
 - hashtags: 3-5 tags, no # sign, no spaces, first one is the game name. Only words that fit this video.
 - Only facts from the data. Every number must stand in it. No invented feelings, player counts, rarity or history.
-- An automated character played: never write I, we or my. Say he, she, they or "this noob".
+- An automated character played: never write I, we or my. Say he, she or they, never "noob".
 - If evidence is thin, write less. One true sentence is enough.
 - Never ask for anything: no play, join, try, like, comment, follow, subscribe, share, wait or watch. No hype words (insane, crazy, epic, underrated, must play), no "you won't believe", no giveaways, no links, no emoji, no question that only fishes for comments.`;

@@ -4,6 +4,7 @@
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
     "dev": "npm --workspace web run dev",
+    "weekly": "node apps/desktop/localtest/weekly.mjs",
     "build": "npm --workspace web run build",
     "lint": "npm --workspace web run lint",
     "typecheck": "npm run typecheck --workspaces --if-present",

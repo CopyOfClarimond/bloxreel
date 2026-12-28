@@ -12,7 +12,7 @@ const STEPS = [
   { icon: Link2, title: "Connect your game", desc: "Open Studio once. We scan your game and find the moments players love." },
   { icon: Video, title: "We film a week of shorts", desc: "Real gameplay, cut, captioned and set to music. Seven videos in one click." },
   { icon: CalendarCheck, title: "Then forget about it", desc: "Autopilot posts one every day to TikTok, YouTube Shorts and Reels." },
-  { icon: TrendingUp, title: "It learns what works", desc: "When a video does well, we work out why, and the next batch does more of it." },
+  { icon: TrendingUp, title: "It learns what works", desc: "On Pro and Studio: when a video does well, we work out why, and the next batch does more of it." },
 ];
 
 export default function StepsList() {
@@ -37,7 +37,7 @@ export default function StepsList() {
   );
 
   return (
-    <section ref={root} className="steps-list px-6 py-16">
+    <section ref={root} id="steps" className="steps-list px-6 py-16">
       <h2 className="text-center font-display text-[32px] font-black text-white">How it works</h2>
       <div className="mx-auto mt-8 flex max-w-[520px] flex-col gap-3">
         {STEPS.map(({ icon: Icon, title, desc }, i) => (

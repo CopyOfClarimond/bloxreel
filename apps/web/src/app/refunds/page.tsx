@@ -9,10 +9,10 @@ export const metadata: Metadata = {
 
 export default function RefundsPage() {
   return (
-    <LegalPage title="Refund Policy" updated="December 16, 2026">
+    <LegalPage title="Refund Policy" updated="December 28, 2026">
       <h2>The short version</h2>
       <ul>
-        <li>You can make 3 free videos of your own game before you pay anything.</li>
+        <li>Before you pay anything you get 1 free video of your own game, then 2 better versions of it: you say what to change, we remake it.</li>
         <li>You can cancel online at any time. You keep your plan until the end of the period you paid for.</li>
         <li>If a video fails, its credit comes back to your account by itself.</li>
         <li>Payments are sold and refunded by Paddle, our reseller, under Paddle&apos;s refund policy and the law where you live.</li>
@@ -39,7 +39,7 @@ export default function RefundsPage() {
 
       <h2>Switching plans</h2>
       <p>
-        A bigger plan costs the difference for the days left, and its extra videos for those days arrive right away. A smaller plan starts right
+        A bigger plan costs the difference for the days left, and its extra videos for those days arrive right away. On a yearly plan you can switch to a smaller plan only in the last month of the year you paid for. A smaller plan starts right
         away without a charge. It does not refund the current period, and you keep the videos you have left that month.
       </p>
 

@@ -38,7 +38,7 @@ export default function Menu({ label, items }: { label: string; items: MenuItem[
         <MoreHorizontal size={18} aria-hidden />
       </button>
       {open && (
-        <div role="menu" aria-label={label} className="pop-menu absolute right-0 top-full z-30 mt-1 w-44 rounded-[14px] border border-line bg-surface p-1 shadow-card">
+        <div role="menu" aria-label={label} className="pop-menu absolute right-0 top-full z-30 mt-1 w-44 rounded-[14px] border border-line bg-surface p-1">
           {items.map((it) => (
             <button
               key={it.label} type="button" role="menuitem" disabled={it.disabled}
@@ -47,7 +47,7 @@ export default function Menu({ label, items }: { label: string; items: MenuItem[
                 btn.current?.focus(); // the item is gone, so keep the keyboard where it was
                 it.onSelect();
               }}
-              className={`block w-full rounded-[10px] px-3 py-2 text-left text-sm font-medium transition-colors duration-100 disabled:opacity-40 hover:enabled:bg-white/[0.07] focus-visible:bg-white/[0.07] ${it.danger ? "text-red-300" : ""}`}
+              className={`block w-full rounded-[10px] px-3 py-2 text-left text-sm font-medium transition-colors duration-100 disabled:opacity-40 hover:enabled:bg-white/[0.07] focus-visible:bg-white/[0.07] ${it.danger ? "text-red-700" : ""}`}
             >
               {it.label}
             </button>

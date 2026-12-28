@@ -5,7 +5,7 @@ export const DEFAULT_MODEL = "claude-opus-5-5";
 /** Steers the recording: many small text-only calls, so the small model. Also judges the story drafts. */
 export const DIRECTOR_MODEL = "claude-haiku-5-5";
 /** Writes the stories and captions: a plan's AI budget is about $0.08 per video (plans.ts AI_CAPS_USD), Opus costs about $0.25 for one story. */
-export const WRITER_MODEL = "claude-sonnet-5-5";
+export const WRITER_MODEL = "claude-sonnet-5-6";
 export type Effort = "low" | "medium" | "high";
 
 // USD per million tokens: input, output, cache read, cache write for 5 minutes (1.25x input). An hour costs 2x input.
@@ -14,8 +14,11 @@ const PRICES: Record<string, [number, number, number, number]> = {
   [WRITER_MODEL]: [2, 10, 0.1, 2.5],
   [DIRECTOR_MODEL]: [0.1, 0.5, 0.01, 0.125],
 };
+/** Haiku 5.5 charges 5x for a whole request whose prompt is over 100,000 tokens. */
+const HAIKU_LONG: [number, number, number, number] = [0.5, 2.5, 0.05, 0.625];
 export function costUsd(u: Pick<Usage, "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens"> & { cacheWrite1hTokens?: number }, model = DEFAULT_MODEL): number {
-  const [i, o, r, w] = PRICES[model] ?? PRICES[DEFAULT_MODEL]!;
+  const long = model === DIRECTOR_MODEL && u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens > 100_000;
+  const [i, o, r, w] = long ? HAIKU_LONG : PRICES[model] ?? PRICES[DEFAULT_MODEL]!;
   const hour = u.cacheWrite1hTokens ?? 0;
   return (u.inputTokens * i + u.outputTokens * o + u.cacheReadTokens * r + (u.cacheWriteTokens - hour) * w + hour * 2 * i) / 1e6;
 }

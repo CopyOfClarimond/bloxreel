@@ -29,10 +29,9 @@ const ITEMS = [
     scene: "tycoon",
     platform: "reels",
     caption: "IT STARTED WITH ONE DROPPER",
-    title: "AI cinematic intro",
-    sub: "A 3-second AI-animated shot made from a picture of your own game, then real gameplay.",
-    chips: ["Cinematic intro", "Real gameplay", "Pro and Studio"],
-    cinematic: true,
+    title: "Intro template",
+    sub: "A short title with your game's name and a sound, then real gameplay.",
+    chips: ["Every paid plan", "Off until you switch it on"],
   },
 ] as const;
 
@@ -137,7 +136,7 @@ export default function Examples() {
     >
       <div ref={headRef} className="relative z-10 mb-12 md:mb-0 md:flex md:flex-col md:justify-center md:self-stretch md:w-[38vw] md:shrink-0 md:bg-[var(--bg)] md:py-10 md:pl-[clamp(40px,5vw,96px)] md:pr-8">
         <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-muted">Examples</p>
-        <h2 className="mt-4 font-display font-black leading-[1.02] text-white" style={{ fontSize: "clamp(36px,4.4vw,64px)" }}>
+        <h2 className="mt-4 font-display font-black leading-[1.02] text-white text-[clamp(36px,4.4vw,64px)]">
           Shorts that look like you hired an editor.
         </h2>
         <p className="mt-5 max-w-[480px] text-[17px] text-muted">
@@ -163,7 +162,6 @@ export default function Examples() {
                 <Phone
                   scene={it.scene}
                   platform={it.platform}
-                  cinematicIntro={"cinematic" in it}
                   caption={it.caption}
                   handle="@yourgame"
                   className="w-[240px] md:w-[280px]"
@@ -173,9 +171,6 @@ export default function Examples() {
               <div className="w-full max-w-[320px] md:w-[280px]">
                 <div className="flex items-center gap-2">
                   <h3 className="font-display text-[28px] font-black leading-tight text-white">{it.title}</h3>
-                  {"cinematic" in it && (
-                    <span className="rounded-md bg-white px-1.5 py-0.5 text-[11px] font-extrabold text-black">PRO</span>
-                  )}
                 </div>
                 <p className="mt-2 text-[15px] text-muted">{it.sub}</p>
                 <div className="mt-4 flex flex-wrap gap-2">

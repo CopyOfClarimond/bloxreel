@@ -3,10 +3,11 @@
 
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { ContactShadows, Sparkles, useGLTF } from "@react-three/drei";
+import { Billboard, ContactShadows, Sparkles, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { useMotionPaused } from "@/lib/motionPause";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 type Progress = React.RefObject<number>;
 type Vec3 = [number, number, number];
@@ -44,12 +45,6 @@ const holo = <T extends THREE.Material>(m: T) => {
   return m;
 };
 
-const matCache = new Map<string, THREE.MeshStandardMaterial>();
-const mat = (c: string) => {
-  let m = matCache.get(c);
-  if (!m) matCache.set(c, (m = holo(new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0 }))));
-  return m;
-};
 const geoCache = new Map<string, RoundedBoxGeometry>();
 const rb = (w: number, h: number, d: number) => {
   const k = `${w}|${h}|${d}`;
@@ -58,62 +53,78 @@ const rb = (w: number, h: number, d: number) => {
   return g;
 };
 
-function Cube({ p = [0, 0, 0], s = [1, 1, 1], c }: { p?: Vec3; s?: Vec3; c: string }) {
-  return <mesh geometry={rb(...s)} material={mat(c)} position={p} />;
+/* ---------- island parts: named nodes of one GLB, modelled in art/island (positions here = positions in build_island.py) ---------- */
+const ISLAND_URL = "/models/island.glb";
+useGLTF.preload(ISLAND_URL, false, false);
+
+/** A clone of one top-level node at its own pivot. Geometry and materials stay shared, so nothing here is disposed. */
+function usePart(name: string) {
+  const { scene } = useGLTF(ISLAND_URL, false, false);
+  return useMemo(() => {
+    const part = scene.getObjectByName(name)!.clone(true);
+    part.position.set(0, 0, 0);
+    part.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const m = o.material as THREE.Material;
+      if ((m.name === "Paint" || m.name === "Gold") && m.onBeforeCompile !== holoPatch) holo(m);
+    });
+    return part;
+  }, [scene, name]);
 }
 
-/* ---------- island: 3 stacked rounded slabs ---------- */
+function Part({ name }: { name: string }) {
+  return <primitive object={usePart(name)} />;
+}
+
 function Island() {
-  return (
-    <>
-      <Cube p={[0, -0.35, 0]} s={[10, 0.7, 10]} c="#5ED68A" />
-      <Cube p={[0, -0.7 - 0.7, 0]} s={[9.2, 1.4, 9.2]} c="#C98B58" />
-      <Cube p={[0, -2.1 - 0.6, 0]} s={[7, 1.2, 7]} c="#B8794A" />
-    </>
-  );
+  return <Part name="Island" />;
 }
 
 function Trees() {
   return (
     <>
-      {([[-3.9, -3.9], [3.6, -2.8], [-3.8, 3.7]] as const).map(([x, z]) => (
-        <group key={x} position={[x, 0, z]}>
-          <Cube p={[0, 0.7, 0]} s={[0.5, 1.4, 0.5]} c="#9A6A43" />
-          <Cube p={[0, 2.2, 0]} s={[1.8, 1.6, 1.8]} c="#3FBF73" />
-          <Cube p={[0, 3.4, 0]} s={[1.2, 0.8, 1.2]} c="#52D487" />
+      {([[-3.75, -3.75], [3.75, -3.75], [-3.75, 3.75]] as const).map(([x, z], i) => (
+        <group key={i} position={[x, 0, z]}>
+          <Part name={`Tree${i + 1}`} />
         </group>
       ))}
     </>
   );
 }
 
+/** Floating game text, always turned to the camera like in Roblox */
+function Sign({ name, position }: { name: string; position?: Vec3 }) {
+  return (
+    <Billboard position={position}>
+      <Part name={name} />
+    </Billboard>
+  );
+}
+
+const PATH_Y = 0.07; // top of the path stones
 const BOSS: Vec3 = [-0.6, 0, -0.2];
-const PAD_GEO = new THREE.CylinderGeometry(1.4, 1.4, 0.25, 32);
 
 function Boss({ still }: { still: boolean }) {
-  const g = useRef<THREE.Group>(null);
+  const boss = usePart("Boss"); // feet at its origin
   useFrame(({ clock }) => {
-    if (g.current) g.current.position.y = 1.05 + (still ? 0 : Math.sin(clock.elapsedTime * 2) * 0.08);
+    const t = still ? 0 : clock.elapsedTime;
+    const sy = 1 + Math.sin(t * 2) * 0.03; // breathes, feet stay down
+    boss.scale.set(1 / sy, sy, 1 / sy);
+    boss.rotation.y = 0.65 + Math.sin(t * 0.6) * 0.3;
+    boss.getObjectByName("BossArm")!.rotation.x = lerp(-0.1, 0.8, Math.max(0, Math.sin(t * 1.5)) ** 6); // hammer blow
   });
   return (
     <group position={BOSS}>
-      <mesh geometry={PAD_GEO} material={mat("#D9DEE6")} position={[0, 0.125, 0]} />
-      <group ref={g} position={[0, 1.05, 0]}>
-        <Cube s={[1.6, 1.6, 1.6]} c="#FF5A5F" />
-        {[-0.4, 0.4].map((x) => (
-          <group key={x}>
-            <Cube p={[x, 0.2, 0.8]} s={[0.3, 0.3, 0.3]} c="#FFFFFF" />
-            <Cube p={[x, 0.2, 0.93]} s={[0.14, 0.14, 0.14]} c="#1B1B22" />
-          </group>
-        ))}
+      <Part name="BossPad" />
+      <group position={[0, 0.22, 0]}>
+        <primitive object={boss} />
       </group>
+      <Sign name="BossBar" position={[0, 3.6, 0]} />
     </group>
   );
 }
 
-const COIN_GEO = new THREE.CylinderGeometry(0.3, 0.3, 0.1, 24).rotateX(Math.PI / 2);
-const COIN_MAT = holo(new THREE.MeshStandardMaterial({ color: "#FFC53D", emissive: "#8a5a00", emissiveIntensity: 0.25, metalness: 0.6, roughness: 0.25 }));
-// laps around the boss: clear of its pad, the trees, lamps and island edge, and not hidden behind the hero phones
+// laps around the boss: on the stone path
 const AVATAR_CENTER = BOSS;
 const WALK_R = 2.9;
 const WALK_SPEED = 0.5; // rad/s
@@ -125,8 +136,9 @@ const SPARK_GEO = new THREE.SphereGeometry(0.07, 8, 6);
 const SPARKS = Array.from({ length: 6 }, (_, k) => [Math.cos((k / 6) * Math.PI * 2), Math.sin((k / 6) * Math.PI * 2)] as const);
 
 function Coins({ still }: { still: boolean }) {
-  const refs = useRef<(THREE.Mesh | null)[]>([]);
+  const refs = useRef<(THREE.Group | null)[]>([]);
   const bursts = useRef<(THREE.Group | null)[]>([]);
+  const plus = useRef<(THREE.Group | null)[]>([]);
   const hit = useRef(COINS.map(() => -10));
   const sparkMats = useMemo(() => COINS.map(() => new THREE.MeshBasicMaterial({ color: "#FFD45A", transparent: true, depthWrite: false, toneMapped: false })), []);
   useFrame(({ clock }) => {
@@ -137,6 +149,7 @@ function Coins({ still }: { still: boolean }) {
       if (!m || !b) return;
       m.rotation.y = still ? i : t * 2 + i;
       m.position.y = 0.9 + (still ? 0 : Math.sin(t * 2 + i * 1.3) * 0.1);
+      if (t < hit.current[i]) hit.current[i] = -10; // R3F restarts its clock when the frameloop was off
       let age = t - hit.current[i];
       const gap = walk - COINS[i].a;
       // chord distance between avatar and coin on the same circle
@@ -154,6 +167,12 @@ function Coins({ still }: { still: boolean }) {
       }
       m.scale.setScalar(Math.max(sc, 0));
       m.visible = sc > 0.001;
+      const pl = plus.current[i];
+      if (pl) {
+        pl.visible = !still && age < 1;
+        pl.position.y = 1.9 + age * 0.9;
+        pl.scale.setScalar(Math.min(age / 0.12, 1, (1 - age) / 0.2));
+      }
       b.visible = !still && age < 0.5;
       if (!b.visible) return;
       const f = age / 0.5;
@@ -169,11 +188,16 @@ function Coins({ still }: { still: boolean }) {
     <>
       {COINS.map((c, i) => (
         <group key={i} position={[c.x, 0, c.z]}>
-          <mesh ref={(m) => { refs.current[i] = m; }} geometry={COIN_GEO} material={COIN_MAT} position={[0, 0.9, 0]} />
+          <group ref={(m) => { refs.current[i] = m; }} position={[0, 0.9, 0]}>
+            <Part name="Coin" />
+          </group>
           <group ref={(g) => { bursts.current[i] = g; }} position={[0, 0.9, 0]} visible={false}>
             {SPARKS.map((_, k) => (
               <mesh key={k} geometry={SPARK_GEO} material={sparkMats[i]} />
             ))}
+          </group>
+          <group ref={(g) => { plus.current[i] = g; }} visible={false}>
+            <Sign name="Plus1" />
           </group>
         </group>
       ))}
@@ -181,25 +205,21 @@ function Coins({ still }: { still: boolean }) {
   );
 }
 
-const PADS: { p: Vec3; c: string }[] = [
-  { p: [5.9, 0.5, -1.2], c: "#7AA7FF" },
-  { p: [7, 1.2, -0.4], c: "#FFD166" },
-  { p: [8.1, 1.9, 0.4], c: "#FF8FAB" },
-  { p: [9.2, 2.6, 1.2], c: "#B497FF" },
-];
+const PADS: Vec3[] = [[6.2, 0.1, 1.9], [6.9, 0.6, 0.4], [7.5, 1.15, -1.2], [6.9, 1.8, -2.7]];
+const padY = (i: number, t: number) => PADS[i][1] + Math.sin(t * 1.6 + i * 1.2) * 0.1;
 
 function Obby({ still }: { still: boolean }) {
   const refs = useRef<(THREE.Group | null)[]>([]);
   useFrame(({ clock }) => {
     refs.current.forEach((g, i) => {
-      if (g) g.position.y = PADS[i].p[1] + (still ? 0 : Math.sin(clock.elapsedTime * 1.6 + i * 1.2) * 0.12);
+      if (g) g.position.y = padY(i, still ? 0 : clock.elapsedTime);
     });
   });
   return (
     <>
-      {PADS.map((d, i) => (
-        <group key={i} ref={(g) => { refs.current[i] = g; }} position={d.p}>
-          <Cube s={[1.2, 0.3, 1.2]} c={d.c} />
+      {PADS.map((p, i) => (
+        <group key={i} ref={(g) => { refs.current[i] = g; }} position={p}>
+          <Part name={`Pad${i + 1}`} />
         </group>
       ))}
     </>
@@ -208,7 +228,7 @@ function Obby({ still }: { still: boolean }) {
 
 // The real R15 bacon avatar (Roblox body parts, Pal Hair), one node per joint; built by the studio's r15_bacon.py.
 const BACON_URL = "/models/bacon.glb";
-const BACON_SCALE = 0.4;
+const BACON_SCALE = 0.45;
 useGLTF.preload(BACON_URL, false, false);
 // Walk in the model's own units (studs), joint heights from the rig. Each foot is placed by two-bone IK:
 // on the ground it moves back exactly as fast as the body moves forward, so it never slides or sinks.
@@ -230,23 +250,54 @@ function poseLeg(phase: number, drop: number, upper: THREE.Euler, lower: THREE.E
   foot.x = -(upper.x + lower.x) + (down ? 0 : Math.sin(k * 2 * Math.PI) * 0.3); // toe trails, then heel leads
 }
 
+// black outline like everything else on the island: each body part again, grown and seen from the inside
+const INK_MAT = new THREE.MeshBasicMaterial({ color: "#120e18", side: THREE.BackSide, toneMapped: false });
+const inkGeos = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+function inkGeo(src: THREE.BufferGeometry) {
+  let g = inkGeos.get(src);
+  if (g) return g;
+  g = new THREE.BufferGeometry().setAttribute("position", src.getAttribute("position").clone());
+  g.setIndex(src.getIndex());
+  g = mergeVertices(g, 1e-3); // one normal a corner, or the outline tears open at hard edges
+  g.computeVertexNormals();
+  const p = g.getAttribute("position"), n = g.getAttribute("normal");
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + n.getX(i) * 0.08, p.getY(i) + n.getY(i) * 0.08, p.getZ(i) + n.getZ(i) * 0.08);
+  inkGeos.set(src, g);
+  return g;
+}
+
+function useBacon(jacket?: string) {
+  const { scene } = useGLTF(BACON_URL, false, false);
+  return useMemo(() => {
+    const body = scene.clone(true);
+    const parts: THREE.Mesh[] = [];
+    body.traverse((o) => { if (o instanceof THREE.Mesh) parts.push(o); });
+    for (const o of parts) {
+      const m = holo((o.material as THREE.MeshStandardMaterial).clone());
+      if (jacket && m.name === "jacket") m.color.set(jacket);
+      o.material = m;
+      o.add(new THREE.Mesh(inkGeo(o.geometry), INK_MAT));
+    }
+    return { body, j: (n: string) => body.getObjectByName(n)!.rotation };
+  }, [scene, jacket]);
+}
+
 function Avatar({ still }: { still: boolean }) {
   const g = useRef<THREE.Group>(null);
-  const { scene } = useGLTF(BACON_URL, false, false);
-  const { body, j } = useMemo(() => {
-    const body = scene.clone(true);
-    body.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      o.material = holo((o.material as THREE.MeshStandardMaterial).clone());
-    });
-    return { body, j: (n: string) => body.getObjectByName(n)!.rotation };
-  }, [scene]);
+  const pet = useRef<THREE.Group>(null);
+  const { body, j } = useBacon();
   useFrame(({ clock }) => {
     const t = still ? 0 : clock.elapsedTime;
     const a = t * WALK_SPEED;
     if (g.current) {
-      g.current.position.set(AVATAR_CENTER[0] + Math.sin(a) * WALK_R, 0, AVATAR_CENTER[2] + Math.cos(a) * WALK_R);
+      g.current.position.set(AVATAR_CENTER[0] + Math.sin(a) * WALK_R, PATH_Y, AVATAR_CENTER[2] + Math.cos(a) * WALK_R);
       g.current.rotation.y = a + Math.PI / 2;
+    }
+    if (pet.current) {
+      const b = a - 0.5; // hops along behind the player
+      const hop = still ? 0 : Math.abs(Math.sin(t * 7));
+      pet.current.position.set(AVATAR_CENTER[0] + Math.sin(b) * WALK_R, PATH_Y + hop * 0.22, AVATAR_CENTER[2] + Math.cos(b) * WALK_R);
+      pet.current.rotation.set(still ? 0 : -0.12 + hop * 0.2, still ? 0.65 : b + Math.PI / 2, 0);
     }
     if (still) {
       if (g.current) g.current.rotation.y = 0.65; // stands facing the camera
@@ -268,6 +319,48 @@ function Avatar({ still }: { still: boolean }) {
     body.position.y = -drop;
   });
   return (
+    <>
+      <group ref={g} scale={BACON_SCALE}>
+        <primitive object={body} />
+      </group>
+      <group ref={pet}>
+        <Part name="Pet" />
+      </group>
+    </>
+  );
+}
+
+// A second player does the jump blocks over and over: four hops, a cheer at the flag, back to the start.
+const PAD_TOP = 0.19;
+const STOPS: [number, number][] = [[4.32, 1.9], [PADS[0][0], PADS[0][2]], [PADS[1][0], PADS[1][2]], [PADS[2][0] - 0.35, PADS[2][2]], [PADS[3][0] - 0.2, PADS[3][2] + 0.25]];
+const HOP = 0.8;
+const HOP_LOOP = 4 * HOP + 2;
+
+function Jumper({ still }: { still: boolean }) {
+  const g = useRef<THREE.Group>(null);
+  const { body, j } = useBacon("#E5484F");
+  useFrame(({ clock }) => {
+    if (!g.current) return;
+    const t = still ? 0 : clock.elapsedTime;
+    const c = still ? HOP_LOOP - 1 : t % HOP_LOOP;
+    const i = Math.min(Math.floor(c / HOP), 4); // 4 = at the flag
+    const n = Math.min(i + 1, 4);
+    const f = i < 4 ? clamp((c - i * HOP - 0.28) / 0.52, 0, 1) : 0;
+    const top = (k: number) => (k ? padY(k - 1, t) + PAD_TOP : PATH_Y);
+    const up = Math.sin(f * Math.PI);
+    const cheer = i === 4 ? Math.abs(Math.sin(c * 6)) : 0;
+    g.current.position.set(lerp(STOPS[i][0], STOPS[n][0], f), lerp(top(i), top(n), f) + up * 0.75 + (still ? 0 : cheer * 0.2), lerp(STOPS[i][1], STOPS[n][1], f));
+    g.current.rotation.y = i < 4 ? Math.atan2(STOPS[n][0] - STOPS[i][0], STOPS[n][1] - STOPS[i][1]) : 0.65;
+    g.current.scale.setScalar(BACON_SCALE * (still ? 1 : clamp(Math.min(c / 0.15, (HOP_LOOP - c) / 0.15), 0.001, 1)));
+    const arms = i === 4 ? 1 : up;
+    j("LeftUpperArm").set(-2.7 * arms, 0, 0.25 * arms);
+    j("RightUpperArm").set(-2.7 * arms, 0, -0.25 * arms);
+    j("LeftUpperLeg").x = -0.9 * up;
+    j("LeftLowerLeg").x = 1.1 * up;
+    j("RightUpperLeg").x = 0.35 * up;
+    j("RightLowerLeg").x = 0.5 * up;
+  });
+  return (
     <group ref={g} scale={BACON_SCALE}>
       <primitive object={body} />
     </group>
@@ -275,10 +368,13 @@ function Avatar({ still }: { still: boolean }) {
 }
 
 // A blocked or missing model must not take the whole landing page down.
-class Optional extends Component<{ children: ReactNode }, { failed: boolean }> {
+class Optional extends Component<{ children: ReactNode; onFail?: () => void }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+  componentDidCatch() {
+    this.props.onFail?.();
   }
   render() {
     return this.state.failed ? null : this.props.children;
@@ -306,9 +402,9 @@ function discTexture() {
 }
 
 const SPOTS = [
-  { pos: [9.2, 3.2, 1.2] as Vec3, ground: 2.77, color: "#B497FF", title: "Obby run", sub: "Hook · 12s", lab: 0.2, rec: 0.34 },
-  { pos: [-0.6, 2.2, -0.2] as Vec3, ground: 0.27, color: "#FF5A5F", title: "Boss fight", sub: "Best moment · 14s", lab: 0.24, rec: 0.37 },
-  { pos: [1.5, 1.3, 1.8] as Vec3, ground: 0.03, color: "#FFC53D", title: "Coin drop", sub: "Reward moment · 9s", lab: 0.28, rec: 0.4 },
+  { pos: [6.9, 4.3, -2.7] as Vec3, ground: 2.05, color: "#B497FF", title: "Obby run", sub: "Hook · 12s", lab: 0.2, rec: 0.34 },
+  { pos: [-0.6, 4.3, -0.2] as Vec3, ground: 0.26, color: "#FF5A5F", title: "Boss fight", sub: "Best moment · 14s", lab: 0.24, rec: 0.37 },
+  { pos: [1.5, 1.4, 1.8] as Vec3, ground: 0.1, color: "#FFC53D", title: "Coin drop", sub: "Reward moment · 9s", lab: 0.28, rec: 0.4 },
 ];
 
 function Scanner({ progress, still }: { progress: Progress; still: boolean }) {
@@ -402,9 +498,7 @@ function Lights({ progress, still }: { progress: Progress; still: boolean }) {
   );
 }
 
-const LAMPS: Vec3[] = [[0, 0, 4.3], [-4.3, 0, 0.8], [0.4, 0, -4.2]];
-const BULB_GEO = new THREE.SphereGeometry(0.24, 20, 14);
-const BULB_MAT = new THREE.MeshStandardMaterial({ color: "#ffd9a0", emissive: "#ffb347", emissiveIntensity: 2.2 });
+const LAMPS: Vec3[] = [[0, 0, 4.3], [-4.45, 0, 0.8], [-1.7, 0, -4.4]];
 
 function Lamps({ progress, still }: { progress: Progress; still: boolean }) {
   const refs = useRef<(THREE.Group | null)[]>([]);
@@ -423,8 +517,7 @@ function Lamps({ progress, still }: { progress: Progress; still: boolean }) {
     <>
       {LAMPS.map((p, i) => (
         <group key={i} ref={(g) => { refs.current[i] = g; }} position={p} visible={false}>
-          <Cube p={[0, 0.45, 0]} s={[0.16, 0.9, 0.16]} c="#4A4A58" />
-          <mesh geometry={BULB_GEO} material={BULB_MAT} position={[0, 1.05, 0]} />
+          <Part name="Lamp" />
         </group>
       ))}
       <pointLight ref={light} color="#ffb347" intensity={0} distance={11} position={[0, 1.6, 4.3]} />
@@ -432,9 +525,6 @@ function Lamps({ progress, still }: { progress: Progress; still: boolean }) {
   );
 }
 
-const CLOUD_MAT = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1, transparent: true, opacity: 0.8 });
-// x, y, z, width, height, depth: blocky, like the rest of the island
-const PUFFS = [[0, 0, 0, 3.4, 0.8, 1.6], [0.35, 0.65, 0, 1.7, 0.7, 1.2], [-1.2, -0.1, 0.5, 1.4, 0.6, 1.1]] as const;
 // off = angle from "straight behind the island", so they never drift in front of the boss or avatar
 const CLOUDS = [
   { off: -0.85, y: 4.5, r: 11, s: 1 },
@@ -444,6 +534,11 @@ const CLOUDS = [
 
 function Clouds({ progress, still, layout }: { progress: Progress; still: boolean; layout: "desktop" | "mobile" }) {
   const refs = useRef<(THREE.Group | null)[]>([]);
+  const cloud = useGLTF(ISLAND_URL, false, false).materials.Cloud as THREE.MeshStandardMaterial;
+  useEffect(() => {
+    cloud.transparent = false;
+    cloud.opacity = 1;
+  }, [cloud]);
   useFrame(({ clock, camera }) => {
     const t = still ? 0 : clock.elapsedTime;
     const behind = Math.atan2(camera.position.z, camera.position.x) + Math.PI;
@@ -451,18 +546,17 @@ function Clouds({ progress, still, layout }: { progress: Progress; still: boolea
       if (!g) return;
       const c = CLOUDS[i];
       g.visible = layout === "desktop" || c.y < 0; // stacked layout: the high ones would sit behind the text
+      if (!i) g.scale.setScalar(c.s * Math.max(smoothstep(progress.current, 0.04, 0.12), 0.001)); // sits behind the hero buttons at the top
       const a = behind + c.off + Math.sin(t * 0.07 + i * 2.1) * 0.4;
       g.position.set(Math.cos(a) * c.r, c.y + Math.sin(t * 0.3 + i) * 0.2, Math.sin(a) * c.r);
     });
-    tint(CLOUD_MAT.color, CLOUD_C, still ? 0 : duskAt(progress.current), still ? 0 : nightAt(progress.current));
+    tint(cloud.color, CLOUD_C, still ? 0 : duskAt(progress.current), still ? 0 : nightAt(progress.current));
   });
   return (
     <>
       {CLOUDS.map((c, i) => (
         <group key={i} ref={(g) => { refs.current[i] = g; }} scale={c.s}>
-          {PUFFS.map(([x, y, z, w, h, d], k) => (
-            <mesh key={k} geometry={rb(w, h, d)} material={CLOUD_MAT} position={[x, y, z]} />
-          ))}
+          <Part name={i % 2 ? "Cloud2" : "Cloud1"} />
         </group>
       ))}
     </>
@@ -616,7 +710,7 @@ function World({ progress, layout, still, els, onReady }: { progress: Progress; 
     c.x = damp(c.x, 0, 4, dt);
     // blend tied to scroll (same span as the first camera move) so the intro never snaps
     const k = desk ? smoothstep(clamp(p, 0, 0.15), 0, 0.15) : 1;
-    c.s = damp(c.s, desk ? 0.82 + 0.18 * k : 0.75, 6, dt);
+    c.s = damp(c.s, desk ? 0.82 + 0.08 * k : lerp(0.6, 0.75, smoothstep(clamp(p, 0, 0.1), 0, 0.1)), 6, dt);
     c.shift = damp(c.shift, desk ? 0.075 * (1 - k) : 0, 6, dt);
     c.ry = damp(c.ry, ptr.current.x * 0.12, 4, dt);
     c.rx = damp(c.rx, ptr.current.y * 0.06, 4, dt);
@@ -626,6 +720,7 @@ function World({ progress, layout, still, els, onReady }: { progress: Progress; 
       island.current.rotation.set(c.rx, c.idle + c.ry, 0);
     }
     camAt(p, tp, tl);
+    if (!desk) tl.x = 0; // stacked layout: the island stands in the middle, not beside the text
     if (!c.init) {
       camPos.copy(tp);
       camLook.copy(tl);
@@ -638,6 +733,10 @@ function World({ progress, layout, still, els, onReady }: { progress: Progress; 
     state.camera.position.copy(camPos);
     state.camera.lookAt(camLook);
     const { width: vw, height: vh } = state.size;
+    // tall screens: open the lens until the whole island and its obby fit the width
+    const cam = state.camera as THREE.PerspectiveCamera;
+    const fov = desk ? 35 : 2 * THREE.MathUtils.RAD2DEG * Math.atan(Math.max(0.3153, 0.29 / (vw / vh)));
+    if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     // shift the framing right in screen space so the island sits between the hero text and the phones
     if (Math.abs(c.shift) > 0.0005) (state.camera as THREE.PerspectiveCamera).setViewOffset(vw, vh, -c.shift * vw, 0, vw, vh);
     else (state.camera as THREE.PerspectiveCamera).clearViewOffset();
@@ -656,7 +755,8 @@ function World({ progress, layout, still, els, onReady }: { progress: Progress; 
       if (lEl) {
         const k = clamp((p - s.lab) / 0.03, 0, 1);
         lEl.style.opacity = String(k * (1 - clamp((p - 0.34) / 0.04, 0, 1)) * front);
-        lEl.style.transform = `translate3d(${x}px,${y}px,0) translate(-50%,-100%) scale(${0.9 + 0.1 * k})`;
+        const half = lEl.offsetWidth / 2 + 8; // never cut off at the edge of a phone
+        lEl.style.transform = `translate3d(${clamp(x, half, Math.max(half, width - half))}px,${y}px,0) translate(-50%,-100%) scale(${0.9 + 0.1 * k})`;
       }
       const rEl = els.rec[i];
       if (rEl) {
@@ -676,23 +776,41 @@ function World({ progress, layout, still, els, onReady }: { progress: Progress; 
     <>
       <Lights progress={progress} still={still} />
       <ContactShadows position={[0, -4.2, 0]} opacity={0.45} scale={18} blur={2.8} far={6} />
-      <Clouds progress={progress} still={still} layout={layout} />
+      <Optional>
+        <Clouds progress={progress} still={still} layout={layout} />
+      </Optional>
       <Drone progress={progress} still={still} layout={layout} />
-      <group ref={island}>
-        <Island />
-        <Trees />
-        <Boss still={still} />
-        <Coins still={still} />
-        <Obby still={still} />
-        <Optional>
-          <Avatar still={still} />
-        </Optional>
-        <Scanner progress={progress} still={still} />
-        <Lamps progress={progress} still={still} />
-        <Sparkles count={40} scale={[16, 8, 16]} size={2} speed={still ? 0 : 0.25} opacity={0.5} color="#ffffff" position={[0, 2, 0]} />
-      </group>
+      {/* island.glb failing to load leaves this out; the page and onReady carry on */}
+      <Optional>
+        <group ref={island}>
+          <Island />
+          <Trees />
+          <Boss still={still} />
+          <Coins still={still} />
+          <Obby still={still} />
+          <Sign name="EggSign1" position={[3.95, 2.45, 0.15]} />
+          <Sign name="EggSign2" position={[3.95, 3.1, -1.45]} />
+          <Optional>
+            <Avatar still={still} />
+            <Jumper still={still} />
+          </Optional>
+          <Scanner progress={progress} still={still} />
+          <Lamps progress={progress} still={still} />
+          <Sparkles count={40} scale={[16, 8, 16]} size={2} speed={still ? 0 : 0.25} opacity={0.5} color="#ffffff" position={[0, 2, 0]} />
+        </group>
+      </Optional>
     </>
   );
+}
+
+function hasWebGL() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return !!gl;
+  } catch {
+    return false;
+  }
 }
 
 export default function IslandScene({ progress, layout }: { progress: Progress; layout: "desktop" | "mobile" }) {
@@ -703,6 +821,7 @@ export default function IslandScene({ progress, layout }: { progress: Progress; 
   const still = useMotionPaused() || reduce;
   const [ready, setReady] = useState(false);
   const onReady = useCallback(() => setReady(true), []);
+  const [dead, setDead] = useState(() => !hasWebGL());
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -717,10 +836,14 @@ export default function IslandScene({ progress, layout }: { progress: Progress; 
     };
   }, []);
 
+  if (dead) return <div data-no-island />; // only the island goes, the sky stays
+
   return (
     <div ref={wrap} style={{ position: "absolute", inset: 0, opacity: ready ? 1 : 0, transition: "opacity 300ms ease-out" }}>
       <style>{`@keyframes rec-blink{0%,50%{opacity:1}50.01%,100%{opacity:.1}}`}</style>
+      <Optional onFail={() => setDead(true)}>
       <Canvas
+        onCreated={({ gl }) => gl.domElement.addEventListener("webglcontextlost", () => setDead(true))}
         dpr={layout === "mobile" ? [1, 1.25] : [1, 1.5]} // phones: fewer pixels, less heat
         frameloop={visible ? "always" : "never"}
         gl={{ antialias: true, alpha: true, powerPreference: "high-performance", toneMapping: THREE.NeutralToneMapping }}
@@ -728,6 +851,7 @@ export default function IslandScene({ progress, layout }: { progress: Progress; 
       >
         <World progress={progress} layout={layout} still={still} els={els} onReady={onReady} />
       </Canvas>
+      </Optional>
       <div style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "hidden" }}>
         {SPOTS.map((s, i) => (
           <div key={s.title}>

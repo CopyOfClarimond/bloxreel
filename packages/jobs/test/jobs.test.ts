@@ -26,6 +26,15 @@ describe("publish-post", () => {
     expect(adapter.calls[0]!.videoUrl).toContain("u/u1/v/v1/master.mp4");
   });
 
+  it("tells the platform when the voice is made by AI", async () => {
+    for (const [recipe, isAi] of [[{ spoken: [] }, true], [{}, false]] as const) {
+      const { deps, db, adapter } = makeDeps();
+      db.videos.get("v1")!.recipe = recipe;
+      await publishPost(deps, "p1", "run1");
+      expect(adapter.calls[0]!.meta.isAi).toBe(isAi);
+    }
+  });
+
   it("does nothing without a Zernio key", async () => {
     const { deps, db, adapter } = makeDeps();
     deps.config.postingEnabled = false;
@@ -139,16 +148,23 @@ describe("publish-post: one post, one publish", () => {
       .toEqual({ privacy: "SELF_ONLY", disableComment: true, disableDuet: false, disableStitch: true, brandContent: false, brandOrganic: true });
     expect(toPublishOpts({})).toEqual({});
   });
-  it("spent retries fail only a post that was never handed over", async () => {
-    const { deps, db } = makeDeps();
+  it("spent retries fail only a post that was never handed over and is out of attempts", async () => {
+    const { deps, db, sent } = makeDeps();
     await publishRetriesExhausted(deps, "p1", "x");
     expect(db.posts.get("p1")!.status).toBe("scheduled");
     db.posts.set("p1", post({ status: "publishing", platformPostId: "Z" }));
     await publishRetriesExhausted(deps, "p1", "x");
     expect(db.posts.get("p1")!.status).toBe("publishing");
-    db.posts.set("p1", post({ status: "publishing" }));
+    db.posts.set("p1", post({ status: "publishing", attempts: 3 }));
+    await publishRetriesExhausted(deps, "p1", "x");
+    expect(db.posts.get("p1")).toMatchObject({ status: "publishing", attempts: 3 });
+    expect(sent).toHaveLength(0);
+    await recoverPosts(deps);
+    expect(db.posts.get("p1")!.status).toBe("scheduled");
+    db.posts.set("p1", post({ status: "publishing", attempts: 9 }));
     await publishRetriesExhausted(deps, "p1", "x");
     expect(db.posts.get("p1")!.status).toBe("failed");
+    expect(sent.map((e) => e.template)).toEqual(["post_failed"]);
   });
   it("posts stuck in publishing are settled or queued again, and given up in the end", async () => {
     const { deps, db, adapter } = makeDeps();
@@ -352,6 +368,27 @@ describe("render-trial", () => {
   });
 });
 
+describe("render-trial of a paid new version", () => {
+  it("renders only the clean video, replaces the waiting one and moves on", async () => {
+    const { deps, db } = makeDeps();
+    db.videos.set("v1", video({ isTrial: false, parentId: "v0", status: "validating", recipe: { shots: [{ clipId: "c1" }] } }));
+    db.clips = [{ clipId: "c1", key: "k" }];
+    const uploads: string[] = [], rendered: object[] = [];
+    deps.storage.upload = async (_s, k) => { uploads.push(k); };
+    deps.media.renderTrial = async (a) => { rendered.push(a); return { durationS: 20 }; };
+    expect((await renderTrial(deps, "v1")).ok).toBe(true);
+    expect(uploads).toEqual(["u/u1/v/v1/master.mp4"]);
+    expect(rendered[0]).not.toHaveProperty("watermark");
+    expect(db.finished).toEqual(["v1"]);
+    expect(db.videos.get("v1")!.status).toBe("awaiting_approval");
+  });
+  it("a paid video without a parent is still not rendered here", async () => {
+    const { deps, db } = makeDeps();
+    db.videos.set("v1", video({ status: "validating" }));
+    expect((await renderTrial(deps, "v1")).ok).toBe(false);
+  });
+});
+
 describe("render-trial failures", () => {
   it("nothing to render: failed and refunded at once, not stuck in validating", async () => {
     const { deps, db } = makeDeps();
@@ -421,6 +458,22 @@ describe("spend-watch", () => {
     expect(sent).toHaveLength(2);
   });
 
+  it("its own stop ends the next UTC day, a person's does not", async () => {
+    const { deps, db } = makeDeps();
+    db.spend = 101;
+    await spendWatch(deps);
+    db.spend = 0;
+    await spendWatch(deps);
+    expect(db.kill).toBe("batches"); // same day
+    deps.now = () => T0 + D;
+    await spendWatch(deps);
+    expect(db.kill).toBe("none");
+    await db.setKillSwitch("batches", "admin a1");
+    deps.now = () => T0 + 2 * D;
+    await spendWatch(deps);
+    expect(db.kill).toBe("batches");
+  });
+
   it("quiet below the line", async () => {
     const { deps, db, sent } = makeDeps();
     db.spend = 10;
@@ -432,19 +485,37 @@ describe("spend-watch", () => {
 describe("lifecycle + cleanup-failed", () => {
   it("deletes the selected keys and hard-deletes aged accounts", async () => {
     const { deps, db, deleted, deletedPrefixes } = makeDeps();
-    db.oldClips = [{ momentId: "m1", key: "clip/1" }, { momentId: "m2", key: "clip/2" }];
-    db.oldPreviews = [{ videoId: "v1", key: "prev/1" }];
+    db.oldClips = [{ momentId: "m1", key: "clip/1", voiceDir: "u/u1/v/v1/voice/" }, { momentId: "m2", key: "clip/2", voiceDir: "u/u1/v/v1/voice/" }];
+    db.oldPreviews = [{ videoId: "v1", keys: ["prev/1", "master/1"], gone: true }];
     db.softDeleted = ["uX"];
     db.deadMasters = [{ videoId: "v1", keys: ["master/1"] }];
     db.trash = [{ id: 1, prefix: "u/u1/gone/" }];
     const r = await lifecycle(deps);
     expect(r).toEqual({ clips: 2, previews: 1, masters: 1, folders: 1, users: 1 });
-    expect(deleted).toEqual(["clip/1", "clip/2", "prev/1", "master/1"]);
+    expect(deleted).toEqual(["clip/1", "u/u1/v/v1/frames.json", "clip/2", "prev/1", "master/1", "master/1"]);
     expect(db.trash).toEqual([]);
     expect(db.deletedMoments).toEqual(["m1", "m2"]);
     expect(db.videos.get("v1")!.previewKey).toBeNull();
-    expect(deletedPrefixes).toEqual(["u/u1/gone/", "u/uX/"]);
+    expect(deletedPrefixes).toEqual(["u/u1/v/v1/voice/", "u/u1/gone/", "u/uX/"]); // two clips of one video: its voice goes once
     expect(db.hardDeleted).toEqual(["uX"]);
+  });
+
+  it("a deleted account stays until its subscription is cancelled; a good video clears upload strikes", async () => {
+    const { deps, db, sent } = makeDeps();
+    db.softDeleted = ["uX"];
+    db.deletedSubs = [{ userId: "uX", subId: "sub" }];
+    deps.cancelSubscription = async () => { throw new Error("paddle down"); };
+    await lifecycle(deps);
+    expect(db.hardDeleted).toEqual([]);
+    expect(sent).toMatchObject([{ template: "cancel_failed", to: "ops@x.io", data: { count: 1 } }]);
+    deps.cancelSubscription = async () => {};
+    await lifecycle(deps);
+    expect(db.hardDeleted).toEqual(["uX"]);
+    expect(db.deletedSubs).toEqual([]);
+    db.strikes = 2;
+    db.videos.set("v1", video({ status: "validating" }));
+    expect((await validateVideo(deps, "v1")).ok).toBe(true);
+    expect(db.strikes).toBe(0);
   });
 
   it("retries a deleted user's Zernio profile until it is gone", async () => {
@@ -457,7 +528,7 @@ describe("lifecycle + cleanup-failed", () => {
 
   it("a file that cannot be deleted keeps its row and does not stop the rest", async () => {
     const { deps, db } = makeDeps();
-    db.oldClips = [{ momentId: "m1", key: "bad" }, { momentId: "m2", key: "good" }];
+    db.oldClips = [{ momentId: "m1", key: "bad", voiceDir: "u/u1/v/v1/voice/" }, { momentId: "m2", key: "good", voiceDir: "u/u1/v/v1/voice/" }];
     deps.storage.deleteObject = async (k) => { if (k === "bad") throw new Error("503"); };
     expect((await lifecycle(deps)).clips).toBe(1);
     expect(db.deletedMoments).toEqual(["m2"]);

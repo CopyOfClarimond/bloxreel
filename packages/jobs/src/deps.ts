@@ -31,7 +31,8 @@ export interface VideoRow {
   bytes: number | null;
   durationS: number | null;
   isTrial: boolean;
-  hasAi: boolean;
+  /** Set on a new version of a video. */
+  parentId?: string | null;
   createdAt: number;
 }
 
@@ -118,7 +119,7 @@ export interface GamePosting {
   times: string[];
   perDay: number;
   timezone: string;
-  /** The game's "Intro template" switch: an animated title without AI in front of videos that get no AI intro. */
+  /** The game's "Intro template" switch (paid plans): an animated title in front of the video. */
   introTemplate: boolean;
 }
 
@@ -129,7 +130,7 @@ export interface DraftPost {
   hashtags: string[];
 }
 
-export type ApproveResult = "ok" | "slot_taken" | "no_accounts" | "tiktok_privacy" | "not_waiting" | "set_locked";
+export type ApproveResult = "ok" | "slot_taken" | "no_accounts" | "tiktok_privacy" | "not_waiting" | "set_locked" | "new_version";
 /** What close_video() answers; "capped" = closed without a refund (too many refunds after a recipe today). */
 export type CloseResult = "ok" | "capped" | "bad_status" | "not_found";
 
@@ -142,6 +143,10 @@ export interface Db {
   listStuckPosts(beforeMs: number): Promise<PostRow[]>;
   markPost(id: string, patch: Partial<Pick<PostRow, "status" | "platformPostId" | "attempts" | "lastError">>): Promise<void>;
   listPostsForStats(sinceMs: number): Promise<StatsTarget[]>;
+  /** Posts marked 'failed' or 'needs_reconnect' since then. */
+  listFailedPosts(sinceMs: number): Promise<PostRow[]>;
+  /** Removes YouTube numbers not fetched since then. */
+  forgetOldYoutubeStats(beforeMs: number): Promise<void>;
   insertMetric(postId: string, userId: string, checkpoint: "24h" | "72h" | "7d", metrics: Metrics): Promise<void>;
 
   getSocial(id: string): Promise<SocialRow | null>;
@@ -176,6 +181,10 @@ export interface Db {
   /** Videos in 'ready' that may move on: every non-trial one, and free ones whose owner has paid. With userId: only that user's. */
   listReadyVideos(o: { before?: number; userId?: string }): Promise<string[]>;
   hasPaid(userId: string): Promise<boolean>;
+  /** A paid new version is ready: the one it replaces is rejected if it still waits. */
+  finishRevision(childId: string): Promise<boolean>;
+  /** Free versions: true = this is the newest and moves on (the older ones are put away). */
+  settleVersions(videoId: string): Promise<boolean>;
   getGamePosting(gameId: string): Promise<GamePosting>;
   /** Slots of the game's live posts from the last days on. */
   listGameSlots(gameId: string): Promise<number[]>;
@@ -184,15 +193,17 @@ export interface Db {
   approveVideo(userId: string, videoId: string, slotAt: number): Promise<ApproveResult>;
   /** Returns the new strike count. */
   addUploadStrike(userId: string): Promise<number>;
+  clearUploadStrikes(userId: string): Promise<void>;
   listClipKeys(videoId: string): Promise<{ clipId: string; key: string }[]>;
   /** editingBefore applies to 'uploading' videos that already have a recipe: the PC is still rendering those. */
-  listStuckVideos(o: { processingBefore: number; recordingBefore: number; editingBefore: number }): Promise<VideoRow[]>;
+  listStuckVideos(o: { processingBefore: number; recordingBefore: number; editingBefore: number; /** A new version still without its plan. */ versionBefore: number }): Promise<VideoRow[]>;
 
-  listOldRawClips(beforeMs: number): Promise<{ momentId: string; key: string }[]>;
+  listOldRawClips(beforeMs: number): Promise<{ momentId: string; key: string; /** The video's recorded voice, deleted with its clips. */ voiceDir: string }[]>;
   deleteMoments(ids: string[]): Promise<void>;
-  listOldTrialPreviews(beforeMs: number): Promise<{ videoId: string; key: string }[]>;
-  /** Masters nobody needs: rejected/refunded/failed before closedBefore, or posted before postedBefore with no post still open. */
-  listDeadMasters(o: { closedBefore: number; postedBefore: number }): Promise<{ videoId: string; keys: string[] }[]>;
+  /** gone = nobody paid, so the clean video goes with the preview. */
+  listOldTrialPreviews(beforeMs: number): Promise<{ videoId: string; keys: string[]; gone: boolean }[]>;
+  /** Masters nobody needs: rejected/refunded/failed before closedBefore, or posted before postedBefore with no post still open (a failed one keeps it until heldBefore). */
+  listDeadMasters(o: { closedBefore: number; postedBefore: number; heldBefore: number }): Promise<{ videoId: string; keys: string[] }[]>;
   /** Folders of deleted video rows. */
   listTrash(beforeMs: number): Promise<{ id: number; prefix: string }[]>;
   deleteTrash(id: number): Promise<void>;
@@ -201,6 +212,9 @@ export interface Db {
   clearProfile(userId: string): Promise<void>;
   listSoftDeletedUsers(beforeMs: number): Promise<string[]>;
   hardDeleteUser(userId: string): Promise<void>;
+  /** Subscriptions of deleted accounts that Paddle may still charge. */
+  listDeletedSubs(): Promise<{ userId: string; subId: string }[]>;
+  markSubCanceled(subId: string): Promise<void>;
 
   /** Plans charged in [fromMs, toMs): renewals, and paused plans that start again. */
   listRenewingSubs(fromMs: number, toMs: number): Promise<RenewingSub[]>;
@@ -217,6 +231,8 @@ export interface Db {
   listWinBackCandidates(fromMs: number, toMs: number): Promise<{ userId: string; email: string }[]>;
   getKillSwitch(): Promise<KillSwitch>;
   setKillSwitch(v: KillSwitch, reason: string): Promise<void>;
+  /** Takes back a stop the spend check set before beforeMs. One set by a person stays. */
+  clearSpendStop(beforeMs: number): Promise<void>;
 }
 
 export interface Storage {
@@ -239,8 +255,11 @@ export interface Media {
   renderTrial(a: {
     recipe: unknown;
     clips: { clipId: string; path: string }[];
-    watermark: { text: string; accountCode: string };
-    previewOut: string;
+    /** The recorded talk; its times are in recipe.spoken. */
+    voicePath?: string;
+    watermark?: { text: string; accountCode: string };
+    /** Left out: only the master is rendered. */
+    previewOut?: string;
     masterOut: string;
   }): Promise<{ durationS: number }>;
 }
@@ -278,6 +297,8 @@ export interface Deps {
   /** Accounts connected at Zernio itself. */
   zernioAccounts: { list(profileId: string): Promise<string[]>; remove(accountId: string): Promise<void> };
   sendEmail: SendEmail;
+  /** Cancels at Paddle at once. Returns when the subscription is cancelled, also if it already was. */
+  cancelSubscription(subId: string): Promise<void>;
   brain: Brain;
   logger: Logger;
   config: JobConfig;

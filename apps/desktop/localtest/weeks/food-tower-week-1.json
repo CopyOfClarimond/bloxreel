@@ -1,0 +1,39 @@
+{
+  "batch": "food-tower-week-1",
+  "game": {
+    "name": "Food Tower Tycoon",
+    "genre": "Tycoon, cooking",
+    "description": "Cook burgers, pizza and sushi by hand in first person, sell them and stack floor after floor on your food tower. Later come a pizzeria and a sushi bar.",
+    "mechanics": [
+      "cook every dish by hand",
+      "serve customers",
+      "buy the next floor of the tower, up to 8 per restaurant",
+      "every new floor brings a more expensive burger, from $10 to $9,300,000",
+      "food truck orders against a clock",
+      "a food critic pays x4 for a great burger",
+      "burgers can come out golden (1 in 20), giant (1 in 100) or golden giant (1 in 1,000)"
+    ],
+    "currencies": [
+      "Cash"
+    ],
+    "rarityWords": [
+      "Golden",
+      "Giant",
+      "Golden Giant"
+    ]
+  },
+  "gameMusic": true,
+  "ownerNotes": [
+    "The owner liked these four best: 'One dragon roll. All by hand.', 'His shop has 1 floor', 'This pizza is a full shift' and 'This burger costs $9,300,000'. The golden giant, food truck and food critic videos were 'meh' to him. Learn from the four, never copy them."
+  ],
+  "footageDir": "~/Videos/BloxReel/footage/food-tower-week-1",
+  "videos": [
+    {"id": "golden-giant", "music": "epic-1", "sources": [{"file": "T1.mp4", "fromS": 0.4, "toS": 5.5}, {"file": "T2.mp4", "fromS": 0.4, "toS": 6.5}, {"file": "T3.mp4", "fromS": 0.4, "toS": 11.5}], "brief": "Three burgers, each rarer than the last: normal, then golden (1 in 20), then the golden giant (1 in 1,000, pays x50) as the payoff at the end. State the odds as facts. Never say or hint that it was luck, a drop we got, or how many tries it took."},
+    {"id": "dragon-roll", "music": "chill-1", "sources": [{"file": "T4c.mp4", "fromS": 0.5, "toS": 24.2}], "brief": "One dragon roll made by hand, in order: rice, flip, shrimp and cucumber, roll it, five cuts, avocado on top, eel sauce. Satisfying and calm. End on the finished plate. Never mention washing or dishes. Never say a price or a floor number."},
+    {"id": "one-burger", "music": "hype-1", "sources": [{"file": "T6.mp4", "fromS": 0.2, "toS": 12.4}, {"file": "T7.mp4", "fromS": 0.4, "toS": 5.5}, {"file": "T8.mp4", "fromS": 0, "toS": 23.5}, {"file": "T10.mp4", "fromS": 0, "toS": 8}], "brief": "It starts with one $10 burger made by hand in a one-floor shop and ends as an 8-floor tower. The payoff is the whole tower with the giant burger on the roof."},
+    {"id": "pizza-oven", "music": "funny-1", "sources": [{"file": "T9.mp4", "fromS": 0, "toS": 16.3}], "brief": "One pepperoni pizza by hand: dough, sauce, cheese, pepperoni, into the oven, out and cut in 8. The oven is the turning point, the cut pizza is the payoff."},
+    {"id": "truck-order", "music": "funny-2", "sources": [{"file": "T11.mp4", "fromS": 1.3, "toS": 8.5}, {"file": "T12.mp4", "fromS": 0, "toS": 29.8}, {"file": "T17.mp4", "fromS": 4.5, "toS": 10}], "brief": "A food truck pulls up and wants two burgers made by hand: one with bacon, one cheeseburger. Payoff: both are done and the truck drives off."},
+    {"id": "food-critic", "music": "chill-2", "sources": [{"file": "T13.mp4", "fromS": 0.3, "toS": 8.3}, {"file": "T14.mp4", "fromS": 0.2, "toS": 11.3}, {"file": "T21.mp4", "fromS": 0.6, "toS": 6.2}], "brief": "The food critic in the top hat is at the table. He pays x4, but only for a Great or Perfect burger, so every layer counts. Payoff: the bacon burger is on his table. Do not say what he paid."},
+    {"id": "mega-stack", "music": "hype-2", "sources": [{"file": "T6.mp4", "fromS": 0.2, "toS": 12.4}, {"file": "T16.mp4", "fromS": 0.2, "toS": 23.5}, {"file": "T19.mp4", "fromS": 0.5, "toS": 8}], "brief": "The same two hands make the cheapest burger ($10) and then the most expensive one, the mega stack ($9,300,000), layer by layer. The payoff is the finished mega stack on the table."}
+  ]
+}

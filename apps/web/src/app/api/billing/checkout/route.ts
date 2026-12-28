@@ -4,7 +4,6 @@ import { route } from "@/lib/api";
 import { isDemo, serverEnv } from "@/lib/env";
 import { fail, unavailable } from "@/lib/server/guard";
 import { paddleClient, priceFor } from "@/lib/server/paddle";
-import { planBlocked, PRO_REFUSED } from "@/lib/server/pro";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 
 const Adult = z.literal(true); // BACKEND 10: "I'm 18 or older" is required before checkout opens
@@ -21,7 +20,6 @@ export const POST = route({
   auth: "user",
   handler: async ({ body, userId }) => {
     if (isDemo) return Response.json({ demo: true });
-    if ("plan" in body && planBlocked(body.plan)) return fail(409, PRO_REFUSED);
     const paddle = paddleClient();
     const db = createAdminSupabase();
     if (!paddle || !db || !userId) return unavailable();
@@ -32,6 +30,11 @@ export const POST = route({
 
     const { data: p } = await db.from("profiles").select("paddle_customer_id, blocked_at, deleted_at").eq("id", userId).maybeSingle();
     if (!p || p.blocked_at || p.deleted_at) return fail(403, "Forbidden");
+    if ("plan" in body) {
+      const { data: live, error } = await db.from("subscriptions").select("id").eq("user_id", userId).in("status", ["active", "past_due", "paused"]).limit(1);
+      if (error) return unavailable();
+      if (live.length) return fail(409, "You already have a plan. Change it on the Billing page.");
+    }
     await db.from("profiles").update({ adult_confirmed_at: new Date().toISOString() }).eq("id", userId).is("adult_confirmed_at", null);
 
     const txn = await paddle.transactions.create({

@@ -20,6 +20,7 @@ export default function CookiesPage() {
       <ul>
         <li><strong>sb-…-auth-token</strong> (Supabase): keeps you signed in. It is set when you sign in and removed when you sign out.</li>
         <li><strong>bx_next</strong>: remembers which page to open after you sign in. Lasts up to 1 hour.</li>
+        <li><strong>bx_set</strong>: remembers which set of accounts you are connecting. Lasts up to 30 minutes.</li>
       </ul>
 
       <h2>Storage in your browser</h2>

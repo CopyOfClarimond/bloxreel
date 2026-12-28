@@ -11,12 +11,12 @@ export const metadata: Metadata = {
 
 // Keep in step with the code: retention = packages/jobs/src/logic/lifecycle.ts, deletion = app/api/account/delete/route.ts.
 const SERVICES: [string, string][] = [
-  ["Supabase", "our database and sign-in: your email, games, videos list, stats and settings."],
+  ["Supabase", "our database, sign-in and file storage: your email, games, videos list, stats and settings, and your clips and videos unless they are stored with Cloudflare."],
   ["Vercel", "runs this website. Like any web host it sees your IP address and browser details."],
-  ["Cloudflare", "stores your clips and videos (R2) and checks that sign-ins come from people, not bots (Turnstile)."],
+  ["Cloudflare", "stores clips and videos (R2) and checks that sign-ins come from people, not bots (Turnstile)."],
   ["Trigger.dev", "runs our background jobs: checking videos, making the free videos, posting on schedule, collecting stats and sending emails."],
   ["Anthropic (Claude)", "the AI that steers the filming, plans the edit, writes titles and captions and studies your stats. See section 4."],
-  ["Higgsfield", "makes AI video intros. Used only for videos with an AI intro on the Pro and Studio plans."],
+  ["ElevenLabs", "speaks the text of videos with a voice. It gets only the sentences that are said in the video."],
   ["Zernio", "connects your TikTok, YouTube and Instagram accounts, holds the access they give, posts your videos and reads their stats for us."],
   ["YouTube (Google), TikTok and Instagram (Meta)", "receive the videos, titles and captions you post. Their own privacy policies apply there."],
   ["Paddle", "sells the plans and packs, takes payments, handles tax and refunds. We never see your full card number."],
@@ -29,7 +29,7 @@ const SERVICES: [string, string][] = [
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="December 16, 2026">
+    <LegalPage title="Privacy Policy" updated="December 28, 2026">
       <h2>1. Who we are</h2>
       <p>
         This policy covers {whoWeAre}: the website, the dashboard and the desktop app. We decide how your data is used, which makes us the
@@ -40,8 +40,9 @@ export default function PrivacyPage() {
       <ul>
         <li><strong>Account:</strong> your email address, when you signed up, and the time you confirmed you are 18 or older if you buy.</li>
         <li><strong>Your game:</strong> its name, ID, public description and genre, your posting and style settings, and the time you confirmed you may promote it.</li>
-        <li><strong>Filming:</strong> clips of your game recorded in Roblox Studio, still pictures from them, and notes about what happened in the game, such as names of nearby objects, buttons and in-game numbers.</li>
-        <li><strong>Your game&apos;s scripts:</strong> before the first video of a game, the app reads its scripts in Studio and sends the parts that matter to Anthropic&apos;s Claude, which looks for rare moments worth filming. We keep only the list of moments, not the code. You can turn this off in the app.</li>
+        <li><strong>Filming:</strong> clips of your game recorded in Roblox Studio, still pictures from them, and notes about what happened in the game, such as names of nearby objects, buttons and in-game numbers. Your footage can show what is on screen in your game, including other players&apos; usernames, for example on a leaderboard. Those pictures are sent to Anthropic and can appear in the videos you post. Check each video before you approve it.</li>
+        <li><strong>Your game&apos;s scripts:</strong> before the first video of a game, the app reads its scripts in Studio and sends the parts that matter to Anthropic&apos;s Claude, which looks for moments worth filming. We keep only the list of moments, not the code. You can turn this off in the app.</li>
+        <li><strong>Your change requests:</strong> what you write to have a video changed, kept as notes about your taste until you remove them in a game&apos;s settings or delete your account. They are sent to Anthropic&apos;s Claude when your videos are planned.</li>
         <li><strong>Your PC:</strong> its name, a random install ID (stored scrambled) and when it was last seen.</li>
         <li><strong>Connected accounts:</strong> the platform, your handle and account ID there, and whether the connection works.</li>
         <li><strong>Results of posts we made:</strong> views, likes, comments and shares as numbers, watch time, how long people kept watching, reach, followers gained and where views came from, when the platform reports them.</li>
@@ -61,7 +62,7 @@ export default function PrivacyPage() {
       <h2>4. AI</h2>
       <p>
         To plan a video we send Anthropic a few small still pictures from each clip, the notes about what happened, your game&apos;s public
-        details and what worked before. To write captions and study results we send text and numbers. A video with an AI intro also sends one picture and a short text about the scene to Higgsfield, which runs the Kling video model. We do not send your email address or payment details to either of them. AI makes mistakes, so you can check
+        details and what worked before. To write captions and study results we send text and numbers. For a video with a voice, ElevenLabs gets the sentences to speak; the voice is made by AI and we tell the platforms so when we post. We do not send your email address or payment details to any of them. AI makes mistakes, so you can check
         and change every video and caption before it is posted, unless you turn on autopilot.
       </p>
 
@@ -97,7 +98,8 @@ export default function PrivacyPage() {
 
       <h2>8. How long we keep it</h2>
       <ul>
-        <li><strong>Raw clips:</strong> 7 days.</li>
+        <li><strong>Clips and still pictures from them:</strong> deleted 7 days after the newest version of the video.</li>
+        <li><strong>Notes about your taste:</strong> until you remove them or your account is deleted.</li>
         <li><strong>Free videos:</strong> each one is deleted 7 days after it is made.</li>
         <li><strong>Finished videos:</strong> 30 days after they are posted. Videos you reject go after about a day. Videos waiting for you stay until you decide.</li>
         <li><strong>Removing a game:</strong> its videos, schedule and lessons are removed at once, and the files within about 2 days.</li>

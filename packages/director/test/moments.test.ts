@@ -71,6 +71,10 @@ describe("buildMoments", () => {
     expect(m.startS).toBe(16);
     expect(m.note).toMatch(/^0\.0s cam game hud; 4\.0s Distance/);
   });
+  it("a planned span carries its events, and survives the cap", () => {
+    const m = buildMoments([ev(24, "number_jump", 0.5, "Wins: 0 -> 1"), ev(60, "fail", 1)], [clip], { spans: [{ t0: 20, t1: 26, label: "PLANNED a", events: true, score: 0.9 }, { t0: 40, t1: 44, label: "PLANNED b", events: true, score: 0.9 }], max: 2 });
+    expect(m.map((x) => [x.span, x.signals, x.score, x.note])).toEqual([[0, ["number_jump"], 0.9, "0.0s PLANNED a; 4.0s Wins: 0 -> 1"], [1, [], 0.9, "0.0s PLANNED b"]]);
+  });
   it("a highlight is kept whole, cut into parts, and nothing else is taken from it", () => {
     const m = buildMoments([ev(30, "fail", 1, "inside"), ev(60, "fail", 0.9, "outside")], [clip], { spans: [{ t0: 20, t1: 38, label: "RARE 1 in 10,000: TIME" }], max: 6 });
     const parts = m.filter((x) => x.span === 0);

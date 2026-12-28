@@ -2,7 +2,7 @@
 
 import gsap from "gsap";
 import { FREE, PLAN_IDS, PLANS, pricePerVideo, type PlanId } from "@bloxreel/shared";
-import { gamesText } from "@/lib/data/plan";
+import { PLAN_NEW, PLAN_PITCH } from "@/lib/data/plan";
 import { Check, Lock, ShieldCheck, Bell, MousePointerClick } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -17,19 +17,16 @@ import { useDashboard } from "@/lib/data/store";
 import { isDemo } from "@/lib/env";
 import { openCheckout, refreshAfterPayment } from "./paddle";
 import PayButton from "./PayButton";
-import Roll from "./Roll";
 
 // No fake reviews: this renders nothing until real data is passed in.
 type Proof = { quote: string; name: string; views?: string };
 
-const card = "rounded-[20px] border border-line bg-surface shadow-card";
-const SPOTS = ["-translate-x-[10%] translate-y-[60%]", "translate-x-[25%] translate-y-[180%]", "-translate-x-[5%] translate-y-[320%]", "translate-x-[30%] translate-y-[120%]", "translate-x-[5%] translate-y-[240%]"];
+const card = "rounded-[20px] border border-line bg-surface";
 const OBJECTIONS = [
-  ["Is it worth it?", "You see finished videos of your own game before you pay anything."],
+  ["Is it worth it?", "You see a free video of your own game, and 2 better versions of it, before you pay anything."],
   ["What if I forget to cancel?", "We email you 3 days before every renewal, so a charge never comes as a surprise."],
   ["Can I get a refund?", "If a video fails to generate, its credit comes back by itself. Payment refunds follow our Refund Policy. You can cancel online anytime and keep your plan until the period ends."],
 ];
-const FOR: Record<PlanId, string> = { cheap: "One video a day", pro: "Two videos a day", studio: "Several games, each on its own channels" };
 const DOTS = ["bg-[#ff2e63]", "bg-[#ff4040]", "bg-[#c13584]"]; // TikTok, Shorts, Reels
 
 export default function UpgradeView({ proof, checkout, initialPlan = "cheap", initialYearly = false }: { proof?: Proof[]; checkout?: CheckoutCfg | null; initialPlan?: PlanId; initialYearly?: boolean }) {
@@ -42,21 +39,14 @@ export default function UpgradeView({ proof, checkout, initialPlan = "cheap", in
   const [yearly, setYearly] = useState(initialYearly);
   const [plan, setPlan] = useState<PlanId>(initialPlan);
   const [adult, setAdult] = useState(false);
-  const [spot, setSpot] = useState(0);
   const [msg, setMsg] = useState("");
   const cal = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const t = setInterval(() => setSpot((s) => (s + 1) % SPOTS.length), 2000);
-    return () => clearInterval(t);
-  }, []);
 
   useEffect(() => {
     if (!cal.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const tw = gsap.from(cal.current.children, { scale: 0.6, opacity: 0, duration: 0.18, stagger: 0.015, ease: "back.out(2)" });
     return () => {
-      tw.kill();
+      tw.revert(); // kill() would leave the squares invisible when the page mounts twice
     };
   }, []);
 
@@ -97,7 +87,6 @@ export default function UpgradeView({ proof, checkout, initialPlan = "cheap", in
       {busy ? "Opening checkout…" : "Start posting daily"}
     </PayButton>
   );
-  const per = pricePerVideo(plan, yearly);
   const n = PLANS[plan].videosPerMonth;
 
   return (
@@ -111,22 +100,7 @@ export default function UpgradeView({ proof, checkout, initialPlan = "cheap", in
       </header>
 
       {trial?.state === "ready" && (
-        <div className="w-[280px] overflow-hidden rounded-[28px] border border-line shadow-card"><VideoPlayer video={trial.video} /></div>
-      )}
-      {isDemo && (
-      <div className="relative aspect-[9/16] w-[280px] overflow-hidden rounded-[28px] border border-line shadow-card" role="img" aria-label="Your free video, preview">
-        <div className="absolute inset-0 bg-gradient-to-b from-[#3b82f6] via-[#8b5cf6] to-[#111]" />
-        <div className="absolute bottom-24 left-1/2 size-14 -translate-x-1/2 animate-bounce rounded-lg bg-[#f2c94c] motion-reduce:animate-none" aria-hidden />
-        <span
-          className={`absolute left-4 top-1/4 rounded-md bg-black/40 px-2 py-1 text-xs font-extrabold tracking-widest text-white/60 transition-transform duration-200 motion-reduce:transition-none ${SPOTS[spot]}`}
-        >
-          FREE PREVIEW
-        </span>
-        <div className="absolute inset-x-4 bottom-4 h-1 overflow-hidden rounded-full bg-white/20" aria-hidden>
-          <div className="h-full w-full origin-left animate-[play_8s_linear_infinite] bg-white motion-reduce:animate-none" />
-        </div>
-        <style>{`@keyframes play{from{transform:scaleX(0)}to{transform:scaleX(1)}}`}</style>
-      </div>
+        <div className="w-[280px] overflow-hidden rounded-[28px] border border-line"><VideoPlayer video={trial.video} /></div>
       )}
       {cta}
 
@@ -134,7 +108,7 @@ export default function UpgradeView({ proof, checkout, initialPlan = "cheap", in
         <h2 id="next30" className="mb-3 text-center text-lg font-bold">Your next 30 days</h2>
         <div ref={cal} className="mx-auto grid max-w-sm grid-cols-7 gap-1.5">
           {Array.from({ length: 30 }, (_, i) => (
-            <div key={i} className={`flex aspect-square flex-col items-center justify-center gap-0.5 rounded-lg border text-[10px] ${i === 0 ? "border-accent text-accent" : "border-line text-muted"}`}>
+            <div key={i} className={`flex aspect-square flex-col items-center justify-center gap-0.5 rounded-lg border text-[10px] ${i === 0 ? "border-white bg-accent text-accent-ink" : "border-line text-muted"}`}>
               {i + 1}
               <span className="flex gap-0.5" aria-hidden>
                 {DOTS.map((d) => (
@@ -167,22 +141,22 @@ export default function UpgradeView({ proof, checkout, initialPlan = "cheap", in
                   {id === "pro" && <span className="rounded-full bg-white/10 px-2 py-0.5 text-xs">Recommended</span>}
                 </span>
                 <span className="mt-2 block text-5xl font-extrabold sm:text-4xl md:text-5xl">
-                  <Roll value={price} prefix="$" />
+                  ${price}
                   <span className="text-base font-medium text-muted">/{yearly ? "yr" : "mo"}</span>
                 </span>
                 <span className="mt-2 block text-sm text-muted">
-                  {yearly && <strong className="block font-bold text-accent">You save ${p.priceMonthlyUsd * 12 - p.priceYearlyUsd} a year</strong>}
-                  ≈ ${pricePerVideo(id, yearly).toFixed(2)} per finished video
+                  {yearly ? <strong className="block font-bold text-white">You save ${p.priceMonthlyUsd * 12 - p.priceYearlyUsd} a year</strong> : <span className="block">Billed monthly</span>}
+                  {id === "studio" ? "Twice the videos of Pro" : `≈ $${pricePerVideo(id, yearly).toFixed(2)} per finished video`}
                 </span>
-                <span className="mt-3 block text-sm font-semibold">{FOR[id]}</span>
-                {[`${p.videosPerMonth} videos a month`, gamesText(p.maxGames), p.socialSets > 1 ? "2 sets of accounts (6 channels)" : "TikTok, Shorts and Reels", p.aiVideosPerMonth ? `${p.aiVideosPerMonth} AI intros a month` : "Intro template"].map((t) => (
+                <span className="mt-3 block text-sm font-semibold">{PLAN_PITCH[id]}</span>
+                {PLAN_NEW[id].map((t) => (
                   <span key={t} className="mt-1.5 flex items-start gap-1.5 text-sm text-muted"><Check size={14} aria-hidden className="mt-[3px] shrink-0" />{t}</span>
                 ))}
               </button>
             );
           })}
         </div>
-        <p className="sr-only">Selected: {PLANS[plan].label}, about ${per.toFixed(2)} per video</p>
+        <p className="sr-only">Selected: {PLANS[plan].label}, {n} videos a month</p>
 
         <label ref={ageRef} id="age" className="mx-auto mt-6 flex w-fit cursor-pointer items-center gap-3 text-sm">
           <input type="checkbox" required aria-invalid={msg.startsWith("Tick")} aria-describedby="pay-msg" checked={adult} onChange={(e) => {
@@ -196,7 +170,10 @@ export default function UpgradeView({ proof, checkout, initialPlan = "cheap", in
           {PLANS[plan].label}: ${yearly ? `${PLANS[plan].priceYearlyUsd} a year` : `${PLANS[plan].priceMonthlyUsd} a month`}, plus tax where it applies. Renews by itself until you cancel. See our{" "}
           <a href="/terms" className="underline underline-offset-2">Terms</a> and <a href="/refunds" className="underline underline-offset-2">Refund Policy</a>.
         </p>
-        <p className="mt-2 min-h-5 text-center text-sm text-white" id="pay-msg" role="status">{msg}</p>
+        <p className="mt-2 min-h-5 text-center text-sm text-white" id="pay-msg" role="status">
+          {msg}
+          {msg.startsWith("You already have a plan") && <> <Link href="/app/billing" className="font-semibold underline underline-offset-2">Go to Billing</Link></>}
+        </p>
       </section>
 
       {proof && proof.length > 0 && (

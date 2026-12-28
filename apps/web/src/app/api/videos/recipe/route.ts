@@ -4,10 +4,17 @@ import { z } from "zod";
 import { isDemo } from "@/lib/env";
 import { desktopRoute, fail, killSwitch, unavailable } from "@/lib/server/guard";
 import { enqueue, runBrain } from "@/lib/server/hooks";
-import { fallbackRecipe, fetchGameInfo, pickTrack, rankLessons, type MomentRow } from "@/lib/server/recipe";
+import { planContext, saveFrames, withTweaks } from "@/lib/server/plan-input";
+import { fallbackRecipe, pickTrack, type MomentRow } from "@/lib/server/recipe";
 import { UUID_RE } from "@/lib/server/uploads";
+import { speak, voiceFor } from "@/lib/server/voice";
 import { createAdminSupabase } from "@/lib/supabase/admin";
-import { isPlanId, type MomentSignal } from "@bloxreel/shared";
+import { AI_CAPS_USD, FilmedPlanSchema, type MomentSignal, type Recipe } from "@bloxreel/shared";
+
+async function outOfAi(db: NonNullable<ReturnType<typeof createAdminSupabase>>, userId: string): Promise<boolean> {
+  const { data, error } = await db.rpc("ai_left", { p_user: userId, p_caps: AI_CAPS_USD });
+  return !error && data != null && Number(data) <= 0.02; // unknown = keep the refund
+}
 
 /** The story is written and criticised here: up to four AI calls, 240 s at most (packages/brain story.ts). */
 export const maxDuration = 300;
@@ -31,6 +38,7 @@ export const POST = desktopRoute({
       stats: z.array(z.object({ name: z.string().max(40), from: Value, to: Value })).max(40),
       seconds: z.number().min(0).max(3600),
     }).optional(),
+    plan: FilmedPlanSchema.optional(),
   }),
   limit: "batchStart",
   device: true,
@@ -49,9 +57,11 @@ export const POST = desktopRoute({
     const db = createAdminSupabase();
     if (!db) return unavailable();
 
-    const { data: v } = await db.from("videos").select("id, status, recipe, is_trial, has_ai, game_id, type").eq("id", body.videoId).eq("user_id", userId).maybeSingle();
+    const { data: v } = await db.from("videos").select("id, status, recipe, is_trial, game_id, type").eq("id", body.videoId).eq("user_id", userId).maybeSingle();
     if (!v) return fail(404, "Video not found");
-    if (v.recipe) return Response.json({ recipe: v.recipe, isTrial: v.is_trial });
+    // The PC of a free video renders nothing, so it gets no sound either.
+    const answer = async (recipe: unknown, isTrial: boolean) => Response.json({ recipe, isTrial, ...(!isTrial && { voice: await voiceFor(recipe as Recipe, userId, v.id) }) });
+    if (v.recipe) return answer(v.recipe, v.is_trial);
     if (!OPEN.includes(v.status)) return fail(409, "Video is not recording");
 
     const { data: rows } = await db.from("moments").select("id, start_s, end_s, heuristic_score, signals, note").eq("video_id", v.id);
@@ -64,52 +74,46 @@ export const POST = desktopRoute({
     const order = new Map(frames.map((f, i) => [f.momentId, i]));
     if (moments.every((m) => order.has(m.id))) moments.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
 
-    const [{ data: game }, { data: lessons }, { data: recent }, { data: sub }] = await Promise.all([
-      db.from("games").select("name, profile, universe_id").eq("id", v.game_id).maybeSingle(),
-      db.from("lessons").select("text, evidence, confidence, weight").eq("game_id", v.game_id).is("retired_at", null).order("confidence", { ascending: false }).limit(50),
-      db.from("videos").select("recipe").eq("game_id", v.game_id).not("recipe", "is", null).order("created_at", { ascending: false }).limit(20),
-      db.from("subscriptions").select("plan").eq("user_id", userId).in("status", ["active", "past_due"]).limit(1).maybeSingle(),
-    ]);
-    const gameName = game?.name ?? "Your game";
-    let profile = (game?.profile ?? {}) as Record<string, unknown>;
-    if (game?.universe_id && !profile.description && !profile.genre) {
-      const info = await fetchGameInfo(game.universe_id);
-      if (info) {
-        profile = { ...profile, description: info.description, genre: info.genre, robloxName: info.name };
-        await db.from("games").update({ profile }).eq("id", v.game_id);
-      }
-    }
-    const text = (k: string) => (typeof profile[k] === "string" ? (profile[k] as string).slice(0, 1000) : "");
-    const list = (k: string) => (Array.isArray(profile[k]) ? (profile[k] as unknown[]).filter((x): x is string => typeof x === "string").slice(0, 20) : []);
+    const { gameName, music, tweaks, input } = await planContext(db, userId, v.game_id);
     const videoType = v.type as "gameplay_highlight" | "progression" | "ai_hook";
     const stats = (body.facts?.stats ?? []).slice(0, 20);
+    const { recentPremises } = input;
 
-    const recentPremises = (recent ?? []).map((r) => (r.recipe as { hookText?: string } | null)?.hookText).filter((h): h is string => !!h);
+    let noBudget = false;
     const planned = await runBrain("plan", {
-      game: { name: gameName, genre: text("genre"), description: text("description"), mechanics: list("mechanics"), currencies: list("currencies"), rarityWords: list("rarityWords") },
-      lessons: rankLessons(lessons ?? []),
-      recentPremises,
-      plan: isPlanId(sub?.plan) ? sub.plan : "cheap",
+      ...input,
       videoType,
       moments: moments.map((m) => ({ id: m.id, clipId: m.id, startS: m.start_s, endS: m.end_s, signals: (m.signals ?? []) as MomentSignal[], score: m.heuristic_score ?? undefined, note: m.note ?? undefined })),
       facts: body.facts && { stats, seconds: body.facts.seconds },
       frames,
-    }, userId, v.id).catch((e) => {
+      storyPlan: body.plan,
+    }, userId, v.id, () => { noBudget = true; }).catch((e) => {
+      if ((e as { kind?: string }).kind === "budget") noBudget = true;
       Sentry.captureException(e);
       return null; // brain down: plain fact edit instead of a 500
     });
+    // Filmed for a story: a plain fact edit of it is not worth a credit. The desktop refunds. Not when the month's AI money is the
+    // reason (the day's or the video's cap is not): then nobody gets a story this month, and the plain edit is what there is.
+    if (!planned && body.plan && !(noBudget && (await outOfAi(db, userId)))) return fail(422, "We could not make a good story from this recording. Your video credit is back, so please try again.");
     const recipe = planned ?? fallbackRecipe(moments, gameName, videoType, stats, recentPremises);
     // The server picks the track from the game's music vibe; the brain always says "auto".
-    recipe.music.trackId = pickTrack((profile.contentSettings as { music?: string } | undefined)?.music);
+    withTweaks(recipe, tweaks);
+    if (recipe.style === "talk" && tweaks.voice !== "none") Object.assign(recipe, await speak(recipe, userId, v.id));
+    recipe.music.trackId = pickTrack(music);
 
-    // Only the first writer wins; a racing call returns what was saved.
-    const { data: saved } = await db.from("videos").update({ recipe, updated_at: new Date().toISOString() }).eq("id", v.id).is("recipe", null).select("id");
+    // Only the first writer wins; a racing call returns what was saved. Recipe and status go in one write, only while
+    // the video is still open: a refund during the AI step must win.
+    const { data: saved, error: saveError } = await db.from("videos")
+      .update({ recipe, updated_at: new Date().toISOString(), ...(v.is_trial && { status: "validating" }) })
+      .eq("id", v.id).is("recipe", null).in("status", OPEN).select("id");
+    if (saveError) throw new Error(`recipe save: ${saveError.message}`);
     if (!saved?.length) {
       const { data: cur } = await db.from("videos").select("recipe, is_trial").eq("id", v.id).maybeSingle();
-      return Response.json({ recipe: cur?.recipe ?? recipe, isTrial: cur?.is_trial ?? v.is_trial });
+      if (!cur?.recipe) return fail(409, "Video is not recording");
+      return answer(cur.recipe, cur.is_trial);
     }
+    if (frames.length) await saveFrames(userId, v.id, { frames, facts: body.facts, plan: body.plan });
     if (v.is_trial) {
-      await db.from("videos").update({ status: "validating" }).eq("id", v.id);
       try {
         await enqueue("render-trial", { videoId: v.id });
       } catch (e) {
@@ -120,6 +124,6 @@ export const POST = desktopRoute({
         return fail(502, "We could not start making your video. Your video credit is back, so please try again.");
       }
     }
-    return Response.json({ recipe, isTrial: v.is_trial });
+    return answer(recipe, v.is_trial);
   },
 });

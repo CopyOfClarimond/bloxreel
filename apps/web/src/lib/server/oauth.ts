@@ -81,7 +81,7 @@ export async function syncAccounts(db: Db, zc: ZernioClient, userId: string, pro
   const { data, error } = await db
     .from("social_accounts")
     .upsert(
-      keep.map(({ a, set }) => ({ user_id: userId, platform: a.platform, platform_user_id: a.platformUserId, zernio_account_id: a.id, handle: a.username.slice(0, 100) || null, status: "active", set_no: set })),
+      keep.map(({ a, set }) => ({ user_id: userId, platform: a.platform, platform_user_id: a.platformUserId, zernio_account_id: a.id, handle: a.username.slice(0, 100) || null, status: "active", set_no: set, connected_at: new Date().toISOString() })),
       { onConflict: "user_id,platform,platform_user_id" },
     )
     .select("id, platform, set_no");
@@ -92,9 +92,9 @@ export async function syncAccounts(db: Db, zc: ZernioClient, userId: string, pro
 
 /** Posting needs a paid (or granted) video, and every connected account costs us money monthly: so connecting waits for that too. */
 export async function mayConnect(db: Db, userId: string): Promise<boolean> {
-  const { data, error } = await db.from("credit_ledger").select("id").eq("user_id", userId).is("grant_id", null).neq("bucket", "trial").limit(1);
-  if (error) throw new Error(`credit_ledger read: ${error.message}`);
-  return data.length > 0;
+  const { data, error } = await db.rpc("paying_users", { p_users: [userId] }); // money that was given back does not count
+  if (error) throw new Error(`paying_users: ${error.message}`);
+  return ((data ?? []) as string[]).length > 0;
 }
 
 /** Posts that waited for a login go out again. Missed times get new free slots: two weeks of posts must not go out in one hour. */

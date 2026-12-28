@@ -8,13 +8,14 @@ import { useDashboard } from "@/lib/data/store";
 import { isDemo } from "@/lib/env";
 import type { Game, TiktokOpts, Video } from "@/lib/data/types";
 import DownloadButton from "./DownloadButton";
+import { ChangeSomething } from "./ReviseForm";
 import TikTokSection, { commercialInvalid, savedTiktok } from "./TikTokSection";
 import VideoPlayer from "./VideoPlayer";
 import { Chip, PlatformIcon, useBusy } from "./ui";
 import { useSlide } from "./useSlide";
 
 function Counter({ n, max }: { n: number; max: number }) {
-  const tone = n > max ? "text-red-400" : n >= max * 0.9 ? "text-amber-300" : "text-muted";
+  const tone = n > max ? "text-red-700" : n >= max * 0.9 ? "text-amber-800" : "text-muted";
   return <span className={`text-xs tabular-nums ${tone}`}>{n.toLocaleString("en-US")} / {max.toLocaleString("en-US")}</span>;
 }
 
@@ -66,15 +67,14 @@ export default function VideoSheet({
         <button type="button" onClick={close} aria-label="Close" className="btn btn-quiet size-9 !p-0"><X size={16} aria-hidden /></button>
       </div>
 
-      <div className="mx-auto mt-4 w-[220px] overflow-hidden rounded-[20px] border border-line shadow-card">
+      <div className="mx-auto mt-4 w-[220px] overflow-hidden rounded-[20px] border border-line">
         <VideoPlayer video={video} />
       </div>
 
-      <h3 className="mt-4 font-display text-xl font-black leading-tight">{video.hookText}</h3>
+      <h3 className="mt-4 wrap-anywhere font-display text-xl font-black leading-tight">{video.hookText}</h3>
       <div className="mt-2 flex flex-wrap gap-2">
         <Chip>{format}</Chip>
         <Chip>{video.durationS}s</Chip>
-        {video.hasAi && <Chip>AI intro</Chip>}
       </div>
       {(isDemo || video.hasPreview) && <div className="mt-3"><DownloadButton video={video} /></div>}
 
@@ -112,6 +112,8 @@ export default function VideoSheet({
 
       {hasTt && <div className="mt-5"><TikTokSection opts={tt} onChange={setTt} handle={handle} /></div>}
 
+      <div className="mt-6"><ChangeSomething video={video} /></div>
+
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <button type="button" className="btn btn-block" disabled={!!reason || dis} onClick={() => onApprove(hasTt ? tt : null)}>Approve</button>
         {!confirm ? (
@@ -124,7 +126,7 @@ export default function VideoSheet({
           </span>
         )}
       </div>
-      {reason && <p role="status" className="mt-2 text-sm text-amber-300">{reason}</p>}
+      {reason && <p role="status" className="mt-2 text-sm text-amber-800">{reason}</p>}
     </div>
   );
 }

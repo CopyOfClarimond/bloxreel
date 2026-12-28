@@ -39,7 +39,7 @@ export default function LinkClient({ code, deviceName }: { code: string | null; 
           <p className="mt-2 font-mono text-[40px] font-bold tabular-nums tracking-[0.12em]">{code}</p>
           <p className="mt-4 text-[13px] text-muted">Only approve if you just opened the BloxReel app on your own PC. Got this link from someone else? Press Not me.</p>
           {err && (
-            <p role="alert" className="mt-4 text-[14px] text-red-300">
+            <p role="alert" className="mt-4 text-[14px] text-red-700">
               {err}
             </p>
           )}
@@ -55,7 +55,7 @@ export default function LinkClient({ code, deviceName }: { code: string | null; 
       )}
       {view === "approved" && (
         <>
-          <span className="ob-pop mx-auto grid h-14 w-14 place-items-center rounded-full bg-emerald-400 text-black">
+          <span className="ob-pop mx-auto grid h-14 w-14 place-items-center rounded-full bg-emerald-400 text-white">
             <Check size={30} strokeWidth={4} aria-hidden />
           </span>
           <h1 className="mt-5 font-display text-[24px] font-black">Done. Go back to the app.</h1>
@@ -72,7 +72,7 @@ export default function LinkClient({ code, deviceName }: { code: string | null; 
       )}
       {view === "bad" && (
         <>
-          <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-amber-400/15 text-amber-300">
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-amber-400/15 text-amber-800">
             <TriangleAlert size={28} aria-hidden />
           </span>
           <h1 className="mt-5 font-display text-[24px] font-black">This code does not work</h1>

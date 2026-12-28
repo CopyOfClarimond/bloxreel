@@ -53,6 +53,19 @@ it("stays under Luau's limit of 200 top-level locals", () => {
   expect(names).toBeLessThan(192);
 });
 
+it("leaves the game's own camera alone: cut returns before any shot line", () => {
+  const body = /\n\tcut = function\(name, dur, target, hud\)\r?\n([\s\S]*?)\r?\n\tend\r?\n/.exec(tpl)![1]!;
+  expect(body).toMatch(/^\t\tif gameCam then\r?\n\t\t\treturn\b/);
+  expect(body.indexOf("return")).toBeLessThan(body.indexOf("shotLine("));
+});
+
+it("mutes the game's music by sound, never by SoundGroup", () => {
+  const block = /-- The game's own music is off[\s\S]*?\r?\nend\r?\n/.exec(tpl)![0];
+  expect(block).toContain("d.Volume = 0");
+  expect(block).toContain('GetPropertyChangedSignal("Volume")');
+  expect(block).not.toMatch(/SoundGroup\.Volume|:Stop\(|:Destroy\(/);
+});
+
 describe("luau analyzer", () => {
   it("runs luau-analyze if present", () => {
     try {
@@ -62,4 +75,21 @@ describe("luau analyzer", () => {
       throw e;
     }
   });
+});
+
+it("an always-own camera is no game view, and no menu for ever", () => {
+  expect(tpl).toContain("_G.BLOXREEL_NORMALCAM = nil");
+  expect(tpl).toMatch(/normalCamS >= 5 then\s+_G\.BLOXREEL_NORMALCAM = true/);
+  expect(triggerTpl).toMatch(/return _G\.BLOXREEL_NORMALCAM and cam and [^\n]*"ok game view"/);
+  expect(triggerTpl).toContain("_G.BLOXREEL_NORMALCAM and w.camera or 0");
+  expect(tpl).toMatch(/now\(\) - \(_G\.BLOXREEL_CHARAT or math\.huge\) > 45 then\s+return false/);
+  for (const w of ['"join"', '" new game "', '" slot 1 "']) expect(tpl).toContain(w);
+  expect(tpl).toContain("notReadySince = not held() and notReadySince or os.clock()");
+});
+
+it("a button is also found, and refused, by its label child", () => {
+  const block = /elseif kind == "button" then[\s\S]*?error: no button/.exec(triggerTpl)![0];
+  expect(block).toContain('l:IsA("TextLabel")');
+  expect(block).toContain("denied(l.Text)");
+  expect(block).toContain("hit and not bad");
 });

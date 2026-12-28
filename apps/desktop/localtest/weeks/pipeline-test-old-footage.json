@@ -1,0 +1,42 @@
+{
+  "batch": "pipeline-test",
+  "game": {
+    "name": "Food Tower Tycoon",
+    "genre": "Tycoon, cooking",
+    "description": "Cook burgers, pizza and sushi by hand in first person: flip patties, stretch dough, sprinkle cheese, roll and cut sushi. Sell the food and stack floor after floor on your burger tower. Later come a pizzeria and a sushi bar.",
+    "mechanics": ["cook every dish by hand", "serve tables", "buy the next floor of the tower", "every new floor brings a new, more expensive burger", "open a pizzeria and a sushi bar"],
+    "currencies": ["Cash"],
+    "rarityWords": []
+  },
+  "footageDir": "~/Desktop/game3/docs/screens/review",
+  "videos": [
+    { "id": "dragon-roll", "music": "chill-1", "sources": [
+      { "file": "s5_sushi_dragon.mp4", "toS": 18.9, "cropTop": 0.19 }
+    ] },
+    { "id": "margherita", "music": "funny-1", "sources": [
+      { "file": "S5-PIZZA_cook.mp4", "toS": 18.5, "cropTop": 0.19 },
+      { "file": "PIZZA2_cut_fold.mp4", "fromS": 2.8, "toS": 10.9, "cropTop": 0.19 }
+    ] },
+    { "id": "spicy-burger", "music": "funny-2", "sources": [
+      { "file": "S5-ARMSIN_burger_spicy.mp4", "fromS": 0.8, "toS": 20.9, "cropTop": 0.255 }
+    ] },
+    { "id": "tower-floors", "music": "epic-1", "sources": [
+      { "file": "S5-V6SHOW_F4_F5.mp4", "fromS": 1.4, "toS": 4.3, "cropTop": 0.125, "cropBottom": 0.125 },
+      { "file": "S5-V6SHOW_F4_F5.mp4", "fromS": 6.9, "toS": 9.8, "cropTop": 0.125, "cropBottom": 0.125 },
+      { "file": "S5-V6SHOW_F7_F8.mp4", "fromS": 0.4, "toS": 3.3, "cropTop": 0.125, "cropBottom": 0.125 },
+      { "file": "S5-V6SHOW_F7_F8.mp4", "fromS": 5.9, "toS": 8.8, "cropTop": 0.125, "cropBottom": 0.125 },
+      { "file": "S5-ROOF_intro_after.mp4", "toS": 2.9, "cropTop": 0.125, "cropBottom": 0.26 }
+    ] },
+    { "id": "bbq-pizza", "music": "hype-1", "sources": [
+      { "file": "S5-ARMSIN_pizza_bbq.mp4", "fromS": 1.2, "toS": 23.3, "cropTop": 0.19 }
+    ] },
+    { "id": "classic-burger", "music": "hype-2", "sources": [
+      { "file": "S5-ARMSIN_burger_fast.mp4", "toS": 10.5, "cropTop": 0.255 },
+      { "file": "S5-COUNTER_fill_slide.mp4", "cropTop": 0.12 }
+    ] },
+    { "id": "cut-and-wrap", "music": "chill-2", "sources": [
+      { "file": "S5-ARMSIN_sushi_cut.mp4", "toS": 14.4, "cropTop": 0.19 },
+      { "file": "S5-PIZZA_cutbox.mp4", "toS": 12.8, "cropTop": 0.19 }
+    ] }
+  ]
+}

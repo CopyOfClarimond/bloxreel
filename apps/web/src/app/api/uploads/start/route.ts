@@ -3,6 +3,7 @@ import { LIMITS } from "@bloxreel/shared";
 import { isDemo } from "@/lib/env";
 import { limit } from "@/lib/ratelimit";
 import { desktopRoute, fail, unavailable } from "@/lib/server/guard";
+import { overStorage, STORAGE_FULL } from "@/lib/server/plan";
 import { r2Configured, startMultipart } from "@/lib/server/r2";
 import { maxBytesFor, planParts, UUID_RE, uploadKey } from "@/lib/server/uploads";
 import { createAdminSupabase } from "@/lib/supabase/admin";
@@ -29,9 +30,7 @@ export const POST = desktopRoute({
     if (body.kind === "final" && v.is_trial) return fail(409, "The free video is finished on our server");
     const { data: p } = await db.from("profiles").select("blocked_at, upload_strikes").eq("id", userId).maybeSingle();
     if (!p || p.blocked_at || p.upload_strikes >= LIMITS.maxUploadStrikes) return fail(403, "Uploads are blocked");
-    const { data: used, error: usedErr } = await db.rpc("storage_used", { p_user: userId });
-    if (usedErr) throw new Error(`storage_used: ${usedErr.message}`);
-    if (Number(used ?? 0) + body.bytes > LIMITS.storageQuotaBytes) return fail(413, "Storage quota reached");
+    if (await overStorage(db, userId, body.bytes)) return fail(413, STORAGE_FULL);
 
     // Clips and abandoned uploads are in no quota, so what a user may start per day is.
     const r = await limit("uploadMb", userId, Math.ceil(body.bytes / 1e6));

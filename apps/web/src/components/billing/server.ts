@@ -1,10 +1,9 @@
 import "server-only";
-import { PLAN_IDS, PLANS, type PlanId } from "@bloxreel/shared";
+import { PLANS, postsPerDay, type PlanId } from "@bloxreel/shared";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { isDemo, serverEnv } from "@/lib/env";
-import { addMonth, planPrices } from "@/lib/server/paddle";
-import { planBlocked } from "@/lib/server/pro";
+import { addMonth, planPrices, yearlyLocked } from "@/lib/server/paddle";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import { createServerSupabase } from "@/lib/supabase/server";
 import type { BillingData, CheckoutCfg } from "./mock";
@@ -24,7 +23,6 @@ export async function getCheckoutCfg(): Promise<CheckoutCfg | null> {
   if (!u) return null;
   const e = serverEnv();
   const plans = planPrices();
-  for (const id of PLAN_IDS) if (planBlocked(id)) plans[id] = {};
   return {
     token, env: e.PADDLE_ENV, userId: u.id, email: u.email,
     prices: {
@@ -53,10 +51,10 @@ export async function getBilling(): Promise<{ data: BillingData; checkout: Check
   if (!u) redirect("/login?next=/app/billing");
   if (!admin) throw new Error("billing needs the service key"); // never show the sample data to a real user
   const [subs, settings, bal, prof, grants] = await Promise.all([
-    u.sb.from("subscriptions").select("plan,billing_interval,status,cancel_at_period_end,current_period_end,resumes_at").in("status", ["active", "past_due", "paused"]).order("updated_at", { ascending: false }).limit(1),
+    u.sb.from("subscriptions").select("plan,billing_interval,status,cancel_at_period_end,current_period_end,resumes_at").in("status", ["active", "past_due", "paused"]).order("cancel_at_period_end").order("updated_at", { ascending: false }).limit(1),
     u.sb.from("game_post_settings").select("per_day"),
     admin.rpc("credit_balance", { p_user: u.id }),
-    admin.from("profiles").select("paddle_customer_id").eq("id", u.id).maybeSingle(),
+    admin.from("profiles").select("paddle_customer_id, adult_confirmed_at").eq("id", u.id).maybeSingle(),
     u.sb.from("credit_ledger").select("delta").eq("bucket", "plan").is("grant_id", null).gt("expires_at", new Date().toISOString()),
   ]);
   if (subs.error || settings.error || bal.error || prof.error || grants.error) throw new Error("billing read failed"); // a failed read is not "no plan"
@@ -78,7 +76,9 @@ export async function getBilling(): Promise<{ data: BillingData; checkout: Check
       state: sub?.cancel_at_period_end ? "ending" : sub?.status === "past_due" || sub?.status === "paused" ? sub.status : sub?.resumes_at ? "pausing" : "active",
       planUsed: Math.min(planTotal, Math.max(0, planTotal - left("plan"))),
       packVideos: left("pack"),
-      postsPerDay: Math.max(1, (settings.data ?? []).reduce((n, s) => n + s.per_day, 0)),
+      noDown: sub?.billing_interval === "year" && yearlyLocked(end),
+      adult: !!prof.data?.adult_confirmed_at,
+      postsPerDay: Math.max(1, (settings.data ?? []).reduce((n, s) => n + Math.min(s.per_day, postsPerDay(plan)), 0)),
     },
   };
 }

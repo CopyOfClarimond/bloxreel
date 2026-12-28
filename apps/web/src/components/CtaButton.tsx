@@ -28,14 +28,6 @@ export default function CtaButton({
 
   return (
     <a ref={ref} href={href} className={`cta cta-${size} cta-${variant} ${className}`}>
-      {primary && (
-        <>
-          <span aria-hidden className="cta-gloss" />
-          <span aria-hidden className="cta-sheen">
-            <i />
-          </span>
-        </>
-      )}
       <span className="cta-label">{children}</span>
       {showArrow && <ArrowRight size={16} aria-hidden className="cta-arrow" />}
     </a>

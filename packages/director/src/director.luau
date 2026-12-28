@@ -35,8 +35,10 @@ _G.BLOXREEL_RUN = RUN
 _G.BLOXREEL_STOP = false
 _G.BLOXREEL_NEXT = nil
 _G.BLOXREEL_PRESSED = nil
+_G.BLOXREEL_NORMALCAM = nil
+_G.BLOXREEL_CHARAT = nil
 
-local MAX_SECONDS = math.clamp(tonumber(CONFIG.maxSeconds) or 60, 10, 180)
+local MAX_SECONDS = math.clamp(tonumber(CONFIG.maxSeconds) or 60, 10, 900)
 local rng = Random.new(tonumber(CONFIG.seed) or 1)
 local ALLOWED = {}
 for _, k in ipairs(CONFIG.allowed or {}) do
@@ -600,14 +602,85 @@ local function hookEmitter(inst)
 	end))
 end
 
+-- Songs of a playlist play once each. A long loop may be a sizzle or an engine: the block below decides about those.
 local function muteMusic()
 	for _, s in ipairs(sounds) do
-		if s.Parent and s.IsPlaying and s.Volume > 0 and s.TimeLength > 25 then
+		if s.Parent and s.IsPlaying and s.Volume > 0 and not s.Looped and s.TimeLength > 25 then
 			muted[s] = muted[s] or s.Volume
 			s.Volume = 0
 		end
 	end
 end
+-- The game's own music is off while filming: the edit brings its own. One block: no more top-level locals.
+do
+	local WORDS = { "music", "bgm", "soundtrack", "theme" }
+	local found, quieted, rooted, printed = {}, {}, {}, 0
+	local function add(d)
+		if d:IsA("Sound") or d:IsA("AudioPlayer") then
+			found[d] = true
+		end
+	end
+	-- shortcut: long looped rain or crowd sounds are muted too.
+	local function isMusic(d)
+		local names, looped = d.Name, false
+		if d:IsA("Sound") then
+			looped = d.Looped
+			names = names .. "|" .. (d.SoundGroup and d.SoundGroup.Name or "")
+		else
+			looped = d.Looping
+		end
+		names = string.lower(names)
+		for _, w in ipairs(WORDS) do
+			if string.find(names, w, 1, true) then
+				return true
+			end
+		end
+		return looped and d.TimeLength >= 60 and not d.Parent:IsA("BasePart") and not d.Parent:IsA("Attachment")
+	end
+	local function mute(d)
+		if quieted[d] or not isMusic(d) then
+			return
+		end
+		quieted[d] = true
+		muted[d] = muted[d] or d.Volume
+		d.Volume = 0
+		-- games fade their music in
+		track(d:GetPropertyChangedSignal("Volume"):Connect(function()
+			if running and d.Volume ~= 0 then
+				d.Volume = 0
+			end
+		end))
+		if printed < 10 then
+			printed += 1
+			line(head("music") .. ',"name":' .. str(d.Name, 40) .. "}")
+		end
+	end
+	local function tick()
+		for _, place in ipairs({ game:GetService("SoundService"), Workspace, game:GetService("ReplicatedStorage"), getGui() }) do
+			if not rooted[place] then
+				rooted[place] = true
+				track(place.DescendantAdded:Connect(add))
+				for _, d in ipairs(place:GetDescendants()) do
+					add(d)
+				end
+			end
+		end
+		for d in pairs(found) do
+			if d.Parent then
+				pcall(mute, d)
+			else
+				found[d] = nil
+			end
+		end
+	end
+	task.spawn(function()
+		while running do
+			tick()
+			task.wait(1)
+		end
+	end)
+end
+
 local function scan()
 	for _, place in ipairs({ game:GetService("SoundService"), getGui() }) do
 		for _, d in ipairs(place:GetDescendants()) do
@@ -725,9 +798,9 @@ local ACCEPT = toSet({
 	"attack", "fight", "roll", "spin", "hatch", "open", "claim", "collect", "train", "upgrade", "rebirth",
 	"launch", "shoot", "race", "dig", "mine", "fish", "cast", "go", "jump", "equip", "sell", "pull", "push",
 	"kick", "lift", "run", "grab", "use",
-	"easy", "normal", "begin", "enter", "spawn", "deploy", "confirm", "okay",
+	"easy", "normal", "begin", "enter", "spawn", "deploy", "confirm", "okay", "join",
 })
-local START = toSet({ "play", "start", "skip", "continue", "ready", "easy", "normal", "begin", "enter", "spawn", "deploy", "confirm", "okay", "ok" })
+local START = toSet({ "play", "start", "skip", "continue", "ready", "easy", "normal", "begin", "enter", "spawn", "deploy", "confirm", "okay", "ok", "join" })
 
 local function buttonText(b)
 	local parts = {}
@@ -742,22 +815,67 @@ local function buttonText(b)
 	return string.lower(clean(table.concat(parts, " "), 60))
 end
 
--- The game's own tutorial arrow: a Beam from the character to where it wants the player to go.
-local function guideTarget()
-	local c = getChar()
-	if not c then
-		return nil
-	end
-	for _, b in ipairs(beams) do
-		local a0, a1 = b.Attachment0, b.Attachment1
-		if b.Parent and b.Enabled and a0 and a1 then
-			local m0, m1 = a0:IsDescendantOf(c), a1:IsDescendantOf(c)
-			if m0 ~= m1 then
-				return (m0 and a1 or a0).WorldPosition
+-- The game's own tutorial arrow: a Beam from the character to where it wants the player to go, or a marker floating over that place.
+local guideTarget
+do
+	local MARKER = { "guide", "marker", "arrow", "waypoint", "pointer", "objective", "tutorial" }
+	local markers, scanT = {}, -99
+	local seenAt, seenPos = -99, nil
+	local function isMarker(name)
+		name = string.lower(name)
+		for _, w in ipairs(MARKER) do
+			if string.find(name, w, 1, true) then
+				return true
 			end
 		end
+		return false
 	end
-	return nil
+	local function markerPos(root)
+		local t = now()
+		if t - scanT > 5 then
+			scanT = t
+			table.clear(markers)
+			local gui = getGui()
+			for _, d in ipairs(gui and gui:GetDescendants() or {}) do
+				if d:IsA("BillboardGui") and isMarker(d.Name) then
+					table.insert(markers, d)
+				end
+			end
+		end
+		for _, m in ipairs(markers) do
+			local at = m.Parent and m.Enabled and m.Adornee
+			local pos = at and not at:IsDescendantOf(getChar()) and posOf(at)
+			if pos then
+				seenAt, seenPos = t, pos
+				break
+			end
+		end
+		-- Games show it only while it is in view, and hide it when he is there.
+		if not seenPos or t - seenAt > 10 then
+			return nil
+		end
+		if Vector3.new(seenPos.X - root.Position.X, 0, seenPos.Z - root.Position.Z).Magnitude < 3 and t - seenAt > 1 then
+			seenPos = nil
+			return nil
+		end
+		return Vector3.new(seenPos.X, root.Position.Y, seenPos.Z) -- it floats: walk to the ground under it
+	end
+	guideTarget = function()
+		local c, root = getChar(), getRoot()
+		if not c or not root then
+			return nil
+		end
+		for _, b in ipairs(beams) do
+			local a0, a1 = b.Attachment0, b.Attachment1
+			if b.Parent and b.Enabled and a0 and a1 then
+				local m0, m1 = a0:IsDescendantOf(c), a1:IsDescendantOf(c)
+				if m0 ~= m1 then
+					return (m0 and a1 or a0).WorldPosition
+				end
+			end
+		end
+		return markerPos(root)
+	end
 end
 
 -- A pop-up menu that hides the game: its X / Close button.
@@ -820,6 +938,10 @@ local function findButtons()
 				end
 				local isStart, isAction = false, false
 				if not skip then
+					local spaced = " " .. string.gsub(text, "[^%w]+", " ") .. " "
+					if string.find(spaced, " new game ", 1, true) or string.find(spaced, " slot 1 ", 1, true) then
+						isAction, isStart = true, true
+					end
 					for w in string.gmatch(text, "%a+") do
 						if w == "ad" then
 							skip = true
@@ -864,6 +986,11 @@ end
 local printedBtns = {}
 -- A start menu over a fixed camera: the character exists, but the game has not begun.
 local function inMenu()
+	-- A game that keeps its own camera would look like a menu for ever.
+	-- (globals: the script is at Luau's limit of top-level locals)
+	if now() - (_G.BLOXREEL_CHARAT or math.huge) > 45 then
+		return false
+	end
 	local cam = Workspace.CurrentCamera
 	local b = getButtons()[1]
 	return cam ~= nil and cam.CameraType ~= Enum.CameraType.Custom and b ~= nil and b.start
@@ -962,6 +1089,9 @@ track(RunService.Heartbeat:Connect(function()
 		return
 	end
 	local t = now()
+	if not _G.BLOXREEL_CHARAT and getRoot() then
+		_G.BLOXREEL_CHARAT = t
+	end
 	if _G.BLOXREEL_RUN ~= RUN then
 		finish("replaced")
 		return
@@ -1110,6 +1240,7 @@ end
 -- ---------- camera: cuts like an editor, framed for the 9:16 middle of the picture ----------
 local face, baseFov, bodyScale = Vector3.new(0, 0, -1), nil, 1
 local gameCam = false
+local normalCamS = 0 -- seconds the game left the camera to the player
 local camParams = RaycastParams.new()
 camParams.FilterType = Enum.RaycastFilterType.Exclude
 camParams.RespectCanCollide = true
@@ -1131,6 +1262,29 @@ do
 	local lastShots = {}
 	local focusAt = nil
 	local vistaStep = 1
+	local revealed, revealedAt = nil, 0 -- what this camera last made visible, and when
+	local function vistaView(step, p, focus, to)
+		local dir = flat(to - focus)
+		dir = dir.Magnitude > 1 and dir.Unit or face
+		local right = dir:Cross(Vector3.yAxis)
+		local far = (to - focus).Magnitude
+		local size = tonumber(_G.BLOXREEL_LOOKSIZE)
+		if size and size < 24 and far < 40 then -- a thing he can hold or stand at: big in the picture, from past his side
+			local a = math.rad(({ 40, -40, 75, -75 })[step] * (1 - 0.35 * p))
+			local d = math.clamp(size * 1.5, 6, 26) * (1 - 0.2 * p)
+			return to - CFrame.Angles(0, a, 0):VectorToWorldSpace(dir) * d + Vector3.new(0, d * 0.45, 0), to, 50
+		end
+		if step == 1 then -- low behind him: he is tiny, it is not
+			return focus - dir * (15 - 5 * p) * bodyScale + right * 1.5 + Vector3.new(0, -0.5, 0), focus:Lerp(to, 0.8), 62
+		elseif step == 2 then -- flying in
+			return focus + dir * far * (0.15 + 0.35 * p) + right * far * 0.12 + Vector3.new(0, 10 + far * 0.05, 0), to, 58
+		elseif step == 3 then -- around it
+			local a = math.rad(-28 + 40 * p)
+			return to - CFrame.Angles(0, a, 0):VectorToWorldSpace(dir) * math.max(far * 0.55, 30) + Vector3.new(0, 4, 0), to, 55
+		end
+		-- long lens over his shoulder
+		return focus - dir * 26 * bodyScale + right * 2 + Vector3.new(0, 3, 0), focus:Lerp(to, 0.9), 38 - 6 * p
+	end
 
 	local function shotLine(name)
 		line(head("shot") .. ',"t":' .. num(now()) .. ',"name":"' .. name .. '","hud":' .. tostring(not hudOff) .. "}")
@@ -1162,6 +1316,9 @@ do
 
 	-- target (a position) makes "over" (past his shoulder to the target) and "eye" (from the target back to him) possible.
 	cut = function(name, dur, target, hud)
+		if gameCam then
+			return -- the game films itself: a line of ours would make the editor crop the game's own picture
+		end
 		local root, char = getRoot(), getChar()
 		if root and char then
 			bodyScale = math.clamp(char:GetExtentsSize().Y / 5.5, 0.4, 8)
@@ -1223,7 +1380,14 @@ do
 		-- If the game drives the camera itself (a throw, a cutscene), leave it alone: that is its own best angle.
 		if cam.CameraType ~= Enum.CameraType.Custom then
 			if not gameCam and root then
-				gameCam = true
+				gameCam, _G.BLOXREEL_GAMECAMAT = true, now()
+				-- games hide the body right before their own view starts: undo our making it visible, or his head covers the picture
+				for d, was in pairs(now() - revealedAt < 1 and revealed or {}) do
+					if d.Parent then
+						d.LocalTransparencyModifier = was
+					end
+				end
+				revealed = nil
 				if baseFov then
 					cam.FieldOfView = baseFov
 				end
@@ -1234,6 +1398,12 @@ do
 			return
 		end
 		gameCam = false
+		if root then
+			normalCamS += dt
+			if normalCamS >= 5 then
+				_G.BLOXREEL_NORMALCAM = true
+			end
+		end
 		baseFov = baseFov or cam.FieldOfView
 		if not root and not focusAt then
 			return
@@ -1251,7 +1421,17 @@ do
 		-- A highlight without its own camera (trigger.luau "look"): big views of the thing, with him in front for scale.
 		local lookAt = (tonumber(_G.BLOXREEL_HOLD) or 0) > os.clock() and _G.BLOXREEL_LOOK or nil
 		if lookAt and (not shot or shot.name ~= "vista" or t > shot.t0 + shot.dur) then
-			vistaStep = (shot and shot.name == "vista") and vistaStep % 4 + 1 or 1
+			local first, best = (shot and shot.name == "vista") and vistaStep % 4 + 1 or 1, -1
+			for i = 0, 3 do -- the next view with room for the camera
+				local step = (first + i - 1) % 4 + 1
+				local free = clearance(focusAt, (vistaView(step, 0, focusAt, lookAt)))
+				if free > best + 0.05 then
+					vistaStep, best = step, free
+				end
+				if best > 0.8 then
+					break
+				end
+			end
 			cut("vista", 3.2, lookAt)
 		elseif not lookAt and (not shot or t > shot.t0 + shot.dur) then
 			if not isReady() and not (shot and shot.name ~= "play") then
@@ -1263,21 +1443,9 @@ do
 		local p = math.clamp((t - s.t0) / s.dur, 0, 1)
 		local focus, pos, look, fov = focusAt, nil, nil, 60
 		if s.name == "vista" then
-			local to = lookAt or s.target
-			local dir = flat(to - focus)
-			dir = dir.Magnitude > 1 and dir.Unit or face
-			local right = dir:Cross(Vector3.yAxis)
-			local far = (to - focus).Magnitude
-			if vistaStep == 1 then -- low behind him: he is tiny, it is not
-				pos, look, fov = focus - dir * (15 - 5 * p) * bodyScale + right * 1.5 + Vector3.new(0, -0.5, 0), focus:Lerp(to, 0.8), 62
-			elseif vistaStep == 2 then -- flying in
-				pos, look, fov = focus + dir * far * (0.15 + 0.35 * p) + right * far * 0.12 + Vector3.new(0, 10 + far * 0.05, 0), to, 58
-			elseif vistaStep == 3 then -- around it
-				local a = math.rad(-28 + 40 * p)
-				pos, look, fov = to - CFrame.Angles(0, a, 0):VectorToWorldSpace(dir) * math.max(far * 0.55, 30) + Vector3.new(0, 4, 0), to, 55
-			else -- long lens over his shoulder
-				pos, look, fov = focus - dir * 26 * bodyScale + right * 2 + Vector3.new(0, 3, 0), focus:Lerp(to, 0.9), 38 - 6 * p
-			end
+			pos, look, fov = vistaView(vistaStep, p, focus, lookAt or s.target)
+			-- indoors: stay on his side of the wall
+			pos = focus + (pos - focus) * math.max(clearance(focus, pos) * 0.9, 0.12)
 		elseif s.name == "drop" then
 			-- the camera stays at the edge and watches him go
 			-- above the hole he falls through, never more than 45 studs behind: nothing can stand between
@@ -1348,8 +1516,10 @@ do
 		-- first-person games hide the body from the player's own camera; this camera wants to see it
 		local skull = getChar() and getChar():FindFirstChild("Head")
 		if skull and skull.LocalTransparencyModifier > 0.1 then
+			revealed, revealedAt = {}, t
 			for _, d in ipairs(getChar():GetDescendants()) do
 				if d:IsA("BasePart") or d:IsA("Decal") then
+					revealed[d] = d.LocalTransparencyModifier
 					d.LocalTransparencyModifier = 0
 				end
 			end
@@ -1615,7 +1785,7 @@ local function pressButton(b)
 			task.wait(0.05)
 		end
 		cutAuto(rng:NextNumber(1.6, 2.2))
-	elseif running and pressCount % 3 ~= 0 then
+	elseif running and not b.stay and pressCount % 3 ~= 0 then
 		task.wait(0.16) -- the game must get its click before the button's screen goes away
 		cutAuto(rng:NextNumber(1.6, 2.2))
 	end
@@ -1706,7 +1876,7 @@ local function exploreWalk()
 end
 
 -- Tap the middle of the view, for games where you click anywhere. Never when a button is there (it could be a purchase).
-local function tapWorld()
+local function tapWorld(stay)
 	local cam, gui = Workspace.CurrentCamera, getGui()
 	if not cam or not gui then
 		return
@@ -1720,7 +1890,7 @@ local function tapWorld()
 			end
 		end
 	end
-	pressButton({ x = x, y = y, text = "tap", quiet = true })
+	pressButton({ x = x, y = y, text = "tap", quiet = true, stay = stay })
 end
 
 -- Play where the game's arrow points: that spot is the core of the game. Stay until the arrow moves on.
@@ -2078,17 +2248,53 @@ end
 local dreamDone, dropTries = false, 0
 local guideFails = 0
 local guideRest = -99 -- after three useless visits do other things for a while
+-- The game holds him in place (cooking, fishing, a seat): play it by tapping, and leave when nothing moves any more.
+-- One table and a block: a script may have 200 top-level locals at most.
+local locks = { sum = nil, t = 0, station = -99 } -- station: until when a station of a planned shot is played
+do
+	local WAY_OUT = toSet({ "leave", "exit", "back", "done" })
+	function locks.shut()
+		local shut = ALLOWED.press and findClose() or nil
+		if not shut then
+			return false
+		end
+		closeTries[shut] = (closeTries[shut] or 0) + 1
+		pressButton({ inst = shut, text = "close menu", quiet = true })
+		sleep(0.4)
+		return true
+	end
+
+	function locks.play()
+		local sum = statSum()
+		if sum ~= locks.sum then
+			locks.sum, locks.t = sum, now()
+		end
+		if locks.shut() then
+			return
+		end
+		setHud(true)
+		local gui = getGui()
+		if gui and now() - locks.t > 20 and now() > locks.station then
+			for _, d in ipairs(gui:GetDescendants()) do
+				if d:IsA("GuiButton") and WAY_OUT[buttonText(d)] and isShown(d) then
+					locks.t = now()
+					pressButton({ inst = d, text = "leave", quiet = true, stay = true })
+					return
+				end
+			end
+		end
+		tapWorld(true)
+		sleep(0.3)
+	end
+end
+
 local function autoTask()
 	local btns = ALLOWED.press and peekButtons(10) or {}
 	local poi = ALLOWED.goTo and pickPoi() or nil
 	local toolPoi = (ALLOWED.tool and getTool()) and pickPoi(TOOL_KINDS) or nil
 	local choices = {}
 	local total = 0
-	local shut = ALLOWED.press and findClose() or nil
-	if shut then
-		closeTries[shut] = (closeTries[shut] or 0) + 1
-		pressButton({ inst = shut, text = "close menu", quiet = true })
-		sleep(0.4)
+	if locks.shut() then
 		return
 	end
 	react()
@@ -2259,7 +2465,11 @@ task.spawn(function()
 		end
 		if not isReady() or inMenu() then
 			-- no character yet (menu screen?): keep looking for start buttons
-			notReadySince = notReadySince or os.clock()
+			-- a hold is the desktop waiting for its AI: that time does not count
+			notReadySince = not held() and notReadySince or os.clock()
+			local hum = getHum()
+			local locked = hum and getRoot() and hum.Health > 0 and hum.WalkSpeed <= 0 and not isCovered() and not inMenu()
+			local sumBefore = statSum()
 			if os.clock() - notReadySince > 60 then
 				finish("no_character")
 				return
@@ -2269,18 +2479,44 @@ task.spawn(function()
 				busy = true
 				pressButton(b)
 				busy = false
+			elseif locked and ALLOWED.press and not held() then
+				busy = true
+				locks.play()
+				busy = false
+			end
+			if statSum() ~= sumBefore then
+				notReadySince = os.clock()
 			end
 			task.wait(0.3)
 		else
 			notReadySince = nil
+			-- a planned shot opened a station: play it at once, no walks or looks around
+			if gameCam and now() < locks.station and not held() then
+				busy = true
+				locks.play()
+				busy = false
+				task.wait(0.1)
+				continue
+			end
+			locks.sum = nil
 			ensureTool()
+			local wasHeld = held()
 			while running and held() do
 				stopMove()
 				setHud(not _G.BLOXREEL_LOOK)
 				busy = true
 				task.wait(0.1)
 			end
+			if wasHeld and gameCam and now() - (_G.BLOXREEL_GAMECAMAT or -99) < 20 and _G.BLOXREEL_NORMALCAM and ALLOWED.press then
+				locks.station = now() + 60
+				busy = false
+				continue
+			end
 			local ov = takeOverride()
+			-- the game shows the way: its guide wins over a walk the AI asks for
+			if ov and (ov.kind == "goTo" or ov.kind == "interact") and guideFails < 3 and guideTarget() then
+				ov = nil
+			end
 			busy = true
 			if ov then
 				handleOverride(ov)

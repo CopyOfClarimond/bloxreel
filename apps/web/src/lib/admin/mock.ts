@@ -10,6 +10,7 @@ export type AdminUserRow = {
   email: string;
   plan: Plan;
   videos: number;
+  mrr: number;
   spend: number;
   status: Status;
   joined: string; // ISO date
@@ -43,6 +44,7 @@ export const mockUsers: AdminUserRow[] = Array.from({ length: 40 }, (_, i) => {
     email: `${pick(names)}${Math.floor(r() * 900 + 100)}@${pick(doms)}`,
     plan,
     videos,
+    mrr: plan === "none" ? 0 : PLANS[plan].priceMonthlyUsd,
     spend: Math.round(videos * 0.09 * (0.7 + r() * 0.6) * 100) / 100,
     status,
     joined: new Date(NOW - Math.floor(r() * 120) * DAY).toISOString().slice(0, 10),
@@ -74,6 +76,5 @@ export const mockReviews = [
 ] as const;
 
 export const mockKill: KillState = "off";
-export const PLAN_PRICE: Record<Plan, number> = { cheap: PLANS.cheap.priceMonthlyUsd, pro: PLANS.pro.priceMonthlyUsd, studio: PLANS.studio.priceMonthlyUsd, none: 0 };
 export const planLabel = (p: Plan) => (p === "none" ? "-" : PLANS[p].label);
 export const fmtTime = (iso: string) => iso.slice(0, 16).replace("T", " ") + " UTC";

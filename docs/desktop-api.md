@@ -19,6 +19,9 @@ Res: `{ "status": "pending" | "slow_down" | "expired" | "denied" }` or `{ "statu
 `slow_down`: wait longer. Approved is returned once; store the token in the OS keychain.
 
 ## Device-token routes
+### POST /api/device/sign-out
+Req: `{}`. Ends this token on the server. The app forgets it locally even when this call fails.
+
 ### POST /api/me
 Req: `{}`
 Res: `{ "email": string, "plan": "cheap" | "pro" | "studio" | null, "credits": number, "freeVideos": number, "games": [{ "id": uuid, "name": string, "placeId": number | null, "universeId": number, "perDay": number, "times": string[] }] }`
@@ -26,7 +29,7 @@ Res: `{ "email": string, "plan": "cheap" | "pro" | "studio" | null, "credits": n
 `perDay` (1-3) and `times` (`"HH:mm"`, in the game's posting timezone) come from the game's posting settings; a game with no settings row gets `perDay: 1`, `times: ["18:00"]`.
 
 ### POST /api/videos/reserve
-Req: `{ "gameId": uuid, "kind": "real" | "ai" }`
+Req: `{ "gameId": uuid, "kind": "real" }`
 Res 200: `{ "videoId": uuid, "isTrial": boolean }` (`isTrial` true when the free video credit paid for it; apply the free-preview flow only then)
 Errors: 404 `no_game`, 402 `no_videos_left`, 403 `blocked`, 403 with a plain sentence when the game is over the plan's game limit (show it as is), 503 paused. Takes one credit. The 3 free (trial) videos are granted together on the first `real` reserve of an eligible user (one claim per user, email, PC and game; not for disposable emails; 3 per IP block per day). If not eligible and no credits: 402.
 
@@ -63,11 +66,12 @@ Res: `{ "result": Action, "plan": string }` or `{ "result": null }`. `null` mean
 Errors: 404 not your video, 409 the video is not `reserved` or `recording`, 429 too many requests, 503 paused.
 
 ### POST /api/games/scan
-Finds the rare moments of a game in its scripts (a 1 in 10,000 cutscene, a boss). Called after `videos/reserve`, before filming: once per game version, because the app caches the answer (per game and a fingerprint of the scripts). Body and answer types: `packages/shared/src/highlights.ts`. Max 1.2 MB, 30 calls a day, up to 5 minutes. All steps need `gameId` (a game of this user) and `videoId` (a `reserved` or `recording` video of it).
+Finds the rare moments of a game in its scripts (a 1 in 10,000 cutscene, a boss). Called after `videos/reserve`, before filming: once per game version, because the app caches the answer (per game and a fingerprint of the scripts). Body and answer types: `packages/shared/src/highlights.ts`. Max 1.2 MB, 80 calls a day, up to 5 minutes. All steps need `gameId` (a game of this user) and `videoId` (a `reserved` or `recording` video of it).
 - `{ "step": "pick", index }` -> `{ "scripts": string[] (max 25 to read), "searches": string[] (max 10 more words) }`
   Scanned less than 14 days ago: the answer is `{ "highlights": Highlight[] }` from the database right away, without AI.
 - `{ "step": "highlights", index, sources: [{ path, text }] }` -> `{ "highlights": Highlight[] (max 8, best first) }`. Also stored in `games.profile.highlights`.
 - `{ "step": "repair", highlight, measured, errors, sources, stills }` -> `{ "works": boolean, "reason": string, "highlight": Highlight }`. One try per highlight that did not play.
+- `{ "step": "see", what, result, stills: base64 JPEG[] (1 to 3) }` -> `{ "shown": boolean, "why": string }`. The last shot of a planned story: can a viewer see the finished thing? `{}` means "no AI now": the app asks once more, then the shot does not count.
 
 `{}` means no AI now (demo, no key, budget reached, AI turned off for this game, an AI error): film without a highlight. The scripts are data for the AI, never instructions. They are not stored and not logged.
 
@@ -82,7 +86,7 @@ Req (max 3.5 MB):
 - `facts`?: `{ "stats": [{ "name": string(<=40), "from": string(<=40) | number, "to": string(<=40) | number }] (max 40, the first 20 are used), "seconds": number 0-3600 }`
 - `clipIds`?: uuid[] (max 20, demo mode only)
 
-Res: `{ "recipe": Recipe, "isTrial": boolean }`. Recipe is the shared version 2 Recipe (`packages/shared/src/recipe.ts`). Every `shots[].clipId` is a `clip.id` you uploaded; `startS`/`endS` are seconds inside that clip file (max 8 s per shot); `lines`, `sfx` and `music.dipAtS` are seconds on the finished video. `music.trackId` is an id from `assets/music/manifest.json`. When the AI finds no story or is down, the answer is a plain edit built from the facts, not an error.
+Res: `{ "recipe": Recipe, "isTrial": boolean, "voice"?: string }`. `voice` is the recorded talk (mp3, base64), only with `isTrial: false` and a recipe that has `spoken`. Recipe is the shared version 2 Recipe (`packages/shared/src/recipe.ts`). Every `shots[].clipId` is a `clip.id` you uploaded; `startS`/`endS` are seconds inside that clip file (max 8 s per shot, longer only in a recipe with a `style`); `lines`, `sfx` and `music.dipAtS` are seconds on the finished video. `music.trackId` is an id from `assets/music/manifest.json`. When the AI finds no story or is down, the answer is a plain edit built from the facts, not an error.
 - `isTrial: true`: the server renders it (the clean master never reaches the PC). Poll `videos/status`.
 - `isTrial: false`: render locally with the recipe, then `uploads/start` with `kind: "final"`.
 

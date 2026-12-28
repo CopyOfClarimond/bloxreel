@@ -1,6 +1,7 @@
 mod api;
 mod mcp;
 mod media;
+mod studio_window;
 mod upload;
 
 use tauri::menu::{Menu, MenuItem};
@@ -11,6 +12,7 @@ use tauri_plugin_deep_link::DeepLinkExt;
 
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
     }
@@ -24,6 +26,32 @@ struct PendingFilm(AtomicBool);
 #[tauri::command]
 fn take_film_week(s: tauri::State<PendingFilm>) -> bool {
     s.0.swap(false, Ordering::SeqCst)
+}
+
+/// Tray Quit and the window's close button: while a batch runs the webview asks first.
+fn ask_quit(app: &AppHandle) {
+    show_main(app);
+    QUIT_HEARD.store(false, Ordering::SeqCst);
+    let _ = app.emit("quit-asked", ());
+    // A hung or crashed webview cannot ask anybody: Quit must still quit.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        if !QUIT_HEARD.load(Ordering::SeqCst) {
+            app.exit(0);
+        }
+    });
+}
+
+static QUIT_HEARD: AtomicBool = AtomicBool::new(false);
+#[tauri::command]
+fn quit_ack() {
+    QUIT_HEARD.store(true, Ordering::SeqCst);
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
 }
 
 fn request_film_week(app: &AppHandle) {
@@ -53,13 +81,19 @@ mod tests {
 /// Free-trial preview player. Content protection = SetWindowDisplayAffinity (WDA_EXCLUDEFROMCAPTURE)
 /// on Windows 10 2004+, NSWindowSharingNone on macOS: screen recorders get a blank window.
 /// verify: Windows build behaviour per release (BACKEND.md section 7).
+// async: a sync command that builds a window deadlocks WebView2 on Windows.
 #[tauri::command]
-fn open_preview(app: AppHandle, query: String) -> Result<(), String> {
+async fn open_preview(app: AppHandle, query: String) -> Result<(), String> {
     if query.is_empty() || !query.chars().all(|c| c.is_ascii_alphanumeric() || "%-._~".contains(c)) {
         return Err("bad preview query".into());
     }
     if let Some(w) = app.get_webview_window("preview") {
-        let _ = w.close();
+        let mut url = w.url().map_err(|e| e.to_string())?;
+        url.set_query(Some(&format!("preview={query}")));
+        w.navigate(url).map_err(|e| e.to_string())?;
+        let _ = w.unminimize();
+        let _ = w.show();
+        return w.set_focus().map_err(|e| e.to_string());
     }
     WebviewWindowBuilder::new(&app, "preview", WebviewUrl::App(format!("index.html?preview={query}").into()))
         .title("BloxReel preview")
@@ -70,9 +104,16 @@ fn open_preview(app: AppHandle, query: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// The dashboard on our own server, never an address from the page.
+#[tauri::command]
+fn open_site(app: AppHandle, st: tauri::State<'_, api::ApiState>) -> Result<(), String> {
+    tauri_plugin_opener::OpenerExt::opener(&app).open_url(format!("{}/app", st.base), None::<&str>).map_err(|e| e.to_string())
+}
+
 pub fn run() {
-    let base = std::env::var("BLOXREEL_API").ok().or(option_env!("BLOXREEL_API").map(String::from))
-        .unwrap_or_else(|| "http://localhost:3100".into()).trim_end_matches('/').to_string();
+    // Empty counts as unset: CI sets the variable even when the repo has no value for it.
+    let set = |s: &String| !s.is_empty();
+    let base = api::base_url(std::env::var("BLOXREEL_API").ok().filter(set), option_env!("BLOXREEL_API").map(String::from).filter(set), cfg!(debug_assertions));
 
     tauri::Builder::default()
         // Must be first. With the "deep-link" feature a second launch's URL is forwarded to on_open_url.
@@ -89,6 +130,7 @@ pub fn run() {
             let h = app.handle();
             media::init_log(h);
             media::log(&format!("BloxReel {} started", env!("CARGO_PKG_VERSION")));
+            media::sweep_leftovers(h); // before the UI: nothing is filming yet
             let st = api::ApiState::new(base.clone(), api::install_id(h));
             let test_mode = st.test_mode;
             app.manage(st);
@@ -98,6 +140,10 @@ pub fn run() {
                     request_film_week(&dl);
                 }
             });
+            // A link that started the app was emitted before this listener existed.
+            if h.deep_link().get_current().ok().flatten().is_some_and(|urls| urls.iter().any(|u| is_film_week(u.as_str()))) {
+                request_film_week(h);
+            }
             // shortcut: dev builds register the scheme at runtime; installers register it from tauri.conf.json.
             #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
             if !test_mode {
@@ -117,7 +163,7 @@ pub fn run() {
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "show" => show_main(app),
                     "film" => request_film_week(app),
-                    "quit" => app.exit(0),
+                    "quit" => if media::batch_running() { ask_quit(app) } else { app.exit(0) },
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, e| {
@@ -133,7 +179,7 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = e {
                 if w.label() == "main" {
                     api.prevent_close();
-                    let _ = w.hide();
+                    if media::batch_running() { ask_quit(w.app_handle()) } else { let _ = w.hide(); }
                 }
             }
         })
@@ -141,9 +187,10 @@ pub fn run() {
             api::config, api::api_call, api::device_start, api::device_poll, api::sign_out,
             mcp::studio_status, mcp::mcp_connect, mcp::mcp_call, mcp::director_run, mcp::trigger_run, mcp::studio_press,
             media::work_dir, media::ffmpeg_run, media::ffmpeg_cancel, media::ffprobe,
-            media::import_clip, media::free_space_gb, media::remove_files, media::read_jpegs, media::log_error,
-            media::copy_problem_report, media::local_video,
-            upload::upload_video, open_preview, take_film_week,
+            media::import_clip, media::free_space_gb, media::remove_files, media::read_jpegs, media::save_voice, media::log_error,
+            media::copy_problem_report, media::local_video, media::keep_awake, media::ffmpeg_check, media::pending_uploads, quit, quit_ack,
+            media::gray_frame, studio_window::studio_restore,
+            upload::upload_video, open_preview, open_site, take_film_week,
         ])
         .build(tauri::generate_context!())
         .expect("error while building BloxReel")

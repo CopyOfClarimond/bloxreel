@@ -16,7 +16,7 @@ local DENY_PARTS = {
 	"purchase", "robux", "product", "gamepass", "game pass", "datastore", "data store", "profilestore", "profile store",
 	"publish", "webhook", "marketplace", "teleportservice", "teleport service", "teleporttoplace", "teleport to place",
 	"reserveserver", "reserve server", "httpservice", "messaging", "admin", "moderat", "report", "delete", "wipe",
-	"resetdata", "reset data", "gift", "trade", "donat", "premium", "subscription",
+	"resetdata", "reset data", "gift", "trade", "donat", "premium", "subscription", "invite",
 }
 local DENY_WORDS = {
 	"ban", "bans", "banned", "banning", "banuser", "banusers", "banplayer", "banplayers", "banlist", "banhammer", "unban",
@@ -67,6 +67,32 @@ end
 
 local function thePlayer()
 	return Players.LocalPlayer or Players:GetPlayers()[1]
+end
+
+local CollectionService = game:GetService("CollectionService")
+-- A path, or "~Name": the part or model of that name (or tag) nearest to the character (plots are named per player).
+local function findPlace(path)
+	local name = type(path) == "string" and string.match(path, "^~([A-Za-z0-9_ ]+)$")
+	local inst = nil
+	if not name then
+		inst = find(path)
+	elseif #name <= 60 and not denied(name) then
+		local c = thePlayer() and thePlayer().Character
+		local from = c and c:GetPivot().Position
+		local best = math.huge
+		for _, d in ipairs(from and workspace:GetDescendants() or {}) do
+			if (d:IsA("BasePart") or d:IsA("Model")) and (d.Name == name or CollectionService:HasTag(d, name)) then
+				local m = (d:GetPivot().Position - from).Magnitude
+				if m < best then
+					inst, best = d, m
+				end
+			end
+		end
+	end
+	if inst and not denied(inst:GetFullName()) then
+		return inst
+	end
+	return nil
 end
 
 -- Data in, Roblox values out. depth guards against deep nesting.
@@ -192,9 +218,12 @@ if kind == "hold" then
 	-- The Director stands still while this is in the future; it never moves the camera away from the game's own scene.
 	_G.BLOXREEL_HOLD = os.clock() + math.clamp(tonumber(STEP.secs) or 0, 0, 60)
 	_G.BLOXREEL_LOOK, _G.BLOXREEL_LOOKID = nil, nil
-	return "ok"
+	-- Whether the game's own view (a cooking view, a cutscene) is still open: the next shot must not start inside it.
+	local cam = workspace.CurrentCamera
+	-- A game that always drives its own camera has no view to leave.
+	return _G.BLOXREEL_NORMALCAM and cam and cam.CameraType ~= Enum.CameraType.Custom and "ok game view" or "ok"
 elseif kind == "teleport" then
-	local target = find(STEP.path)
+	local target = findPlace(STEP.path)
 	local c = thePlayer() and thePlayer().Character
 	if not target or not c then
 		return "error: no such place"
@@ -214,7 +243,16 @@ elseif kind == "button" then
 		for _, d in ipairs(gui and gui:GetDescendants() or {}) do
 			if d:IsA("GuiButton") and d.AbsoluteSize.X > 8 and shown(d, gui) then
 				local label = d:IsA("TextButton") and d.Text or ""
-				if string.lower(label) == want or string.lower(d.Name) == want then
+				-- many buttons write their text in a TextLabel child
+				local hit = string.lower(label) == want or string.lower(d.Name) == want
+				local bad = denied(label) or string.find(string.lower(label), "r$", 1, true) ~= nil
+				for _, l in ipairs(d:GetDescendants()) do
+					if l:IsA("TextLabel") and shown(l, gui) then
+						hit = hit or string.lower(l.Text) == want
+						bad = bad or denied(l.Text) or string.find(string.lower(l.Text), "r$", 1, true) ~= nil
+					end
+				end
+				if hit and not bad then
 					local p = d.AbsolutePosition
 					task.wait(0.25)
 					if (d.AbsolutePosition - p).Magnitude < 2 then
@@ -285,21 +323,97 @@ elseif kind == "set_attribute" then
 elseif kind == "look" then
 	-- The Director films towards this point while it is held. A path is followed: the thing may appear later and move.
 	if STEP.x then
-		_G.BLOXREEL_LOOK = Vector3.new(STEP.x, STEP.y, STEP.z)
+		_G.BLOXREEL_LOOK, _G.BLOXREEL_LOOKSIZE = Vector3.new(STEP.x, STEP.y, STEP.z), nil
 		return "ok"
 	end
 	local id = os.clock()
 	_G.BLOXREEL_LOOKID = id
 	task.spawn(function()
+		local t = nil
 		while _G.BLOXREEL_LOOKID == id and os.clock() - id < 60 do
-			local t = find(STEP.path)
+			if not t or not t:IsDescendantOf(game) then
+				t = findPlace(STEP.path)
+			end
 			if t and (t:IsA("BasePart") or t:IsA("Model")) then
-				_G.BLOXREEL_LOOK = t:IsA("Model") and t:GetPivot().Position or t.Position
+				local box, size
+				if t:IsA("Model") then
+					box, size = t:GetBoundingBox()
+				else
+					box, size = t.CFrame, t.Size
+				end
+				_G.BLOXREEL_LOOK, _G.BLOXREEL_LOOKSIZE = box.Position, math.max(size.X, size.Y, size.Z)
 			end
 			task.wait(0.2)
 		end
 	end)
 	return "ok"
+elseif kind == "prompt" then
+	local c = thePlayer() and thePlayer().Character
+	local root = c and c:FindFirstChild("HumanoidRootPart")
+	local want = STEP.text and string.lower(STEP.text)
+	local name = STEP.path and string.match(STEP.path, "^~(.+)$")
+	local at = STEP.path and not name and find(STEP.path)
+	if not root or not (STEP.path or want) or (STEP.path and not name and not at) then
+		return "error: no prompt"
+	end
+	local prompt, pos, best = nil, nil, math.huge
+	local t0 = os.clock()
+	repeat -- a place that is still opening has no prompt yet
+		for _, d in ipairs(workspace:GetDescendants()) do
+			if d:IsA("ProximityPrompt") and d.Enabled
+				and (not name or d.Name == name or d.Parent.Name == name)
+				and (not at or d == at or d.Parent == at)
+				and (not want or string.lower(d.ActionText) == want or string.lower(d.ObjectText) == want)
+			then
+				local p = d.Parent
+				local where = (p:IsA("Attachment") and p.WorldPosition) or (p:IsA("BasePart") and p.Position) or (p:IsA("Model") and p:GetPivot().Position)
+				local m = where and (where - root.Position).Magnitude
+				if m and m < best then
+					prompt, pos, best = d, where, m
+				end
+			end
+		end
+		if not prompt then
+			task.wait(0.25)
+		end
+	until prompt or os.clock() - t0 > 6
+	if not prompt or denied(prompt:GetFullName()) or denied(prompt.ActionText) or denied(prompt.ObjectText) then
+		return "error: no prompt"
+	end
+	if best > prompt.MaxActivationDistance * 0.7 then
+		-- 3.5 studs from it, on the side he came from, facing it
+		local flat = Vector3.new(root.Position.X - pos.X, 0, root.Position.Z - pos.Z)
+		local spot = pos + (flat.Magnitude > 0.1 and flat.Unit or Vector3.new(0, 0, 1)) * 3.5 + Vector3.new(0, 3, 0)
+		c:PivotTo(CFrame.lookAt(spot, Vector3.new(pos.X, spot.Y, pos.Z)))
+		task.wait(0.3)
+	end
+	local done = false
+	local heard = prompt.Triggered:Connect(function()
+		done = true
+	end)
+	local function press()
+		local till = os.clock() + prompt.HoldDuration + 0.4
+		prompt:InputHoldBegin()
+		repeat
+			task.wait()
+		until done or os.clock() > till
+		prompt:InputHoldEnd()
+	end
+	press()
+	if not done then
+		-- Roblox ignores a prompt the camera does not see: look at it for a moment
+		local RunService = game:GetService("RunService")
+		local eye = root.Position + Vector3.new(0, 4, 0)
+		eye += (Vector3.new(eye.X - pos.X, 0, eye.Z - pos.Z) + Vector3.new(0, 0, 0.01)).Unit * 6
+		RunService:BindToRenderStep("BloxReelPrompt", Enum.RenderPriority.Last.Value, function()
+			workspace.CurrentCamera.CFrame = CFrame.lookAt(eye, pos)
+		end)
+		task.wait(0.3)
+		press()
+		RunService:UnbindFromRenderStep("BloxReelPrompt")
+	end
+	heard:Disconnect()
+	return done and "ok" or "error: the prompt did not react"
 elseif kind == "equip" then
 	local p = thePlayer()
 	local hum = p and p.Character and p.Character:FindFirstChildOfClass("Humanoid")
@@ -350,7 +464,7 @@ elseif kind == "watch" then
 			end
 		end
 	end))
-	task.delay(math.clamp(tonumber(STEP.secs) or 10, 1, 40), function()
+	task.delay(math.clamp(tonumber(STEP.secs) or 10, 1, 60), function()
 		for _, c in ipairs(conns) do
 			c:Disconnect()
 		end
@@ -367,6 +481,6 @@ elseif kind == "report" then
 	if not w then
 		return "none"
 	end
-	return string.format("added=%d camera=%.1f guis=%d bars=%.3f", w.added, w.camera, w.guis, w.bars)
+	return string.format("added=%d camera=%.1f guis=%d bars=%.3f", w.added, _G.BLOXREEL_NORMALCAM and w.camera or 0, w.guis, w.bars) -- an always-own camera is no sign of anything
 end
 return "error: unknown step"

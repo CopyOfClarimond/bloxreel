@@ -8,40 +8,30 @@ import { useGSAP } from "@gsap/react";
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
 const ROW1 = ["TikTok", "YouTube Shorts", "Reels"];
-const ROW2 = ["Every day", "On autopilot", "While you build"];
 
-function Group({ words, outline, hidden }: { words: string[]; outline?: boolean; hidden?: boolean }) {
+function Group({ words, hidden }: { words: string[]; hidden?: boolean }) {
   const items = Array.from({ length: 4 }, () => words).flat();
   return (
     <div className="flex shrink-0 items-center" aria-hidden={hidden || undefined}>
       {items.map((w, i) => (
         <span key={i} className="flex items-center">
           <span>{w}</span>
-          <span
-            aria-hidden
-            className={`mx-[0.45em] inline-block size-[14px] shrink-0 rounded-[3px] ${outline ? "bg-white/35" : "bg-white"}`}
-          />
+          <span aria-hidden className="mx-[0.45em] inline-block size-[14px] shrink-0 rounded-[3px] bg-white" />
         </span>
       ))}
     </div>
   );
 }
 
-function Row({ words, outline }: { words: string[]; outline?: boolean }) {
+function Row({ words }: { words: string[] }) {
   return (
     <div
       data-row
       className="flex w-max items-center whitespace-nowrap font-display font-black uppercase leading-[1.05] tracking-[-0.02em]"
-      style={{
-        fontSize: "clamp(48px, 8vw, 120px)",
-        ...(outline
-          ? // fill with the page bg painted over a double-width stroke: hides the font's overlapping inner contours, leaves a clean outer outline
-            { color: "var(--bg)", WebkitTextStroke: "3px rgba(255,255,255,.4)", paintOrder: "stroke fill" }
-          : { color: "#fff" }),
-      }}
+      style={{ fontSize: "clamp(48px, 8vw, 120px)" }}
     >
-      <Group words={words} outline={outline} />
-      <Group words={words} outline={outline} hidden />
+      <Group words={words} />
+      <Group words={words} hidden />
     </div>
   );
 }
@@ -57,10 +47,7 @@ export default function Marquee() {
         (ctx) => {
           if ((ctx.conditions as { reduce: boolean }).reduce) return;
           const rows = gsap.utils.toArray<HTMLElement>("[data-row]");
-          const tweens = [
-            gsap.fromTo(rows[0], { xPercent: 0 }, { xPercent: -50, duration: 40, ease: "none", repeat: -1 }),
-            gsap.fromTo(rows[1], { xPercent: -50 }, { xPercent: 0, duration: 40, ease: "none", repeat: -1 }),
-          ];
+          const tweens = [gsap.fromTo(rows[0], { xPercent: 0 }, { xPercent: -50, duration: 40, ease: "none", repeat: -1 })];
           // offset so a negative timeScale never runs into time 0
           tweens.forEach((t) => t.totalTime(t.rawTime() + t.duration() * 100));
 
@@ -89,9 +76,8 @@ export default function Marquee() {
   );
 
   return (
-    <section ref={root} aria-hidden className="fade-x overflow-hidden border-y border-line py-16">
+    <section ref={root} id="marquee" aria-hidden className="overflow-hidden bg-accent py-7 text-accent-ink">
       <Row words={ROW1} />
-      <Row words={ROW2} outline />
     </section>
   );
 }

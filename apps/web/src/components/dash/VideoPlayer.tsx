@@ -27,7 +27,7 @@ export default function VideoPlayer({ video }: { video: { id: string; hookText: 
   if (src && state === "playing")
     return (
       <video
-        src={src} controls autoPlay playsInline aria-label={`Video: ${video.hookText}`} className="aspect-[9/16] w-full bg-black object-contain"
+        src={src} controls autoPlay playsInline aria-label={`Video: ${video.hookText}`} className="aspect-[9/16] w-full bg-[#000] object-contain"
         onError={() => {
           setErr("The video stopped loading."); // the link lasts 15 minutes: Play asks for a new one
           setState("error");
@@ -38,7 +38,7 @@ export default function VideoPlayer({ video }: { video: { id: string; hookText: 
   if (!isDemo && !video.hasPreview)
     return (
       <VideoThumb id={video.id} hookText={video.hookText}>
-        <p className="absolute inset-x-2 bottom-2 rounded-[10px] bg-black/80 px-2 py-1.5 text-center text-xs text-white">No preview for this video</p>
+        <p className="absolute inset-x-2 bottom-2 rounded-[10px] bg-[#000]/80 px-2 py-1.5 text-center text-xs text-[#fff]">No preview for this video</p>
       </VideoThumb>
     );
 
@@ -47,14 +47,14 @@ export default function VideoPlayer({ video }: { video: { id: string; hookText: 
     <VideoThumb id={video.id} hookText={video.hookText}>
       <button
         type="button" onClick={() => void play()} disabled={state === "loading"} aria-label={playing ? "Pause preview" : "Play preview"}
-        className="absolute inset-0 grid w-full place-items-center bg-black/10"
+        className="absolute inset-0 grid w-full place-items-center bg-[#000]/10 focus-visible:!outline-[#fff]"
       >
-        <span className={`grid size-14 place-items-center rounded-full bg-black/60 text-white backdrop-blur-sm ${state === "loading" ? "animate-pulse" : ""}`}>
+        <span className={`grid size-14 place-items-center rounded-full bg-[#000]/60 text-[#fff] backdrop-blur-sm ${state === "loading" ? "animate-pulse" : ""}`}>
           {playing ? <Pause size={22} fill="currentColor" aria-hidden /> : <Play size={22} fill="currentColor" aria-hidden className="translate-x-[2px]" />}
         </span>
       </button>
-      {playing && <span aria-hidden className="absolute inset-x-0 bottom-0 h-1 origin-left bg-white/80" style={{ animation: `bar ${video.durationS}s linear forwards` }} />}
-      {state === "error" && <p role="alert" className="pointer-events-none absolute inset-x-2 bottom-2 rounded-[10px] bg-black/80 px-2 py-1.5 text-center text-xs text-red-200">{err} Press play to try again.</p>}
+      {playing && <span aria-hidden className="absolute inset-x-0 bottom-0 h-1 origin-left bg-[#fff]/80" style={{ animation: `bar ${video.durationS}s linear forwards` }} />}
+      {state === "error" && <p role="alert" className="pointer-events-none absolute inset-x-2 bottom-2 rounded-[10px] bg-[#000]/80 px-2 py-1.5 text-center text-xs text-[#fecaca]">{err} Press play to try again.</p>}
     </VideoThumb>
   );
 }

@@ -3,7 +3,7 @@
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import gsap from "gsap";
 
-const COLORS = ["#fff", "#FACC15", "#38BDF8", "#F472B6", "#7C5CFF"];
+const COLORS = ["#0b2540", "#FACC15", "#38BDF8", "#F472B6", "#7C5CFF"];
 const PIECES = Array.from({ length: 36 }, (_, i) => i);
 
 export type ConfettiHandle = { burst: (from: Element) => void };

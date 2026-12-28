@@ -1,3 +1,4 @@
+import { LIMITS } from "@bloxreel/shared";
 import { task } from "@trigger.dev/sdk";
 import { failVideo } from "../logic/common";
 import { validateVideo } from "../logic/validate";
@@ -12,7 +13,7 @@ export const validateUploadTask = task({
   maxDuration: 600,
   // Retries spent: never leave a paid video stuck, give the credit back.
   onFailure: async ({ payload, error }) => {
-    await failVideo(deps(), payload.videoId, `validation crashed: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300));
+    await failVideo(deps(), payload.videoId, `validation crashed: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300), LIMITS.refundsAfterRecipePerDay);
   },
   run: async (payload: { videoId: string }) => validateVideo(deps(), payload.videoId, startIntro),
 });

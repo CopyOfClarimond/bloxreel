@@ -5,12 +5,14 @@ const env: Record<string, string | undefined> = {
   PADDLE_PRICE_CHEAP_MONTHLY: "pri_cm", PADDLE_PRICE_PRO_YEARLY: "pri_py", PADDLE_PRICE_STUDIO_MONTHLY: "pri_sm", PADDLE_PRICE_STUDIO_YEARLY: "pri_sy", PADDLE_PRICE_PACK10: "pri_p10", PADDLE_PRICE_PACK30: "pri_p30",
 };
 const enqueue = vi.hoisted(() => vi.fn());
+const alarm = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({ captureMessage: alarm }));
 vi.mock("@/lib/env", () => ({ serverEnv: () => env }));
 vi.mock("@/lib/server/hooks", () => ({ enqueue }));
 vi.mock("@paddle/paddle-node-sdk", () => ({ Paddle: class {}, Environment: {} }));
 import { addMonth, classifyPrice, processPaddleEvent, priceFor, type PaddleEvt } from "./paddle";
 
-type S = { seen: Set<string>; subUpdatedAt: string | null; subUser: string | null; profileByCustomer: string | null; grants: any[]; upserts: any[]; updates: any[]; revoked: string[]; hadGrant: boolean; failGrant: boolean; readError: boolean };
+type S = { seen: Set<string>; subUpdatedAt: string | null; subUser: string | null; profileByCustomer: string | null; grants: any[]; upserts: any[]; updates: any[]; revoked: string[]; hadGrant: boolean; failGrant: boolean; readError: boolean; otherSub?: boolean };
 const state = (o: Partial<S> = {}): S => ({ seen: new Set(), subUpdatedAt: null, subUser: null, profileByCustomer: null, grants: [], upserts: [], updates: [], revoked: [], hadGrant: true, failGrant: false, readError: false, ...o });
 
 function fake(s: S) {
@@ -37,6 +39,9 @@ function fake(s: S) {
         eq: (_k: string, v: string) => { last = v; return b; },
         like: (_k: string, v: string) => { s.revoked.push(v); return b; },
         is: () => b,
+        in: () => b,
+        neq: () => { if (s.otherSub) rows = [{ id: "other" }]; return b; },
+        limit: () => b,
         maybeSingle: async () => {
           if (s.readError) return { data: null, error: { message: "read failed" } };
           if (table === "billing_events") return { data: s.seen.has(last) ? { event_id: last, occurred_at: "2026-12-12T00:00:00Z" } : null };
@@ -61,7 +66,7 @@ const evt = (o: Partial<Omit<PaddleEvt, "data">> & { data?: Partial<PaddleEvt["d
   data: { id: "txn_1", customData: { user_id: "u1" }, items: [{ price: { id: "pri_p10" }, quantity: 2 }], ...o.data },
 });
 
-beforeEach(() => enqueue.mockReset().mockResolvedValue(undefined));
+beforeEach(() => { alarm.mockReset(); enqueue.mockReset().mockResolvedValue(undefined); });
 
 describe("price helpers", () => {
   it("classifies subs, packs and unknowns", () => {
@@ -110,6 +115,11 @@ describe("processPaddleEvent", () => {
     const items = [{ price: { id: "pri_cm" } }, { price: { id: "pri_sm" } }]; // the old plan as a credit, the new one as a charge
     expect(await processPaddleEvent(fake(s), evt({ data: { origin: "subscription_update", subscriptionId: "sub_1", items } }))).toBe("ok");
     expect(s.grants).toEqual([{ name: "grant_upgrade_credits", p_user: "u1", p_sub: "sub_1", p_plan: "studio", p_videos: 120, p_reason: "upgrade:txn_1" }]);
+  });
+  it("saving a new card is not a new month: no videos", async () => {
+    const s = state();
+    expect(await processPaddleEvent(fake(s), evt({ data: { origin: "subscription_payment_method_change", subscriptionId: "sub_1", items: [{ price: { id: "pri_cm" } }] } }))).toBe("ok");
+    expect(s.grants).toEqual([]);
   });
   it("a payment unlocks the free video, and a queue outage does not lose the payment", async () => {
     enqueue.mockRejectedValueOnce(new Error("down"));
@@ -190,4 +200,20 @@ describe("processPaddleEvent", () => {
   it("unrelated event types are ignored", async () => {
     expect(await processPaddleEvent(fake(state()), evt({ eventType: "customer.created" }))).toBe("ignored");
   });
+});
+
+it("a second live subscription raises an alarm", async () => {
+  const sub = (id: string) => evt({ eventId: id, eventType: "subscription.created", data: { id, status: "active", items: [{ price: { id: "pri_cm" } }] } });
+  await processPaddleEvent(fake(state()), sub("sub_1"));
+  expect(alarm).not.toHaveBeenCalled();
+  await processPaddleEvent(fake(state({ otherSub: true })), sub("sub_2"));
+  expect(alarm).toHaveBeenCalledOnce();
+});
+
+it("money going back that we leave alone raises an alarm, and every chargeback does", async () => {
+  const adj = (o: object) => evt({ eventId: JSON.stringify(o), eventType: "adjustment.updated", data: { id: "adj_1", action: "refund", type: "full", status: "approved", transactionId: "txn_9", ...o } });
+  await processPaddleEvent(fake(state()), adj({}));
+  expect(alarm).not.toHaveBeenCalled();
+  for (const o of [{ type: "partial" }, { action: "chargeback" }, { action: "chargeback", type: "partial" }]) await processPaddleEvent(fake(state()), adj(o));
+  expect(alarm).toHaveBeenCalledTimes(3);
 });

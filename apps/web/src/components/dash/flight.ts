@@ -19,7 +19,7 @@ export function flyTo(card: HTMLElement, target: HTMLElement, delay = 0): Promis
       .timeline({ delay, onComplete: () => (clone.remove(), resolve()) })
       .to(clone, { x: dx, duration: 0.45, ease: "power1.in" }, 0)
       .to(clone, { y: dy, duration: 0.45, ease: "power2.out" }, 0)
-      .to(clone, { scale: 0.9, boxShadow: "0 24px 48px rgba(0,0,0,.55)", duration: 0.12, ease: "power2.out" }, 0)
+      .to(clone, { scale: 0.9, boxShadow: "0 24px 48px rgba(11,37,64,.3)", duration: 0.12, ease: "power2.out" }, 0)
       .to(clone, { scale: 0.2, opacity: 0.5, duration: 0.33, ease: "power2.in" }, 0.12);
   });
 }

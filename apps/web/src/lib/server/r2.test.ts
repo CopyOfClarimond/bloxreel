@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const env: Record<string, string | undefined> = {};
 const made: any[] = [];
+let sendError: Error | null = null;
 const sent: { name: string; input: any }[] = [];
 vi.mock("@/lib/env", () => ({ serverEnv: () => env }));
 vi.mock("@aws-sdk/s3-request-presigner", () => ({
@@ -11,7 +12,7 @@ vi.mock("@aws-sdk/s3-request-presigner", () => ({
 vi.mock("@aws-sdk/client-s3", () => {
   const cmd = (name: string) => class { input: any; constructor(i: any) { this.input = i; (this as any).name = name; } };
   return {
-    S3Client: class { constructor(public cfg: any) { made.push(cfg); } async send(c: { name: string; input: any }) { sent.push(c); return c.name === "CreateMultipartUploadCommand" ? { UploadId: "UP1" } : { ContentLength: 1234 }; } },
+    S3Client: class { constructor(public cfg: any) { made.push(cfg); } async send(c: { name: string; input: any }) { sent.push(c); if (sendError) throw sendError; return c.name === "CreateMultipartUploadCommand" ? { UploadId: "UP1" } : { ContentLength: 1234 }; } },
     CreateMultipartUploadCommand: cmd("CreateMultipartUploadCommand"),
     CompleteMultipartUploadCommand: cmd("CompleteMultipartUploadCommand"),
     AbortMultipartUploadCommand: cmd("AbortMultipartUploadCommand"),
@@ -29,6 +30,7 @@ beforeEach(() => {
   made.length = 0;
   for (const k of Object.keys(env)) delete env[k];
   sent.length = 0;
+  sendError = null;
 });
 
 describe("r2 without keys", () => {
@@ -58,6 +60,13 @@ describe("r2 with keys", () => {
     configure();
     await completeMultipart("k", "UP1", [{ partNumber: 2, etag: "b" }, { partNumber: 1, etag: "a" }]);
     expect(sent[0].input.MultipartUpload.Parts).toEqual([{ PartNumber: 1, ETag: "a" }, { PartNumber: 2, ETag: "b" }]);
+  });
+  it("completeMultipart treats NoSuchUpload as already done, rethrows the rest", async () => {
+    configure();
+    sendError = Object.assign(new Error("gone"), { name: "NoSuchUpload" });
+    await expect(completeMultipart("k", "UP1", [])).resolves.toBeUndefined();
+    sendError = new Error("boom");
+    await expect(completeMultipart("k", "UP1", [])).rejects.toThrow("boom");
   });
   it("headSize returns the real size, abort sends the upload id", async () => {
     configure();

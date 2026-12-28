@@ -7,7 +7,6 @@ import PlatformBadge from "./PlatformBadge";
 
 type Props = {
   scene: "obby" | "simulator" | "tycoon";
-  cinematicIntro?: boolean;
   platform: "tiktok" | "shorts" | "reels";
   caption: string;
   handle: string;
@@ -22,7 +21,6 @@ const RAIL = [Heart, MessageCircle, Share2];
 
 export default function Phone({
   scene,
-  cinematicIntro,
   platform,
   caption,
   handle,
@@ -35,13 +33,14 @@ export default function Phone({
   const play = paused ? "paused" : "running";
   return (
     <div
+      data-phone
       role="img"
       aria-label={label}
-      className={`${className} aspect-[9/19] rounded-[44px] border border-white/[.12] bg-[#050505] p-[10px] shadow-[0_30px_80px_-20px_rgba(0,0,0,.8),inset_0_0_0_1px_rgba(255,255,255,.04)]`}
+      className={`${className} aspect-[9/19] rounded-[44px] border border-white/[.12] bg-[#050505] p-[10px] shadow-[0_24px_50px_-24px_rgba(0,0,0,.45)]`}
     >
       <div className="relative h-full w-full overflow-hidden rounded-[34px] [contain:layout_paint]">
         <div aria-hidden className="absolute inset-0">
-          <FakeShort scene={scene} cinematicIntro={cinematicIntro} paused={paused} />
+          <FakeShort scene={scene} paused={paused} />
           <div className="absolute left-1/2 top-2 z-10 h-5 w-[70px] -translate-x-1/2 rounded-full bg-black" />
           <div className="absolute inset-x-3 top-[34px] flex items-center justify-between">
             <span data-badge className="inline-flex">

@@ -4,6 +4,7 @@ import { Suspense, type ReactNode } from "react";
 import Shell from "@/components/dash/Shell";
 import { dayAnchor } from "@/lib/data/mock";
 import { DashboardProvider } from "@/lib/data/store";
+import { isDemo } from "@/lib/env";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -11,7 +12,9 @@ export const metadata: Metadata = { title: "Dashboard" };
 async function Dynamic({ children }: { children: ReactNode }) {
   await connection();
   return (
-    <DashboardProvider now={dayAnchor()}>
+    // The noon-UTC anchor is for the sample data; for real users it moved "Today" by a day in the evening.
+    // eslint-disable-next-line react-hooks/purity -- rendered per request (connection above)
+    <DashboardProvider now={isDemo ? dayAnchor() : Date.now()}>
       <Shell>{children}</Shell>
     </DashboardProvider>
   );

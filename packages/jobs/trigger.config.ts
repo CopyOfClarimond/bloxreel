@@ -9,7 +9,7 @@ export default defineConfig({
   build: {
     // ffmpeg (Debian build, has drawtext) + editor font/music/sfx for server trial renders.
     // verify: where "../../assets" lands in the image on the first deploy; set EDITOR_ASSETS_DIR if not found.
-    extensions: [ffmpeg(), additionalFiles({ files: ["../../assets/fonts/**", "../../assets/music/**", "../../assets/sfx/**"] })],
+    extensions: [ffmpeg(), additionalFiles({ files: ["../../assets/fonts/**", "../../assets/music/**", "../../assets/sfx/**", "../../assets/emoji/**", "../../assets/bubble/**", "../../assets/talk/**"] })],
   },
   retries: {
     enabledInDev: false,

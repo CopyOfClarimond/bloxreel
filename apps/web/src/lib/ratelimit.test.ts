@@ -41,6 +41,13 @@ describe.each([false, true])("database fallback (Upstash configured but down: %s
   });
 });
 
+it("the plan lock lets one of two parallel calls through, and closes when the database cannot answer", async () => {
+  const both = await Promise.all([limit("planChange", "p1"), limit("planChange", "p1")]);
+  expect(both.map((r) => r.ok)).toEqual([true, false]);
+  h.rpc = async () => ({ error: { message: "x" } });
+  expect(await limit("planChange", "p2")).toMatchObject({ ok: false, down: true });
+});
+
 it("a whole IPv6 /64 counts as one; IPv4 and user ids stay as they are", () => {
   expect(limitKey("2001:db8:1:2:aaaa::1")).toBe("2001:db8:1:2");
   expect(limitKey("2001:db8:1:2:bbbb:c:d:e")).toBe("2001:db8:1:2");

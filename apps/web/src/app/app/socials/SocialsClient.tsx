@@ -10,8 +10,8 @@ import { isDemo } from "@/lib/env";
 
 const ICON = { youtube: siYoutube, tiktok: siTiktok, instagram: siInstagram };
 const STATUS: Record<SocialStatus, { text: string; cls: string }> = {
-  connected: { text: "Connected", cls: "text-emerald-400" },
-  reconnect: { text: "Needs reconnect", cls: "text-amber-300" },
+  connected: { text: "Connected", cls: "text-emerald-800" },
+  reconnect: { text: "Needs reconnect", cls: "text-amber-800" },
   none: { text: "Not connected", cls: "text-muted" },
 };
 
@@ -83,7 +83,7 @@ export default function SocialsClient({ initial, connected, connectedSet = 1, er
       <h1 className="font-display text-[28px] font-black">Socials</h1>
       <p className="mt-2 text-[15px] text-muted">Where your approved videos get posted.</p>
       {!available && (
-        <p role="status" className="mt-4 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-[14px] text-amber-200">
+        <p role="status" className="mt-4 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-[14px] text-amber-800">
           Connecting accounts isn&apos;t switched on yet. You can still make and approve videos.
         </p>
       )}
@@ -91,7 +91,7 @@ export default function SocialsClient({ initial, connected, connectedSet = 1, er
         <div className={`${card} mt-4 flex flex-wrap items-center justify-between gap-3 p-4`}>
           <p className="min-w-0 flex-1 basis-[260px] text-[14px] text-muted">
             <strong className="block text-[15px] text-text">Connect your accounts once you have a plan</strong>
-            Posting needs a plan, so there is nothing to connect yet. You can make, watch and download your free videos first.
+            Posting needs a plan or a video pack, so there is nothing to connect yet. You can make, watch and download your free videos first.
           </p>
           <Link href="/app/upgrade" className={btnSolid}>See plans</Link>
         </div>
@@ -129,7 +129,7 @@ export default function SocialsClient({ initial, connected, connectedSet = 1, er
                   </span>
                   <p className="text-[15px] font-semibold">
                     {s.label}
-                    <span className="block text-[13px] font-normal text-muted">{s.handle ?? "Not connected"}</span>
+                    <span className="block wrap-anywhere text-[13px] font-normal text-muted">{s.handle ?? "Not connected"}</span>
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">

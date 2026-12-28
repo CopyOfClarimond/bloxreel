@@ -4,7 +4,7 @@ export type ShotMark = { t: number; name: string; hud: boolean };
 export type RecClip = { id: string; startT: number; durS: number }; // startT on the Director clock
 export type MomentCut = { clipId: string; startS: number; endS: number; t: number; signals: string[]; score: number; note: string; /** Index of the protected span this cut shows. */ span?: number };
 /** A stretch that must be in the video whole (a highlight, or its ordinary version). label becomes the note. */
-export type ProtectedSpan = { t0: number; t1: number; label: string };
+export type ProtectedSpan = { t0: number; t1: number; label: string; score?: number; /** The note and signals also carry the events inside the cut. */ events?: boolean };
 
 // All inner math is in integer tenths of a second, relative to the clip start.
 const MIN = 20, MAX = 80, PRE = 25, POST = 30, FILL = 50, MIN_MOMENTS = 8;
@@ -31,6 +31,7 @@ export function buildMoments(events: DirEvent[], clips: RecClip[], opts: { max?:
   // Nothing else is cut out of a protected stretch.
   const away = fixed.map((s) => [s.t0 - 0.2, s.t1 + 0.2] as const);
   const max = opts.max ?? 10;
+  const all = [...events].sort((a, b) => a.t - b.t);
   events = events.filter((e) => !away.some(([a, b]) => e.t >= a && e.t <= b));
   const marks = [...(opts.shots ?? [])].sort((a, b) => a.t - b.t);
   /** Cameras inside [from, to] on the Director clock; the first one is the camera already running at `from`. */
@@ -93,9 +94,15 @@ export function buildMoments(events: DirEvent[], clips: RecClip[], opts: { max?:
       for (let i = 0; i < parts; i++) {
         const s = Math.round(a + i * size), e = Math.round(a + (i + 1) * size);
         made.push({ s, e });
+        const from = clip.startT + s / 10, to = clip.startT + e / 10;
+        const inside = sp.events ? all.filter((x) => x.t >= from && x.t <= to) : [];
+        const seen = new Set<string>();
         cuts.push({
-          clipId: clip.id, startS: r1(s), endS: r1(e), t: r1(clip.startT * 10 + s), signals: ["rarity_popup"], score: 1, span: k, abs: clip.startT + s / 10,
-          note: writeNote([{ at: 0, text: `${sp.label}${parts > 1 ? ` (part ${i + 1} of ${parts})` : ""}`, keep: 9 }, ...cams(clip.startT + s / 10, clip.startT + e / 10)]),
+          clipId: clip.id, startS: r1(s), endS: r1(e), t: r1(clip.startT * 10 + s), signals: sp.events ? [...new Set(inside.map((x) => x.kind))] : ["rarity_popup"], score: sp.score ?? 1, span: k, abs: from,
+          note: writeNote([
+            { at: 0, text: `${sp.label}${parts > 1 ? ` (part ${i + 1} of ${parts})` : ""}`, keep: 9 }, ...cams(from, to),
+            ...inside.filter((x) => !seen.has(x.detail) && seen.add(x.detail)).map((x) => ({ at: x.t - from, text: x.detail, keep: x.strength })),
+          ]),
         });
       }
     });
@@ -131,7 +138,8 @@ export function buildMoments(events: DirEvent[], clips: RecClip[], opts: { max?:
   });
 
   return cuts
-    .sort((a, b) => b.score - a.score || a.abs - b.abs)
+    // protected cuts first: a planned shot scores under a strong free moment and must not be the one that goes
+    .sort((a, b) => Number(b.span !== undefined) - Number(a.span !== undefined) || b.score - a.score || a.abs - b.abs)
     .slice(0, Math.max(max, fixed.length ? cuts.filter((c) => c.span !== undefined).length : 0))
     .sort((a, b) => a.abs - b.abs)
     .map(({ abs: _abs, ...c }) => c);

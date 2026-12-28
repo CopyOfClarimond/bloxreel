@@ -1,33 +1,8 @@
 {
   "version": "0.0.1",
   "configurations": [
-    {
-      "name": "web",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": [
-        "--workspace",
-        "web",
-        "run",
-        "dev",
-        "--",
-        "--port",
-        "3100"
-      ],
-      "port": 3100
-    },
-    {
-      "name": "web-built",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": [
-        "--workspace",
-        "web",
-        "run",
-        "start",
-        "--",
-        "--port",
-        "3120"
-      ],
-      "port": 3120
-    }
+    { "name": "web", "runtimeExecutable": "npm", "runtimeArgs": ["--workspace", "web", "run", "dev", "--", "--port", "3100"], "port": 3100 },
+    { "name": "web-demo", "runtimeExecutable": "npm", "runtimeArgs": ["--workspace", "web", "run", "dev", "--", "--port", "3100"], "port": 3100, "env": { "NEXT_PUBLIC_SUPABASE_URL": "", "NEXT_PUBLIC_SUPABASE_ANON_KEY": "", "SUPABASE_SERVICE_ROLE_KEY": "" } },
+    { "name": "web-built", "runtimeExecutable": "npm", "runtimeArgs": ["--workspace", "web", "run", "start", "--", "--port", "3120"], "port": 3120 }
   ]
 }

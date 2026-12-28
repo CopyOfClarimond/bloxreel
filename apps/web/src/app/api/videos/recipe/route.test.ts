@@ -9,20 +9,25 @@ const h = vi.hoisted(() => ({
   demo: false,
   enqueue: vi.fn(async () => undefined),
   brain: vi.fn(async (): Promise<unknown> => null),
+  speak: vi.fn(async (): Promise<unknown> => null),
   info: vi.fn(async (): Promise<unknown> => null),
+  put: vi.fn(async (..._a: unknown[]) => undefined),
   game: null as any,
-  rpc: vi.fn(async () => ({ error: null })),
+  rpc: vi.fn(async (): Promise<{ error: null; data?: number }> => ({ error: null })),
   video: null as any,
   moments: [] as any[],
   writes: [] as { table: string; patch: any }[],
   raced: false,
 }));
+vi.mock("server-only", () => ({}));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("@/lib/env", () => ({ get isDemo() { return h.demo; }, serverEnv: () => ({ KILL_SWITCH: "" }) }));
 vi.mock("@/lib/ratelimit", () => ({ limit: async () => ({ ok: true, retryAfterS: 0 }) }));
 vi.mock("@/lib/server/device", () => ({ requireDevice: async () => ({ deviceId: "d", userId: "u" }) }));
+vi.mock("@/lib/server/r2", () => ({ putObject: h.put }));
 vi.mock("@/lib/server/kill", () => ({ killSwitch: async () => "none" }));
 vi.mock("@/lib/server/hooks", () => ({ enqueue: h.enqueue, runBrain: h.brain }));
+vi.mock("@/lib/server/voice", () => ({ speak: h.speak, voiceFor: async (r: { voiceId?: string }) => (r.voiceId ? "bXAz" : undefined) }));
 vi.mock("@/lib/server/recipe", async (orig) => ({ ...(await orig<object>()), fetchGameInfo: h.info }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminSupabase: () => ({
@@ -42,7 +47,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 import { POST } from "./route";
 
 const req = (b: unknown) => new Request("http://x/api/videos/recipe", { method: "POST", body: JSON.stringify(b) });
-const video = (o: any = {}) => ({ id: V, status: "uploading", recipe: null, is_trial: false, has_ai: false, game_id: "g", type: "gameplay_highlight", ...o });
+const video = (o: any = {}) => ({ id: V, status: "uploading", recipe: null, is_trial: false, game_id: "g", type: "gameplay_highlight", ...o });
 
 beforeEach(() => {
   h.demo = false; h.raced = false; h.writes = []; h.enqueue.mockClear(); h.brain.mockReset();
@@ -52,6 +57,24 @@ beforeEach(() => {
 });
 
 describe("POST /api/videos/recipe", () => {
+  it("a talk is recorded once; the PC gets the sound, a free video does not", async () => {
+    h.speak.mockResolvedValue({ spoken: [{ durS: 2, words: [{ from: 0, to: 1 }] }], voiceId: "a" });
+    h.brain.mockResolvedValue({ style: "talk", hookText: "x", music: { trackId: "none" } });
+    const j = await (await POST(req({ videoId: V }))).json();
+    expect(j).toMatchObject({ voice: "bXAz", recipe: { spoken: [{ durS: 2 }] } });
+    expect(h.writes[0]!.patch.recipe.spoken).toHaveLength(1);
+    h.video = video({ is_trial: true });
+    h.brain.mockResolvedValue({ style: "talk", hookText: "x", music: { trackId: "none" } });
+    expect((await (await POST(req({ videoId: V }))).json()).voice).toBeUndefined();
+    h.speak.mockReset();
+    h.video = video({ recipe: { style: "talk", spoken: [], voiceId: "a" } });
+    expect((await (await POST(req({ videoId: V }))).json()).voice).toBe("bXAz");
+    expect(h.speak).not.toHaveBeenCalled();
+  });
+  it("keeps the stills for later versions", async () => {
+    await POST(req({ videoId: V, frames: [{ momentId: C1, jpegs: [JPG] }] }));
+    expect(h.put.mock.calls[0]![0]).toBe(`u/u/v/${V}/frames.json`);
+  });
   it("demo: valid recipe built from the clip ids", async () => {
     h.demo = true;
     const j = await (await POST(req({ videoId: V, clipIds: [C1] }))).json();
@@ -74,6 +97,38 @@ describe("POST /api/videos/recipe", () => {
     expect(new Set(shots.map((s) => s.clipId)).size).toBeGreaterThanOrEqual(4);
     expect(shots.at(-1)!.clipId).toBe(h.moments[5].id);
   });
+  it("passes a filmed plan on to the brain", async () => {
+    const plan = { premise: "p", goal: "g", problem: "o", result: "r", turn: "t", facts: ["f"], shots: [{ what: "w", filmed: false }] };
+    await POST(req({ videoId: V, plan }));
+    expect((h.brain.mock.calls.at(-1) as any[])[1].storyPlan).toEqual({ ...plan, remake: "" });
+  });
+  it("a plan without a story: 422, nothing saved; without a plan the fallback stays", async () => {
+    h.video = video({ is_trial: true });
+    const plan = { premise: "p", goal: "g", problem: "o", result: "r", facts: [], shots: [] };
+    for (const fails of [false, true]) {
+      if (fails) h.brain.mockRejectedValueOnce(new Error("brain down"));
+      const r = await POST(req({ videoId: V, plan }));
+      expect(r.status).toBe(422);
+      expect((await r.json()).error).toContain("credit is back");
+    }
+    expect(h.writes).toEqual([]);
+    expect(h.enqueue).not.toHaveBeenCalled();
+    expect((await POST(req({ videoId: V }))).status).toBe(200);
+  });
+  it("a plan with the month's AI money gone gets the plain edit; a day or video cap keeps the 422", async () => {
+    const plan = { premise: "p", goal: "g", problem: "o", result: "r", facts: [], shots: [] };
+    const refused = async (...a: any[]) => { a[4](); return null; };
+    h.brain.mockImplementation(refused);
+    h.rpc.mockResolvedValueOnce({ error: null, data: 5 });
+    expect((await POST(req({ videoId: V, plan }))).status).toBe(422);
+    h.brain.mockRejectedValueOnce(Object.assign(new Error("used up"), { kind: "budget" }));
+    h.rpc.mockResolvedValueOnce({ error: null, data: 5 });
+    expect((await POST(req({ videoId: V, plan }))).status).toBe(422);
+    h.rpc.mockResolvedValueOnce({ error: null, data: 0.01 });
+    expect((await POST(req({ videoId: V, plan }))).status).toBe(200);
+    expect(h.rpc).toHaveBeenLastCalledWith("ai_left", expect.objectContaining({ p_user: "u" }));
+    expect(h.writes.find((w) => w.table === "videos")!.patch.recipe).toBeTruthy();
+  });
   it("uses the brain's recipe and gives it notes, frames in order and facts", async () => {
     const C2 = "33333333-3333-4333-8333-333333333333";
     h.moments = [{ id: C2, start_s: 0, end_s: 5, heuristic_score: 1, signals: [], note: "2.5s Wins: 0 -> 1" }, ...h.moments];
@@ -86,6 +141,7 @@ describe("POST /api/videos/recipe", () => {
     expect(input.moments.map((m: any) => m.id)).toEqual([C1, C2]);
     expect(input.moments[1].note).toBe("2.5s Wins: 0 -> 1");
     expect(input.frames).toHaveLength(2);
+    expect(input.storyPlan).toBeUndefined();
     expect(input.facts).toEqual({ stats: [{ name: "Wins", from: "0", to: "1" }], seconds: 60 });
   });
   it("rejects bad frames before any AI call", async () => {
@@ -115,12 +171,20 @@ describe("POST /api/videos/recipe", () => {
     expect((await r.json()).error).toContain("credit is back");
     expect(h.rpc).toHaveBeenCalledWith("close_video", expect.objectContaining({ p_video: V, p_to: "failed", p_cap: null }));
   });
+  it("refunded while the story was written: 409, nothing queued", async () => {
+    h.video = video({ is_trial: true });
+    h.raced = true; // the status filter matches no row
+    expect((await POST(req({ videoId: V }))).status).toBe(409);
+    expect(h.enqueue).not.toHaveBeenCalled();
+  });
   it("trial: queues the server render once and marks validating", async () => {
     h.video = video({ is_trial: true });
     const j = await (await POST(req({ videoId: V }))).json();
     expect(j.isTrial).toBe(true);
     expect(h.enqueue).toHaveBeenCalledWith("render-trial", { videoId: V });
-    expect(h.writes.some((w) => w.patch.status === "validating")).toBe(true);
+    const updates = h.writes.filter((w) => w.table === "videos");
+    expect(updates).toHaveLength(1);
+    expect(updates[0]!.patch).toMatchObject({ recipe: j.recipe, status: "validating" });
   });
   it("idempotent: an existing recipe is returned, nothing planned or queued", async () => {
     const saved = { version: 1, saved: true };
@@ -133,7 +197,8 @@ describe("POST /api/videos/recipe", () => {
   it("losing a write race does not queue a second render", async () => {
     h.video = video({ is_trial: true });
     h.raced = true;
-    expect((await POST(req({ videoId: V }))).status).toBe(200);
+    h.brain.mockImplementation(async () => { h.video = video({ is_trial: true, recipe: { winner: true } }); return null; }); // the other call saved first
+    expect(await (await POST(req({ videoId: V }))).json()).toEqual({ recipe: { winner: true }, isTrial: true });
     expect(h.enqueue).not.toHaveBeenCalled();
   });
   it("404 for someone else's video, 409 when finished or without clips", async () => {

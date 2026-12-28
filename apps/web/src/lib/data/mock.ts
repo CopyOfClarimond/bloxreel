@@ -44,7 +44,6 @@ function makeVideo(id: string, gameId: string, status: Video["status"], rnd: () 
     format: FORMAT_IDS[Math.floor(rnd() * FORMAT_IDS.length)] as FormatId,
     createdAt,
     durationS: 18 + Math.floor(rnd() * 28),
-    hasAi: rnd() < 0.2,
     captions: {
       youtube: { title: hook, description: `${hook}!\n\nThe game is ${game} on Roblox.` },
       tiktok: { caption: `${hook} #roblox #${tag}` },
@@ -132,6 +131,9 @@ export function buildMock(now: number): DashboardData {
     stats[v.id] = { perPlatform, series: w.map((x) => Math.round((x / sum) * total)) };
   }
 
+  // One free video that can be changed, so the demo shows "make it again, but...".
+  videos.push({ ...makeVideo(`v${++n}`, "banana-obby", "ready", rnd, now - 3_600_000, "The banana that would not give up"), isTrial: true, hasPreview: true });
+
   return {
     games: GAMES.map((g) => ({ ...g, settings: { ...g.settings, times: [...g.settings.times] } })),
     videos,
@@ -148,7 +150,7 @@ export function buildMock(now: number): DashboardData {
       email: "dev@petsim.example",
       plan: "cheap",
       videosLeft: 18,
-      freeVideos: 0,
+      freeVideos: 2,
       packVideos: 0,
       runwayDays: 6,
       devicesLinked: 1,
@@ -158,6 +160,7 @@ export function buildMock(now: number): DashboardData {
         { platform: "instagram", set: 1, connected: false },
       ],
     },
+    notes: [{ id: "n1", text: "Bigger captions and less game sound" }],
     devices: [{ id: "d1", name: "Gaming PC", lastSeenAt: now - 3_600_000, studioConnected: false }],
   };
 }

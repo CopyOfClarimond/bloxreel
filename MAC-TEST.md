@@ -21,6 +21,7 @@ Make a short video of your Roblox game. No account, no keys.
 3. PRESS "MAKE A VIDEO"
    - Your character plays by itself for about 2 minutes. Don't touch the game.
    - The video is ready after about 10 minutes. Press Watch.
+   - "Make a week" makes 7 videos in one go, about 25 minutes.
    - Videos are saved in your Movies folder, inside BloxReel.
 
 GOOD TO KNOW

@@ -63,6 +63,13 @@ describe("zernio", () => {
     expect(platformOptions("instagram", { meta: { title: "t", isAi: true } })).toEqual({ isAiGenerated: true });
   });
 
+  it("createConnection sends an idempotency key", async () => {
+    const { fetch, calls } = fakeFetch(() => json({ id: "C1", authUrl: "https://x.test/auth" }, 201));
+    await z(fetch).createConnection({ platform: "tiktok", profileId: "P1", redirectUrl: "https://x.test/back" });
+    expect(calls[0].url).toBe("https://api.zernio.com/v2/connections");
+    expect(hdr(calls[0], "idempotency-key")).toBeTruthy();
+  });
+
   it("checkStatus reads the platform leg", async () => {
     const leg = (status: string, error?: unknown) => json({ id: "ZP1", status: "partial", platforms: [{ platform: "youtube", status: "published" }, { platform: "tiktok", status, error }] });
     const st = (res: Response) => z(fakeFetch(() => res).fetch).adapter("tiktok").checkStatus("ZP1");
@@ -216,5 +223,21 @@ describe("zernio", () => {
     expect(verifyZernioSignature(body, moved, secret, now)).toBe(false);
     expect(verifyZernioSignature(body, new Headers(), secret, now)).toBe(false);
     expect(verifyZernioSignature(body, headers(now / 1000, Buffer.alloc(0)), "whsec_", now)).toBe(false); // an empty key must never verify
+  });
+});
+
+describe("zernio: asking and taking back", () => {
+  it("find reads the post by the key it was sent with; none is null", async () => {
+    const f = fakeFetch(() => json({ data: [{ id: "ZP1", status: "published" }] }));
+    expect(await z(f.fetch).adapter("tiktok").find("post-1")).toEqual({ platformPostId: "ZP1", status: "published" });
+    expect(f.calls[0].url).toBe("https://api.zernio.com/v2/posts?externalId=post-1");
+    expect(await z(fakeFetch(() => json({ data: [] })).fetch).adapter("tiktok").find("post-1")).toBeNull();
+  });
+  it("cancel deletes the post; gone already is fine, a refusal is not", async () => {
+    const f = fakeFetch(() => json({}));
+    await z(f.fetch).adapter("tiktok").cancel("ZP1");
+    expect([f.calls[0].init.method, f.calls[0].url]).toEqual(["DELETE", "https://api.zernio.com/v2/posts/ZP1"]);
+    await z(fakeFetch(() => json({}, 404)).fetch).adapter("tiktok").cancel("ZP1");
+    await expect(z(fakeFetch(() => json({}, 409)).fetch).adapter("tiktok").cancel("ZP1")).rejects.toThrow();
   });
 });

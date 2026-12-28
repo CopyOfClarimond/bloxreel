@@ -11,6 +11,13 @@ describe("request", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("401 for our own Zernio key is transient, not the user's login", async () => {
+    for (const code of ["invalid_credentials", "missing_credentials"]) {
+      const { fetch } = fakeFetch(() => json({ error: { code, message: "bad key" } }, 401));
+      await expect(request("https://x.test/a", {}, opts(fetch))).rejects.toMatchObject({ kind: "transient" });
+    }
+  });
+
   it("503 then 200 retries once", async () => {
     const { fetch, calls } = fakeFetch((_u, _i, n) => (n === 0 ? json({}, 503) : json({ ok: 1 })));
     const res = await request("https://x.test/a", {}, opts(fetch));

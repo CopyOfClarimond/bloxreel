@@ -56,10 +56,12 @@ export default function FinalCta() {
   );
 
   return (
-    <section ref={root} className="relative h-[160vh] motion-reduce:h-auto">
+    <section ref={root} id="final" className="relative h-[160vh] motion-reduce:h-auto">
       <div
-        className="sticky top-0 flex h-svh flex-col items-center justify-center overflow-clip px-6 text-center motion-reduce:static motion-reduce:h-auto motion-reduce:py-[140px]"
-        style={{ background: "radial-gradient(50% 60% at 50% 100%, rgba(255,255,255,.08), transparent)" }}
+        data-final-inner
+        className="sticky top-0 flex h-svh flex-col items-center justify-center overflow-clip bg-[#ffd23f] px-6 text-center motion-reduce:static motion-reduce:h-auto motion-reduce:py-[140px]"
+        // the yellow panel flips the button to navy
+        style={{ "--accent": "#0b2540", "--accent-ink": "#fff", "--cta-shadow": "rgba(11,37,64,.35)" } as React.CSSProperties}
       >
         <div aria-hidden className="pointer-events-none absolute inset-0 motion-reduce:hidden">
           {VIDEOS.map((c, i) => {
@@ -72,13 +74,13 @@ export default function FinalCta() {
                 className="absolute overflow-hidden rounded-[16px]"
                 style={{ ...c.pos, width: c.w, aspectRatio: "9 / 16", background: `linear-gradient(160deg, ${g1}, ${g2})` }}
               >
-                <span className="absolute left-2 top-2 flex h-[18px] w-[26px] items-center justify-center rounded-full bg-white">
+                <span className="absolute left-2 top-2 flex h-[18px] w-[26px] items-center justify-center rounded-full bg-[#fff]">
                   <svg viewBox="0 0 24 24" width={11} height={11} fill="#0A0A0A">
                     <path d={icon.path} />
                   </svg>
                 </span>
-                <span className="absolute inset-x-2 bottom-3 h-2 rounded-full bg-white/85" />
-                <span className="absolute bottom-[6px] left-2 h-1 w-1/2 rounded-full bg-white/60" />
+                <span className="absolute inset-x-2 bottom-3 h-2 rounded-full bg-[#fff]/85" />
+                <span className="absolute bottom-[6px] left-2 h-1 w-1/2 rounded-full bg-[#fff]/60" />
               </div>
             );
           })}
@@ -88,8 +90,7 @@ export default function FinalCta() {
           <ScrollWords
             as="h2"
             text={"Connect your game.\nForget about marketing."}
-            lineClassNames={["", "bg-clip-text text-transparent bg-[linear-gradient(180deg,#fff,#9CA3AF)]"]}
-            className="font-display text-[clamp(38px,5vw,72px)] font-black leading-[.95] tracking-[-0.035em] text-white"
+            className="font-display text-[clamp(38px,5vw,72px)] font-black leading-[.95] tracking-[-0.02em] text-white"
           />
         </div>
         <div data-fc-cta className="relative focus-within:!opacity-100 z-10 mt-10 flex justify-center">
@@ -98,7 +99,7 @@ export default function FinalCta() {
           </CtaButton>
         </div>
         <p data-fc-cta className="relative z-10 mt-3 text-[13px] text-muted">
-          3 free videos, no card · Posting needs a plan
+          1 free video + 2 better versions, no card · Posting needs a plan or a video pack.
         </p>
       </div>
     </section>

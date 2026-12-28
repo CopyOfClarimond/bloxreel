@@ -28,17 +28,17 @@ export default function VideoThumb({
       style={{ background: `linear-gradient(160deg, ${a}, ${b})`, containerType: "inline-size" }}
     >
       {/* scene */}
-      <span aria-hidden className="absolute rounded-[8%] border-[3px] border-black/40" style={{ width: "16%", aspectRatio: "1", top: "12%", right: v === 1 ? "60%" : "14%", background: c2 }} />
-      <span aria-hidden className="absolute rounded-[6%] border-[3px] border-black/40" style={{ width: "22%", aspectRatio: "1", top: `${34 + v * 4}%`, left: `${10 + v * 12}%`, background: c2, opacity: 0.85 }} />
-      <span aria-hidden className="absolute inset-x-0 bottom-0 border-t-[3px] border-black/40" style={{ height: "24%", background: "linear-gradient(#34d399, #059669)" }} />
-      <span aria-hidden className="absolute rounded-[8%] border-[3px] border-black/50" style={{ width: "30%", aspectRatio: "1", bottom: "22%", left: `${38 + (v - 1) * 10}%`, background: c }}>
-        <i className="absolute rounded-full bg-black" style={{ width: "14%", height: "14%", top: "30%", left: "24%" }} />
-        <i className="absolute rounded-full bg-black" style={{ width: "14%", height: "14%", top: "30%", right: "24%" }} />
+      <span aria-hidden className="absolute rounded-[8%] border-[3px] border-[#000]/40" style={{ width: "16%", aspectRatio: "1", top: "12%", right: v === 1 ? "60%" : "14%", background: c2 }} />
+      <span aria-hidden className="absolute rounded-[6%] border-[3px] border-[#000]/40" style={{ width: "22%", aspectRatio: "1", top: `${34 + v * 4}%`, left: `${10 + v * 12}%`, background: c2, opacity: 0.85 }} />
+      <span aria-hidden className="absolute inset-x-0 bottom-0 border-t-[3px] border-[#000]/40" style={{ height: "24%", background: "linear-gradient(#34d399, #059669)" }} />
+      <span aria-hidden className="absolute rounded-[8%] border-[3px] border-[#000]/50" style={{ width: "30%", aspectRatio: "1", bottom: "22%", left: `${38 + (v - 1) * 10}%`, background: c }}>
+        <i className="absolute rounded-full bg-[#000]" style={{ width: "14%", height: "14%", top: "30%", left: "24%" }} />
+        <i className="absolute rounded-full bg-[#000]" style={{ width: "14%", height: "14%", top: "30%", right: "24%" }} />
       </span>
       {/* platform-safe area: clear of the top bar and the right-hand buttons. Hidden: the full text is always next to the picture. */}
       <div aria-hidden className="absolute flex items-center justify-center text-center" style={{ inset: "14% 16% 26% 8%" }}>
         <span
-          className="font-display font-black leading-[1.05] text-white"
+          className="font-display font-black leading-[1.05] text-[#fff]"
           style={{ fontSize: "13cqw", WebkitTextStroke: "0.07em #000", paintOrder: "stroke fill", textShadow: "0 0.06em 0 rgba(0,0,0,.5)" }}
         >
           {caption}

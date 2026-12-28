@@ -4,7 +4,9 @@ import { dayKey } from "./common";
 export async function spendWatch(d: Deps): Promise<{ spendUsd: number; level: 0 | 1 | 2; killSwitchSet: boolean }> {
   const alert = d.config.dailySpendAlertUsd;
   const now = d.now();
-  const spendUsd = await d.db.getAiSpendSince(Date.parse(`${dayKey(now)}T00:00:00Z`));
+  const today = Date.parse(`${dayKey(now)}T00:00:00Z`);
+  await d.db.clearSpendStop(today); // yesterday's stop ends by itself
+  const spendUsd = await d.db.getAiSpendSince(today);
   const level = !(alert > 0) ? 0 : spendUsd >= 2 * alert ? 2 : spendUsd >= alert ? 1 : 0;
   let killSwitchSet = false;
   if (level === 0) return { spendUsd, level, killSwitchSet };

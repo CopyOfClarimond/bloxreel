@@ -85,6 +85,33 @@ it("tidyDraft repairs small slips and leaves big ones", () => {
   expect(tidyDraft(D({ shots: [shot("m1", 0, 8)] }), ctx).shots[0]!.endS).toBe(8);
 });
 
+it("tidyDraft drops a name the writer added to an id, and leaves unknown ids", () => {
+  const named = D({ shots: [shot("m1 burger wrap", 0, 3), ...good.shots.slice(1)], premise: { text: good.premise.text, evidence: ["m1.f1 the stone"] } });
+  expect(checkDraft(tidyDraft(named, ctx), ctx)).toEqual([]);
+  const unknown = tidyDraft(D({ shots: [shot("m99 x", 0, 3), ...good.shots.slice(1)] }), ctx);
+  expect(unknown.shots[0]!.moment).toBe("m99 x");
+  expect(checkDraft(unknown, ctx).join()).toMatch(/does not exist/);
+});
+
+it("the ending holds the finished thing when the game's camera lets go", () => {
+  const shots = [...good.shots.slice(0, 4), shot("m2", 2, 5)];
+  const at = (t: number) => tidyDraft(D({ shots }), { ...ctx, camEnds: new Map([["m2", [t]]]) }).shots[4]!;
+  expect(at(4.3)).toMatchObject({ endS: 4.2 });
+  expect(at(4.3).freezeEndS).toBeGreaterThanOrEqual(0.8);
+  expect(at(2.3).endS).toBe(5); // it lets go as the shot starts: the shot is about what comes after
+  expect(at(5.2).endS).toBe(5);
+});
+
+it("no empty table before the thing appears, no line over another moment", () => {
+  const times = new Map([["m2.e1", 0.6], ["m1.e1", 2.5]]);
+  const t = tidyDraft(D({ shots: [...good.shots.slice(0, 4), shot("m2", 0.1, 1.3), shot("m2", 2, 5)] }), { ...ctx, times });
+  expect([t.shots[4]!.startS, t.shots[4]!.endS]).toEqual([0.35, 1.55]);
+  expect(t.shots[0]).toMatchObject({ startS: 0, endS: 3 }); // the event is too far in: a shot of its own
+  const bad = D({ lines: [good.lines[0], line("Then he wins one.", 6.5, 2, "attempt", ["m2.e1"]), ...good.lines.slice(2)] });
+  expect(checkDraft(bad, { ...ctx, times }).join()).toMatch(/plays over another moment; put it over a shot of m2/);
+  expect(checkDraft(D(), { ...ctx, times })).toEqual([]);
+});
+
 it("tidyDraft opens with a sound, and keeps one the writer already placed", () => {
   expect(tidyDraft(D(), ctx).sfx).toEqual([{ atS: 0, id: "hit" }, { atS: 13.4, id: "hit" }]);
   const early = [{ atS: 1.2, id: "whoosh" }, { atS: 13.4, id: "boom" }];
@@ -102,6 +129,13 @@ it("wording and number helpers", () => {
 });
 
 describe("planStory", () => {
+  it("an untrue note nobody sees does not sink the second draft", async () => {
+    const note = { ...pass, pass: false, rejects: [{ rule: 1, line: 'story.goal: "a stone"', fix: "say it otherwise" }] };
+    const f = fake(good, note, good, note);
+    expect(await planStory(f.cfg, input)).not.toBeNull();
+    expect(f.calls).toHaveLength(4);
+  });
+
   it("writer then critic; result is a valid recipe with real clip ids and readable evidence", async () => {
     const f = fake(good, pass);
     const r = (await planStory(f.cfg, input))!;
@@ -115,8 +149,16 @@ describe("planStory", () => {
     expect(JSON.stringify(f.calls[1].messages)).not.toContain("recentPremises"); // the critic does not see the writer's task
     expect(f.calls[0].opts.timeout).toBeGreaterThan(100_000);
     // cost: Sonnet writes with little thinking, Haiku judges; both prompts stay cached for an hour (a batch is minutes apart)
-    expect([f.calls[0].model, f.calls[0].output_config.effort, f.calls[1].model, f.calls[1].output_config.effort]).toEqual(["claude-sonnet-5-5", "low", "claude-haiku-5-5", "high"]);
+    expect([f.calls[0].model, f.calls[0].output_config.effort, f.calls[1].model, f.calls[1].output_config.effort]).toEqual(["claude-sonnet-5-6", "low", "claude-haiku-5-5", "high"]);
     expect(f.calls.flatMap((c: any) => c.system.map((b: any) => b.cache_control.ttl))).toEqual(["1h", "1h", "1h"]);
+  });
+  it("revises the last draft in the same thread with one writer and one critic call", async () => {
+    const f = fake(good, pass, good, pass), thread: any[] = [];
+    await planStory(f.cfg, input, { thread });
+    expect(await planStory(f.cfg, input, { thread, problems: { final: "One win", list: ["cut off -> move the shot"] } })).not.toBeNull();
+    expect(f.calls).toHaveLength(4);
+    expect(f.calls[2].messages).toHaveLength(f.calls[0].messages.length + 2);
+    expect(f.calls[2].messages[2].content).toContain("cut off -> move the shot");
   });
   it("prompts are byte-stable across games and every system block is cached", async () => {
     const f = fake(good, pass, good, pass);
@@ -126,6 +168,30 @@ describe("planStory", () => {
     expect(f.calls[0].system).toHaveLength(2);
     expect(f.calls[0].system.every((b: any) => b.cache_control)).toBe(true);
     expect(WRITER_SYSTEM).not.toContain("undefined");
+  });
+  it("with a plan: c facts are evidence, planned text is not, unfilmed shots are named", async () => {
+    const storyPlan = { remake: "", premise: "Stone for 777 wins", goal: "g", problem: "p", result: "r", turn: "it sinks", facts: ["The stone costs 40"], shots: [{ what: "the throw", filmed: true }, { what: "the giant", filmed: false }] };
+    const moments = input.moments.map((m, i) => (i === 1 ? { ...m, note: "0.0s PLANNED Throw: a 777 splash; 2.5s Wins: 0 -> 1" } : m));
+    const d = { ...good, premise: { text: "40 for one stone", evidence: ["c1"] } };
+    const f = fake(d, pass);
+    const r = (await planStory(f.cfg, { ...input, moments, storyPlan }))!;
+    expect(r.hookText).toBe("40 for one stone");
+    expect(r.hookEvidence).toEqual(["The stone costs 40"]);
+    expect(r.lines[3]!.evidence).toEqual(["Wins: 0 -> 1"]); // m2.e1 is still the first real event
+    const log = f.calls[0].messages[0].content[0].text as string;
+    expect(log).toContain("c1 from the game's code: The stone costs 40");
+    expect(log).toContain("  m2 was filmed for: Throw: a 777 splash");
+    expect(log).not.toMatch(/m2\.e\d+ [^\n]*PLANNED/);
+    expect(log).toContain("shot 2, NOT filmed: the giant");
+    expect(log).toContain("turn: it sinks");
+    const planned = fake({ ...good, premise: { text: "A 777 splash", evidence: ["m2.e1"] } }, good, pass);
+    await planStory(planned.cfg, { ...input, moments, storyPlan });
+    expect(planned.calls[1].messages[2].content).toContain("number 777");
+  });
+  it("without a plan the recording has no plan block and no c facts", async () => {
+    const f = fake(good, pass);
+    await planStory(f.cfg, input);
+    expect(f.calls[0].messages[0].content[0].text).not.toMatch(/The plan|from the game's code|was filmed for/);
   });
   it("a failed check gets one rewrite that lists the problems", async () => {
     const f = fake(draft, good, pass);
@@ -139,6 +205,29 @@ describe("planStory", () => {
     expect(await planStory(f.cfg, input)).not.toBeNull();
     expect(f.calls[2].messages[2].content).toContain("name the stone");
     expect(await planStory(fake(good, no(1), good, no(1), good, no(1)).cfg, input)).toBeNull();
+  });
+  it("a planned story whose end is not seen is never accepted", async () => {
+    const no = (rule: number) => ({ ...pass, pass: false, rejects: [{ rule, line: good.premise.text, fix: "show the stone" }] });
+    const storyPlan = { remake: "", premise: "p", goal: "g", problem: "p", result: "r", turn: "", facts: [], shots: [] };
+    const f = fake(good, no(6), good, no(6), good, no(6));
+    expect(await planStory(f.cfg, { ...input, storyPlan })).toBeNull();
+    expect(f.calls).toHaveLength(6);
+    expect(await planStory(fake(good, no(6), good, no(6)).cfg, input)).not.toBeNull(); // without a plan: as before
+  });
+  it("lines that only describe are dropped instead of accepted with notes", async () => {
+    const no = { ...pass, pass: false, rejects: [{ rule: 3, line: "It sinks.", fix: "say something" }] };
+    const r = await planStory(fake(good, no, good, no).cfg, input);
+    expect(r!.lines.map((l) => l.text)).not.toContain("It sinks.");
+    expect(r!.lines).toHaveLength(3);
+    const last = { ...pass, pass: false, rejects: [{ rule: 3, line: good.lines[3]!.text, fix: "say something" }] };
+    expect((await planStory(fake(good, last, good, last).cfg, input))!.lines).toHaveLength(4); // the result line stays
+  });
+  it("too few lines left after dropping one buys one more draft, and the kept one is the fallback", async () => {
+    const no = { ...pass, pass: false, rejects: [{ rule: 1, line: "It sinks.", fix: "say what the log shows" }] };
+    const f = fake(good, no, good, no, good, pass);
+    expect((await planStory(f.cfg, input))!.lines).toHaveLength(4);
+    expect(f.calls).toHaveLength(6);
+    expect((await planStory(fake(good, no, good, no, { ...good, noStory: true }).cfg, input))!.lines).toHaveLength(3);
   });
   it("repairs a line that is too short to read or not proven instead of losing the story", () => {
     const d = { ...good, lines: good.lines.map((l, i) => (i === 1 ? { ...l, text: "He got 987 of them today." } : l)), };
@@ -175,9 +264,11 @@ describe("planStory", () => {
     expect(log).toContain("m1 cameras: 0-2 hero, 2-6 play HUD");
     expect(log).toContain("m1.e2 at 4s: need 40 wins");
   });
-  it("drops a line the critic calls dead", async () => {
-    const r = await planStory(fake(good, { ...pass, deleteLine: "It sinks." }).cfg, input);
-    expect(r!.lines.map((l) => l.text)).not.toContain("It sinks.");
+  it("drops a line the critic calls dead, but never below four lines", async () => {
+    const dead = { ...pass, deleteLine: "It sinks." };
+    const five = { ...good, lines: [...good.lines.slice(0, 3), line("The stone is not sorry.", 9, 2, "attempt", ["p1"]), good.lines[3]!] };
+    expect((await planStory(fake(five, dead).cfg, input))!.lines.map((l) => l.text)).not.toContain("It sinks.");
+    expect((await planStory(fake(good, dead).cfg, input))!.lines).toHaveLength(4);
   });
   it("noStory is null without a critic call; experiments need lessons", async () => {
     const f = fake({ ...good, noStory: true, missing: "no result" });
@@ -188,6 +279,14 @@ describe("planStory", () => {
     expect((await planStory(fake(good, pass).cfg, { ...input, lessons }, { rand }))!.experimental).toBe(true);
     expect((await planStory(fake(good, pass).cfg, input, { rand }))!.experimental).toBe(false);
     expect((await planStory(fake(good, pass).cfg, { ...input, lessons }, { rand: () => 0.3 }))!.experimental).toBe(false);
+  });
+  it("a true draft with only taste notes is used when the rewrite cannot be had", async () => {
+    const no = { ...pass, pass: false, rejects: [{ rule: 3, line: "It sinks.", fix: "say something" }] };
+    const lines = async (...replies: unknown[]) => (await planStory(fake(...replies).cfg, input))?.lines.map((l) => l.text);
+    expect(await lines(good, no, { ...good, noStory: "broken" })).toHaveLength(3); // the writer call throws
+    expect(await lines(good, no, draft, draft)).toHaveLength(3); // every rewrite fails the checks
+    let t = 0;
+    expect(await planStory(fake(good, no).cfg, input, { now: () => (t += 70_000) })).not.toBeNull();
   });
   it("stops when the time is up, and when the budget is gone", async () => {
     let t = 0;

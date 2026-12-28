@@ -1,27 +1,19 @@
-// ffmpeg steps of the intros: the still an AI intro starts from, the title of the intro template, and joining either in front of the finished video.
+// ffmpeg steps of the intro template: the title, and joining it in front of the finished video.
 import { spawn } from "node:child_process";
-import { escapeDrawtext, escapeFilterPath, probe } from "@bloxreel/editor";
+import { escapeDrawtext, escapeFilterPath, fileOnly, probe } from "@bloxreel/editor";
 
 const FPS = 30;
-const RISER_S = 1.2; // length of assets/sfx/riser.wav
 const n = (x: number) => x.toFixed(3);
 
 function ffmpeg(args: string[], timeoutMs: number): Promise<void> {
   return new Promise((resolve, reject) => {
-    const p = spawn("ffmpeg", ["-nostdin", "-y", "-hide_banner", "-loglevel", "error", ...args], { stdio: ["ignore", "ignore", "pipe"] });
+    const p = spawn("ffmpeg", ["-nostdin", "-y", "-hide_banner", "-loglevel", "error", ...fileOnly(args)], { stdio: ["ignore", "ignore", "pipe"] });
     let err = "";
     const t = setTimeout(() => p.kill("SIGKILL"), timeoutMs);
     p.stderr.on("data", (d: Buffer) => (err = (err + d.toString()).slice(-2000)));
     p.on("error", (e) => { clearTimeout(t); reject(e); });
     p.on("close", (code) => { clearTimeout(t); code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code}: ${err.trim()}`)); });
   });
-}
-
-/** One 720x1280 JPEG at atS around the shot's focus point. Not the full height: game menus sit at the edges, and AI video garbles their text. */
-export async function grabFrame(clip: string, atS: number, focus: { x: number; y: number }, out: string): Promise<void> {
-  const at = (f: number, d: "w" | "h") => `clip(${n(f)}*i${d}-o${d}/2,0,i${d}-o${d})`;
-  await ffmpeg(["-ss", n(atS), "-i", clip, "-frames:v", "1",
-    "-vf", `crop='min(iw,ih*0.76*9/16)':'min(ih*0.76,iw*16/9)':'${at(focus.x, "w")}':'${at(focus.y, "h")}',scale=720:1280:flags=lanczos,setsar=1`, "-q:v", "3", out], 60_000);
 }
 
 /** "[\u{1F389}UPDATE] Pet Hatch Simulator (BETA)" -> ["Pet Hatch", "Simulator"]: no tags or emoji, two lines at most, about as long as each other. */
@@ -56,11 +48,11 @@ export async function makeTitle(a: { video: string; name: string; seconds: numbe
 /** A file of assets/sfx and when it plays in the intro. */
 export type Sfx = { name: string; atS: number; volume: number };
 
-/** intro + video in the video's own size, 30 fps, H.264/AAC. The clip itself is silent: music and sounds, for an AI intro a riser and a whoosh over the cut. */
-export async function joinIntro(a: { intro: string; introS: number; video: string; sfxDir: string; musicPath?: string; out: string; sfx?: [Sfx, Sfx] }): Promise<void> {
+/** intro + video in the video's own size, 30 fps, H.264/AAC. The title itself is silent: music and two sounds go over it. */
+export async function joinIntro(a: { intro: string; introS: number; video: string; sfxDir: string; musicPath?: string; out: string; sfx: [Sfx, Sfx] }): Promise<void> {
   const { width: w, height: h } = await probe(a.video);
   const len = n(a.introS);
-  const [s1, s2]: [Sfx, Sfx] = a.sfx ?? [{ name: "riser", atS: a.introS - RISER_S, volume: 0.9 }, { name: "whoosh", atS: a.introS - 0.25, volume: 0.6 }];
+  const [s1, s2] = a.sfx;
   const snd = "aresample=44100,aformat=channel_layouts=stereo";
   await ffmpeg([
     "-i", a.intro, "-i", a.video, "-i", `${a.sfxDir}/${s1.name}.wav`, "-i", `${a.sfxDir}/${s2.name}.wav`, ...(a.musicPath ? ["-i", a.musicPath] : []),
