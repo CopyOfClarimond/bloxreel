@@ -291,3 +291,49 @@ describe("shared clips and notes", () => {
     await expect(asUser(db, u, "select * from start_revision($1,$1,'a','{}','{}')", [u])).rejects.toThrow(/permission/);
   });
 });
+
+describe("bug sweep, round 2", () => {
+  const film = async () => {
+    const id = (await svc("insert into videos(user_id, game_id, type) values ($1,$2,'progression') returning id", [u, g]))[0].id as string;
+    await svc("select reserve_video($1,$2,true)", [u, id]);
+    return id;
+  };
+  it("asks to change the free video only while a free try is left", async () => {
+    const two = (await revise(await free())).video_id;
+    await ready(two);
+    await ready((await revise(two)).video_id); // all three free tries are used
+    await expect(film()).rejects.toThrow(/no_credits/);
+  });
+  it("an upload that went quiet for 20 minutes is closed when filming starts again", async () => {
+    const one = await free();
+    await svc("update videos set status = 'uploading', recipe = null, updated_at = now() - interval '5 minutes' where id = $1", [one]);
+    await expect(film()).rejects.toThrow(/still_making/);
+    await svc("update videos set updated_at = now() - interval '21 minutes' where id = $1", [one]);
+    await film();
+    expect((await row(one)).status).toBe("failed");
+  });
+  it("a stats lesson goes with the last post id behind it", async () => {
+    const v = await paid("posted");
+    const post = (await svc("insert into posts(user_id, video_id, platform, status) values ($1,$2,'youtube','published') returning id", [u, v]))[0].id as string;
+    await svc("insert into post_stats(post_id, user_id, checkpoint, metrics, fetched_at) values ($1,$2,'7d','{}',now() - interval '31 days')", [post, u]);
+    await svc("insert into lessons(game_id, user_id, text, evidence, confidence, source) values ($1,$2,'Evenings work',$3,0.5,'stats')", [g, u, JSON.stringify([{ videoId: v, postIds: [post] }])]);
+    await svc("select forget_old_youtube_stats(now() - interval '30 days')");
+    expect(await svc("select id from lessons")).toEqual([]);
+  });
+  it("a post hidden by an account set switch comes back when switching back", async () => {
+    const v = await paid("approved");
+    await svc("insert into game_post_settings(game_id, user_id, social_set, platforms) values ($1,$2,1,'{youtube,tiktok}') on conflict (game_id) do update set social_set = 1, platforms = excluded.platforms", [g, u]);
+    const account = async (platform: string, set: number) => (await svc("insert into social_accounts(user_id, platform, platform_user_id, set_no) values ($1,$2,$3,$4) returning id", [u, platform, platform + set, set]))[0].id as string;
+    const yt1 = await account("youtube", 1), tt1 = await account("tiktok", 1);
+    await account("youtube", 2);
+    for (const [p, a] of [["youtube", yt1], ["tiktok", tt1]]) await svc("insert into posts(user_id, video_id, platform, social_account_id, status, slot_at) values ($1,$2,$3,$4,'scheduled',now() + interval '1 day')", [u, v, p, a]);
+    const to = async (set: number) => {
+      await svc("update game_post_settings set social_set = $2 where game_id = $1", [g, set]);
+      return (await svc("select move_game_posts($1,$2) as n", [u, g]))[0].n as number;
+    };
+    expect(await to(2)).toBe(1);
+    expect(await to(2)).toBe(0);
+    await to(1);
+    expect((await svc("select social_account_id, status from posts where video_id = $1 and platform = 'tiktok'", [v]))[0]).toEqual({ social_account_id: tt1, status: "scheduled" });
+  });
+});

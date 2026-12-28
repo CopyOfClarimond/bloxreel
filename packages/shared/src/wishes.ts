@@ -54,3 +54,8 @@ export const IdeaSchema = z.object({
   sourceUrl: z.string().url().startsWith("https://").max(500),
 });
 export type Idea = z.infer<typeof IdeaSchema>;
+
+/** The one-tap examples under the change box: on the website, and in the test kit. Tapping one again is no repeat. */
+export const WEB_CHIPS = ["Bigger captions", "Another idea", "More excited voice", "Show the shop", "Less game sound", "Other style"] as const;
+export const KIT_CHIPS = ["Bigger captions", "Louder game sound", "Another idea", "No voice"] as const;
+export const isChip = (wish: string): boolean => [...WEB_CHIPS, ...KIT_CHIPS].some((c) => c.toLowerCase() === wish.toLowerCase());

@@ -11,11 +11,11 @@ vi.mock("@/lib/supabase/admin", () => ({
     rpc: h.rpc,
     from: (t: string) => {
       const q: any = {
-        select: () => q, eq: () => q, like: () => q, not: () => q, order: () => q, limit: () => q,
+        select: () => q, eq: () => q, or: () => q, neq: () => q, order: () => q, limit: () => q,
         in: (_: string, ids: unknown[]) => ((h.in = ids), q),
         insert: async () => ({}),
         maybeSingle: async () => ({ data: { id: "paid" } }),
-        then: (r: any) => Promise.resolve({ data: t === "credit_ledger" ? [{ ref: "video:paid" }] : [] }).then(r),
+        then: (r: any) => Promise.resolve({ data: t === "credit_ledger" ? [{ ref: "refund:old" }, { ref: "video:paid" }, { ref: "video:old" }] : [] }).then(r),
       };
       return q;
     },

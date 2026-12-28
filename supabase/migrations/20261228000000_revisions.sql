@@ -97,8 +97,9 @@ begin
   select jsonb_object_agg(a.id, src.new_id) into v_map from src join moments a on a.user_id = p_user and a.clip_key = src.clip_key;
 
   insert into taste_notes(user_id, video_id, text, prefs) values (p_user, v_child, left(p_text, 300), coalesce(p_prefs, '{}'));
-  update taste_notes set retired_at = now() where id in (
-    select id from taste_notes where user_id = p_user and retired_at is null order by created_at desc, id offset 20);
+  -- Only the newest 20 are used, so older ones are not kept.
+  delete from taste_notes where id in (
+    select id from taste_notes where user_id = p_user order by created_at desc, id offset 20);
 
   return query select v_child, v_map;
 end $$;
@@ -175,7 +176,7 @@ begin
   update videos set status = p_to, updated_at = now(),
     error = case when v_capped then 'Daily refund limit reached' else coalesce(p_error, error) end
   where id = p_video;
-  if v.parent_id is not null then update taste_notes set retired_at = now() where video_id = p_video and retired_at is null; end if;
+  if v.parent_id is not null then delete from taste_notes where video_id = p_video; end if;
   return case when v_capped then 'capped' else 'ok' end;
 end $$;
 
@@ -207,12 +208,19 @@ begin
     select w.* into v_last from credit_ledger s join videos w on s.ref = 'video:' || w.id
     where s.user_id = p_user and s.bucket = 'trial' and s.delta = -1 and w.id <> p_video and w.status not in ('failed','refunded','rejected')
     order by w.created_at desc, s.id desc limit 1;
+    -- An upload nothing has touched for 20 minutes is dead too: the PC is filming again.
+    if v_last.status = 'uploading' and v_last.updated_at < now() - interval '20 minutes' then
+      perform close_video(v_last.id, array['uploading'], 'failed', 'stopped: upload went quiet', null);
+    elsif v_last.status in ('uploading','validating') then
+      raise exception 'still_making';
+    end if;
     -- The app films one at a time, so one still 'filming' is dead: given back here, before the balance is read.
     if v_last.status in ('reserved','recording') then
       perform close_video(v_last.id, array['reserved','recording'], 'failed', 'stopped: filming started again', null);
-    elsif v_last.status in ('uploading','validating') then
-      raise exception 'still_making';
-    elsif v_last.status = 'ready' and exists (select 1 from moments m where m.video_id = v_last.id) then
+    elsif v_last.status = 'ready' and exists (select 1 from moments m where m.video_id = v_last.id)
+      and exists (select 1 from credit_ledger g where g.user_id = p_user and g.grant_id is null and g.bucket = 'trial'
+        and (g.expires_at is null or g.expires_at > now())
+        and g.delta + coalesce((select sum(c.delta) from credit_ledger c where c.grant_id = g.id), 0) > 0) then
       raise exception 'revise_first';
     end if;
   end if;

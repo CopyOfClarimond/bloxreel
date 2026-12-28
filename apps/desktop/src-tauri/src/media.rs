@@ -58,6 +58,9 @@ fn blocked(name: &str, e: impl std::fmt::Display) -> String {
     if e.contains("os error 112") {
         return format!("No space left ({e})");
     }
+    if cfg!(target_os = "macos") {
+        return format!("Your Mac blocked {name}. Allow it in System Settings > Privacy & Security, or reinstall BloxReel. No video was used up.");
+    }
     let file = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
     let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.display().to_string())).unwrap_or_default();
     format!("Your antivirus or Windows blocked {file} in {dir}. Allow it in Windows Security > Protection history, or reinstall BloxReel. No video was used up.")
@@ -135,6 +138,17 @@ pub fn ffmpeg_cancel(jobs: State<'_, Jobs>, job: String) {
     if let Some(c) = jobs.0.lock().unwrap().remove(&job) {
         let _ = c.kill();
     }
+}
+
+/// One frame as 64x36 gray pixels, for the check that Studio really drew the game (frames.ts). Only files of the work folder.
+#[tauri::command]
+pub async fn gray_frame(app: AppHandle, path: String, at_s: f64) -> Result<Vec<u8>, String> {
+    let file = in_work(&app, &path).ok_or("not a work file")?;
+    let at = format!("{:.3}", if at_s.is_finite() { at_s.max(0.0) } else { 0.0 });
+    let out = app.shell().sidecar("ffmpeg").map_err(|e| blocked("ffmpeg", e))?
+        .args(["-hide_banner", "-loglevel", "error", "-ss", &at, "-i", &file.to_string_lossy(), "-frames:v", "1", "-vf", "scale=64:36", "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+        .set_raw_out(true).output().await.map_err(|e| blocked("ffmpeg", e))?;
+    if out.status.success() && out.stdout.len() == 64 * 36 { Ok(out.stdout) } else { Err("no frame".into()) }
 }
 
 /// Returns ffprobe's JSON (format + streams) as a string.

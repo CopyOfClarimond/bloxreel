@@ -141,7 +141,8 @@ export function planTalk(recipe: Recipe, cuts: number[], totalS: number, assets:
       captions.push({ text, cx: CX, y: COMIC.y, size, color: w.key ? picked ?? RED : "white", outline: 14, shadow: 7, font: "comic", pop: true, startS: w.startS, endS: Math.min(one[i + 1]?.startS ?? nameAt, w.endS + 0.4) });
     });
     if (name) {
-      const size = sized(name.split(" "), look, Math.min(120, Math.floor((120 * 2 * 760) / comicWidth(name, 120))), k, 900);
+      // Never wider than the frame, also with one very long word.
+      const size = Math.min(sized(name.split(" "), look, Math.min(120, Math.floor((120 * 2 * 760) / comicWidth(name, 120))), k, 900), ...name.split(" ").map((w) => Math.floor((900 * 100) / comicWidth(w, 100))));
       for (const p of place(name.split(" "), look, size, 900)) captions.push({ text: p.text, cx: p.cx, y: Math.round(CARD.nameY + CARD.size + size * 1.05 + p.line * size * 1.08), size, color: "white", outline: 13, shadow: 6, font: "comic", startS: nameAt, endS: totalS + 1 });
     }
   }

@@ -9,9 +9,10 @@ import type { ClipInfo } from "@bloxreel/editor/src/types";
 import { parseRecipe, type Recipe } from "@bloxreel/shared";
 import { buildMoments } from "@bloxreel/director/src/moments";
 import { call, errText } from "./api";
-import { filming, mcp, probeClip, studioText, textOf, uuid, wait } from "./film";
+import { filming, mcp, probeClip, recAt, studioText, textOf, uuid, wait } from "./film";
+import { isBlind } from "./frames";
 import { planStories, scanAllowed, scanGame } from "./highlights";
-import { BLOCKED, DISK_FULL, fitRecipeBody, friendlyError, outOfVideos, pickStudio, rawError, recipeFacts, REVISE_FIRST, reviseFirst, type GameRef } from "./studio";
+import { BLIND, DISK_FULL, fitRecipeBody, friendlyError, isBlocked, outOfVideos, pickStudio, rawError, recipeFacts, REVISE_FIRST, reviseFirst, type GameRef } from "./studio";
 
 export type Stage = "waiting" | "scanning" | "recording" | "editing" | "uploading" | "done" | "failed";
 export type VideoState = { id: string; stage: Stage; p: number; error?: string; trial?: boolean; previewUrl?: string; note?: string };
@@ -54,22 +55,44 @@ const orAbort = <T>(signal: AbortSignal, run: () => Promise<T>) => new Promise<T
   run().then(res, rej).finally(() => signal.removeEventListener("abort", cancel));
 });
 
+/** As the reason of a stop: the app closes, so a finished video being uploaded stays for the next start. */
+export const QUIT = Object.assign(new Error("Cancelled."), { name: "AbortError" });
+
 /** Stop button, sign out, quit: waits until Studio is stopped and the credits are back, but not forever. */
-export async function stopBatch(abort: AbortController | undefined, batch: Promise<unknown> | undefined) {
-  abort?.abort();
+export async function stopBatch(abort: AbortController | undefined, batch: Promise<unknown> | undefined, why?: unknown) {
+  abort?.abort(why);
   await Promise.race([batch?.catch(() => {}), new Promise((r) => setTimeout(r, 15_000))]);
 }
 
 /** After a crash: a finished video whose upload had started is sent to the end (upload.rs keeps the sent parts). */
-export async function resumeUploads() {
-  for (const u of await invoke<{ videoId: string; path: string }[]>("pending_uploads")) {
+export async function resumeUploads(say: (line?: string) => void = () => {}) {
+  const pending = await invoke<{ videoId: string; path: string }[]>("pending_uploads");
+  if (!pending.length) return;
+  say("Finishing your last upload");
+  let sent = 0;
+  for (const u of pending) {
     try {
       await invoke("upload_video", { videoId: u.videoId, kind: "final", path: u.path, clip: null });
       await invoke("remove_files", { paths: [u.path] });
+      sent++;
     } catch (e) {
       errText(e);
     }
   }
+  say(sent === pending.length ? "Your last video is uploaded" : undefined);
+}
+
+/** Frames spread over the whole recording, not one: a dark cutscene is no reason to stop. A frame that cannot be read says nothing. */
+async function drawsNothing(recs: { path: string; startT: number; durS: number }[]) {
+  if (!recs.length) return false;
+  const from = recs[0]!.startT, to = recs.at(-1)!.startT + recs.at(-1)!.durS;
+  const frames: number[][] = [];
+  for (let i = 0; i < 8; i++) {
+    const t = from + ((i + 0.5) / 8) * (to - from), r = recAt(recs, t)!;
+    const px = await invoke<number[]>("gray_frame", { path: r.path, atS: Math.max(0, Math.min(t - r.startT, r.durS - 0.2)) }).catch(() => undefined);
+    if (px?.length) frames.push(px);
+  }
+  return isBlind(frames);
 }
 
 /** One Play session for all videos of the group, then one edit per video. One boolean per video, same order. */
@@ -78,19 +101,26 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
   const stopJobs = () => jobs.forEach((job) => void invoke("ffmpeg_cancel", { job }));
   signal.addEventListener("abort", stopJobs, { once: true });
   const ff = async (args: string[], totalS: number, job = `ff-${uuid()}`) => {
+    signal.throwIfAborted(); // a job started after Cancel would run to its end
     jobs.add(job);
     // A cancelled job is killed, and ffmpeg's own error must not be what the user reads.
     try { await invoke("ffmpeg_run", { job, args, totalS }); } catch (e) { signal.throwIfAborted(); throw e; } finally { jobs.delete(job); }
   };
   const files: string[] = []; // everything this group wrote; removed at the end
   const refunded = new Set<string>();
+  const sending = new Set<string>(); // finished videos whose upload has started
   const results = vids.map(() => true);
   const { film, stop } = filming({ videoIds: vids.map((v) => v.videoId), studio, gameId, signal, files,
     onProgress: (p) => vids.forEach((v) => up({ id: v.videoId, stage: "recording", p, trial: v.isTrial })) });
   const fail = async (v: { videoId: string; isTrial: boolean }, e: unknown) => {
+    if (signal.reason === QUIT && sending.has(v.videoId)) {
+      // No refund, and the render and its upload state stay: resumeUploads sends the rest at the next start.
+      for (let i = files.length; i--;) if (files[i]!.endsWith(`${v.videoId}-final.mp4`) || files[i]!.endsWith(`${v.videoId}-final.json`)) files.splice(i, 1);
+      return;
+    }
     const error = errText(e);
     // A blocked ffmpeg or a full disk would fail every other video the same way.
-    if (error === DISK_FULL || error.startsWith(BLOCKED)) halt.why ??= error;
+    if (error === DISK_FULL || error === BLIND || isBlocked(error)) halt.why ??= error;
     up({ id: v.videoId, stage: "failed", p: 0, trial: v.isTrial, error });
     // Gives the credit back (once). Not-refundable states return 409; cleanup refunds stale reservations after 3 h.
     if (!refunded.has(v.videoId)) { refunded.add(v.videoId); await call("/api/videos/refund", { videoId: v.videoId }).catch(() => {}); }
@@ -106,6 +136,11 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
     }
     const { recs, infos, final, spans, stories, planned, facts: stats } = rec;
     await stop(); // Studio must not keep playing during the long edits
+    // A minimized Studio draws no world. Looked at before anything is written about the pictures.
+    if (await drawsNothing(recs)) {
+      for (const v of vids) await fail(v, new Error(BLIND));
+      return vids.map(() => false);
+    }
 
     // 3. Moments of the whole recording, split over the videos.
     const cuts = buildMoments(final.events, recs.map(({ id, startT, durS }) => ({ id, startT, durS })), { max: 12 * vids.length, min: 12 * vids.length, shots: final.shots, spans });
@@ -242,6 +277,7 @@ async function runGroup(vids: { videoId: string; isTrial: boolean }[], signal: A
 
       // 7. Resumable upload of the finished video.
       signal.throwIfAborted();
+      sending.add(videoId);
       await upload({ kind: "final", path: out, clip: null });
       set("done", 1);
         results[i] = true;
@@ -266,11 +302,13 @@ export async function runBatch(game: GameRef, count: number, signal: AbortSignal
   const dir = await invoke<string>("work_dir");
   let fails = 0, scanned = false, done = 0;
   const halt: { why?: string } = {};
+  let chosen = game.studioId; // the Studio filmed first stays the only one
   await invoke("keep_awake", { on: true }).catch(() => {}); // a sleeping PC would stop a long batch
   try {
     while (done < count && !signal.aborted && !stopAfterCurrent()) {
       // Before reserving: a wrong Studio or a full disk must not cost a credit.
-      const studio = pickStudio(textOf(await mcp("list_roblox_studios", {})), game, force).id;
+      const studio = pickStudio(textOf(await mcp("list_roblox_studios", {})), { ...game, studioId: chosen }, force).id;
+      chosen = studio;
       if (await invoke<number>("free_space_gb") < 5) throw new Error(DISK_FULL);
       await invoke("ffmpeg_check"); // a blocked video cutter must not cost a credit either
       const g = Math.min(scanAllowed() ? PLANNED_GROUP : GROUP, count - done);

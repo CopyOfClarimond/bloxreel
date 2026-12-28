@@ -2,6 +2,7 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 import { FilmedPlanSchema, scriptOf, type MomentSignal, type Prefs, type Recipe } from "@bloxreel/shared";
 import type { createAdminSupabase } from "@/lib/supabase/admin";
+import { releaseBudget } from "./budget";
 import { enqueue, runBrain } from "./hooks";
 import { framesKey, planContext, saveFrames, withTweaks } from "./plan-input";
 import { getObject } from "./r2";
@@ -12,7 +13,7 @@ import { speak } from "./voice";
 
 type Db = NonNullable<ReturnType<typeof createAdminSupabase>>;
 type Saved = { frames?: { momentId: string; jpegs: string[] }[]; facts?: { stats: { name: string; from: string; to: string }[]; seconds: number }; plan?: unknown };
-export type Version = { userId: string; parentId: string; childId: string; gameId: string; recipe: Recipe; wish: Prefs; /** old moment id -> new */ map: Record<string, string> };
+export type Version = { userId: string; parentId: string; childId: string; gameId: string; recipe: Recipe; wish: Prefs; /** old moment id -> new */ map: Record<string, string>; /** the AI money booked for it */ holdId?: number };
 
 export async function makeVersion(db: Db, v: Version): Promise<void> {
   try {
@@ -30,6 +31,7 @@ export async function makeVersion(db: Db, v: Version): Promise<void> {
     if (moments.every((m) => order.has(m.id))) moments.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
 
     const { input, tweaks, music } = await planContext(db, v.userId, v.gameId, v.wish, v.childId);
+    if (v.holdId !== undefined) await releaseBudget(db, v.holdId); // from here each step books its own
     const recipe = await runBrain("plan", {
       ...input,
       videoType: "gameplay_highlight",
@@ -51,6 +53,7 @@ export async function makeVersion(db: Db, v: Version): Promise<void> {
     if (written?.length) await enqueue("render-trial", { videoId: v.childId });
   } catch (e) {
     Sentry.captureException(e);
+    if (v.holdId !== undefined) await releaseBudget(db, v.holdId);
     const { error } = await db.rpc("close_video", { p_video: v.childId, p_from: ["validating"], p_to: "failed", p_error: "new version could not be made", p_cap: null });
     if (error) Sentry.captureMessage(`close_video failed: ${error.message}`);
   }

@@ -7,7 +7,8 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/path", () => ({ resolveResource: async (p: string) => `/res/${p}` }));
 
 import { loadCache, saveCache, setScanAllowed } from "./highlights";
-import { resumeUploads, runBatch, splitMoments, stopBatch, type VideoState } from "./pipeline";
+import { BLIND } from "./studio";
+import { QUIT, resumeUploads, runBatch, splitMoments, stopBatch, type VideoState } from "./pipeline";
 
 const VIDEO = "11111111-1111-4111-8111-111111111111";
 const game = { id: "g1", name: "Tycoon", placeId: 5, universeId: 9 };
@@ -510,4 +511,25 @@ it("reserves one free video at a time: a second reservation would close the firs
   // made first, only then the next one is asked for
   expect(w.calls.indexOf("/api/videos/recipe")).toBeLessThan(w.calls.lastIndexOf("/api/videos/reserve"));
   expect(w.count("/api/videos/reserve")).toBe(2);
+});
+
+it("quit while the finished video uploads: it stays on the disk for the next start, no refund", async () => {
+  const w = world({ upload_video: (a) => (a.kind === "final" ? new Promise(() => {}) : undefined) });
+  const abort = new AbortController();
+  const done = runBatch(game, 1, abort.signal, (v) => w.ups.push(v));
+  for (let i = 0; i < 2000 && !w.calls.includes("upload:final"); i++) await vi.advanceTimersByTimeAsync(100);
+  abort.abort(QUIT);
+  await vi.advanceTimersByTimeAsync(1000);
+  await done;
+  expect(w.count("/api/videos/refund")).toBe(0);
+  expect(w.removed.length).toBeGreaterThan(0);
+  expect(w.removed.filter((f) => f.includes("-final."))).toEqual([]);
+});
+
+it("a minimized Studio (UI on flat black all the way): no story is written, the credit comes back", async () => {
+  const w = world({ gray_frame: () => Array(2304).fill(0) });
+  expect(await make(w)).toMatchObject({ stage: "failed", error: BLIND });
+  expect([w.count("/api/videos/recipe"), w.count("/api/videos/refund")]).toEqual([0, 1]);
+  expect(w.count("studio_restore")).toBeGreaterThan(1);
+  clean(w);
 });

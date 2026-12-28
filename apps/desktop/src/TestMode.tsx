@@ -1,7 +1,7 @@
 // The screen of the local test kit: one button, one video, then watch it. Nothing starts in Studio without a press.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { FREE, WISH_MAX } from "@bloxreel/shared";
+import { FREE, KIT_CHIPS, WISH_MAX } from "@bloxreel/shared";
 import { call, errText, isSignedOut } from "./api";
 import { scanAllowed, setScanAllowed } from "./highlights";
 import { QuitAsk } from "./Ask";
@@ -14,7 +14,6 @@ type Ai = { mode: "claude" | "api" | "none"; note?: string };
 type Result = { id: string; version: number; file: string; src: string; note?: string };
 type Status = { status: string; file: string | null; note: string | null; error: string | null; step: string | null };
 
-const EXAMPLES = ["Bigger captions", "Louder game sound", "Another idea", "No voice"];
 const videoTitle = (file: string) => file.split(/[\\/]/).pop()!.replace(/\.mp4$/i, "");
 const playable = async (file: string) => convertFileSrc(await invoke<string>("local_video", { file, action: "play" }));
 
@@ -36,7 +35,7 @@ export function CopyReport() {
 }
 
 /** "Make it again, but...": asks the helper for a new version and waits for it. */
-function Revise({ result, onDone }: { result: Result; onDone: (r: Result) => void }) {
+function Revise({ result, onDone, onBusy }: { result: Result; onDone: (r: Result) => void; onBusy: (working: boolean) => void }) {
   const [wish, setWish] = useState("");
   const [step, setStep] = useState<string>(); // set while working
   const [err, setErr] = useState<string>();
@@ -47,6 +46,7 @@ function Revise({ result, onDone }: { result: Result; onDone: (r: Result) => voi
     e.preventDefault();
     if (busy.current) return;
     busy.current = true;
+    onBusy(true);
     setErr(undefined); setStep("Reading what you asked");
     try {
       const { videoId } = await call<{ videoId: string }>("/api/videos/revise", { videoId: result.id, wish });
@@ -64,7 +64,7 @@ function Revise({ result, onDone }: { result: Result; onDone: (r: Result) => voi
     } catch (e) {
       setErr(errText(e));
     } finally {
-      busy.current = false; setStep(undefined);
+      busy.current = false; setStep(undefined); onBusy(false);
     }
   };
 
@@ -73,7 +73,7 @@ function Revise({ result, onDone }: { result: Result; onDone: (r: Result) => voi
       <label htmlFor={`wish-${result.id}`}><h2>What should we change?</h2></label>
       <textarea id={`wish-${result.id}`} className="field" rows={3} maxLength={WISH_MAX} value={wish} disabled={!!step} onChange={(e) => setWish(e.target.value)} />
       <span className="muted num">{wish.length}/{WISH_MAX}</span>
-      <div className="chips">{EXAMPLES.map((x) => <button key={x} type="button" className="btn" disabled={!!step} onClick={() => setWish((w) => (w ? `${w}, ${x}` : x).slice(0, WISH_MAX))}>{x}</button>)}</div>
+      <div className="chips">{KIT_CHIPS.map((x) => <button key={x} type="button" className="btn" disabled={!!step} onClick={() => setWish((w) => (w ? `${w}, ${x}` : x).slice(0, WISH_MAX))}>{x}</button>)}</div>
       {err && <p className="err" role="alert">{err}</p>}
       <button className="btn btn-cta" disabled={!!step}>{err ? "Try again" : `Make version ${result.version + 1}`}</button>
       <p className="muted" aria-live="polite">{step && `${step}…`}</p>
@@ -130,6 +130,7 @@ export function TestMode() {
   const [shown, setShown] = useState(0); // which finished video is on screen
   const wanted = useRef(1); // videos asked for: "Which game?", "Try again" and "Make another" keep it
   const [watching, setWatching] = useState(false);
+  const [revising, setRevising] = useState(0); // versions being made right now
   const abort = useRef<AbortController | undefined>(undefined);
   const busy = useRef(false); // a double click must not film twice
   const batch = useRef<Promise<unknown>>(undefined);
@@ -232,9 +233,9 @@ export function TestMode() {
           <p className="name">{videoTitle(result.file)}</p>
           {result.note && <p className="muted">{result.note}</p>}
           <button className="btn btn-cta" onClick={watch}>Watch</button>
-          <div className="pair"><button className="btn" onClick={() => void file("reveal")}>Show in folder</button><button className="btn" disabled={!ready} onClick={() => void film(undefined, wanted.current)}>Make another</button></div>
+          <div className="pair"><button className="btn" onClick={() => void file("reveal")}>Show in folder</button><button className="btn" disabled={!ready || revising > 0} onClick={() => void film(undefined, wanted.current)}>Make another</button></div>
           {/* All stay mounted, so switching videos keeps a running change and typed text. */}
-          {results.map((r, i) => <div key={i} hidden={i !== shown}><Revise result={r} onDone={(n) => setResults((all) => all.map((x, k) => (k === i ? n : x)))} /></div>)}
+          {results.map((r, i) => <div key={i} hidden={i !== shown}><Revise result={r} onDone={(n) => setResults((all) => all.map((x) => (x.id === r.id ? n : x)))} onBusy={(on) => setRevising((c) => c + (on ? 1 : -1))} /></div>)}
         </section>
       ) : choices ? (
         <section className="stage" key="pick">
@@ -260,7 +261,7 @@ export function TestMode() {
         </section>
       )}
 
-      <footer><CopyReport /><span>{running ? "You can minimize this window while it films." : navigator.userAgent.includes("Mac") ? "The red button only hides this window. Cmd+Q quits." : "Closing this window only hides it. Quit from the tray icon."}</span></footer>
+      <footer><CopyReport /><span>{running ? "You can minimize this window, but keep the Studio window open (other windows on top are fine)." : navigator.userAgent.includes("Mac") ? "The red button only hides this window. Cmd+Q quits." : "Closing this window only hides it. Quit from the tray icon."}</span></footer>
 
       <dialog ref={player} className="player" aria-label="Your video" onClose={() => setWatching(false)}>
         {watching && result && <video src={result.src} controls autoPlay loop playsInline onError={() => { player.current?.close(); void file("open"); }} />}

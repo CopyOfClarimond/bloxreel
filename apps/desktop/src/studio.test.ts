@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createReader, DISK_FULL, fitRecipeBody, friendlyError, outOfVideos, pickStudio, pollLink, recipeFacts, stepState, WrongPlaceError } from "./studio";
+import { createReader, DISK_FULL, fitRecipeBody, friendlyError, outOfVideos, STUDIO_GONE, pickStudio, pollLink, recipeFacts, stepState, WrongPlaceError } from "./studio";
 
 const list = (...s: object[]) => JSON.stringify({ studios: s });
 const game = { name: "Tycoon", placeId: 5, universeId: 9 };
@@ -146,4 +146,9 @@ it("sign-in polling: a lost connection is ignored until the code runs out", asyn
   expect(waits).toEqual([5, 5, 5005]);
   expect(await pollLink(async () => { throw "network: down"; }, 1, 0, () => false, async () => {})).toBe("expired");
   await expect(pollLink(async () => { throw "http 500: x"; }, 1, 60_000, () => false, async () => {})).rejects.toBe("http 500: x");
+});
+
+it("the chosen Studio was closed: never another one, even forced", () => {
+  const text = JSON.stringify({ studios: [{ id: "other", mode: "Edit" }] });
+  expect(() => pickStudio(text, { name: "g", placeId: null, universeId: 0, studioId: "mine" }, true)).toThrow(STUDIO_GONE);
 });

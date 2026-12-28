@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildFfmpegArgs, fitTalk, planEdit } from "../src";
+import { comicWidth } from "../src/metrics";
 import { saidWords } from "../src/talk";
 import { clips, makeRecipe } from "./helpers";
 
@@ -28,6 +29,11 @@ describe("planTalk", () => {
     const c = plan("punch").plain!.captions, free = c.filter((x) => x.text === "FREE");
     expect(free.map((x) => x.color)).toEqual(["white", "0xFF3B30"]);
     expect(plan("punch").endCard).toBeDefined();
+  });
+  it("keeps a one-word game name inside the frame", () => {
+    const name = "SuperMegaObbyTycoonSimulator", r = recipe("comic");
+    const c = planEdit(fitTalk({ ...r, ending: { nameTag: name } }, clips, voice), clips, assets).plain!.captions.find((x) => x.text === name)!;
+    expect(comicWidth(name, c.size)).toBeLessThanOrEqual(900);
   });
   it("uncovers the name until the last word and adds no end card", () => {
     const p = plan("reveal");

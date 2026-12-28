@@ -3,14 +3,12 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Lock } from "lucide-react";
-import { isWish, PLAN_IDS, PLANS, WISH_MAX } from "@bloxreel/shared";
+import { isWish, PLAN_IDS, PLANS, WEB_CHIPS, WISH_MAX } from "@bloxreel/shared";
 import { upgradeHref } from "@/lib/data/plan";
 import { useDashboard } from "@/lib/data/store";
 import type { Video } from "@/lib/data/types";
 import { isMaking, versions } from "./freeVideo";
 import { useBusy } from "./ui";
-
-const CHIPS = ["Bigger captions", "Another idea", "More excited voice", "Show the shop", "Less game sound", "Other style"];
 
 /** "Make it again, but...": one text, one request at a time; the text stays when it is refused. */
 export default function ReviseForm({ videoId, label }: { videoId: string; label: string }) {
@@ -51,7 +49,7 @@ export default function ReviseForm({ videoId, label }: { videoId: string; label:
       </p>
       <p className="text-xs text-muted">An AI (Claude by Anthropic) reads this to make the new version.</p>
       <div role="group" aria-label="Suggestions" className="flex flex-wrap gap-2">
-        {CHIPS.map((c) => (
+        {WEB_CHIPS.map((c) => (
           <button key={c} type="button" className="btn btn-quiet" disabled={busy} onClick={() => (setText((t) => (t.trim() ? `${t.trim()}, ${c.toLowerCase()}` : c).slice(0, WISH_MAX)), setError(""))}>{c}</button>
         ))}
       </div>
@@ -65,8 +63,10 @@ export default function ReviseForm({ videoId, label }: { videoId: string; label:
 export function ChangeSomething({ video }: { video: Video }) {
   const d = useDashboard();
   const [open, setOpen] = useState(false);
+  const [now] = useState(Date.now);
   const plan = d.account.plan;
-  if (!plan || video.isTrial || video.status !== "awaiting_approval") return null;
+  // The clips a new version is cut from are deleted after 7 days (jobs lifecycle).
+  if (!plan || video.isTrial || video.status !== "awaiting_approval" || now - video.createdAt > 7 * 86_400_000) return null;
   const chain = versions(d.videos, video);
   const newest = chain.at(-1)!;
   if (newest.id !== video.id)

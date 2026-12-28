@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import * as Sentry from "@sentry/nextjs";
 import { after } from "next/server";
 import { z } from "zod";
-import { AI_CAPS_USD, cleanWish, isPlanId, isWish, PLAN_IDS, PLANS, scriptOf, WISH_MAX, type Recipe } from "@bloxreel/shared";
+import { AI_CAPS_USD, cleanWish, isChip, isPlanId, isWish, PLAN_IDS, PLANS, scriptOf, WISH_MAX, type Recipe } from "@bloxreel/shared";
 import { route } from "@/lib/api";
 import { isDemo } from "@/lib/env";
 import { limit } from "@/lib/ratelimit";
+import { holdBudget, releaseBudget } from "@/lib/server/budget";
 import { fail, unavailable } from "@/lib/server/guard";
 import { runReadWish } from "@/lib/server/hooks";
 import { killSwitch } from "@/lib/server/kill";
@@ -41,20 +42,26 @@ async function rpc<T>(db: Db, name: string, args: object): Promise<T> {
   return data as T;
 }
 
-/** Changes share the plan's monthly AI budget with the videos still to be made. A sentence = no room for this change. */
-async function noBudget(db: Db, userId: string): Promise<string | null> {
+/**
+ * Changes share the plan's monthly AI budget with the videos still to be made. The money is booked first, then checked, so changes
+ * asked at the same time cannot all take the same dollars. A sentence = no room for this change.
+ */
+async function bookVersion(db: Db, userId: string): Promise<{ holdId: number } | { no: string }> {
+  const hold = await holdBudget(db, "version", userId, null);
   const [left, balance] = await Promise.all([
     rpc<number | string>(db, "ai_left", { p_user: userId, p_caps: AI_CAPS_USD }),
     rpc<Balance>(db, "credit_balance", { p_user: userId }),
   ]);
   const videos = (balance ?? []).find((b) => b.bucket === "plan")?.remaining ?? 0;
-  if (Number(left) - VERSION_USD >= VIDEO_USD * videos - 1e-9) return null;
+  // `left` is what remains after the booking.
+  if (hold && Number(hold.left_usd) >= VERSION_USD - 1e-9 && Number(left) >= VIDEO_USD * videos - 1e-9) return { holdId: hold.hold_id };
+  if (hold) await releaseBudget(db, hold.hold_id);
   const [now] = (await rpc<{ month_start: string }[] | null>(db, "plan_now", { p_user: userId })) ?? [];
   const from = new Date(now?.month_start ?? Date.now());
   // The last day of a shorter month, as the database counts months.
   const next = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 1));
   next.setUTCDate(Math.min(from.getUTCDate(), new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate()));
-  return `You have used this month's changes. We keep the rest for your new videos. Changes are back on ${next.toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" })}.`;
+  return { no: `You have used this month's changes. We keep the rest for your new videos. Changes are back on ${next.toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" })}.` };
 }
 
 export const POST = route({
@@ -103,37 +110,43 @@ export const POST = route({
     const { data: last } = await db.from("taste_notes").select("text").eq("user_id", userId!)// A version that failed leaves no note behind: the same words may be sent again.
       .in("video_id", [parent.id, ...(children ?? []).filter((c) => !DEAD.includes(c.status)).map((c) => c.id)])
       .is("retired_at", null).order("created_at", { ascending: false }).limit(1);
-    if (last?.[0]?.text === wish) return fail(422, "You already told us that. Say what else to change.");
+    if (last?.[0]?.text === wish && !isChip(wish)) return fail(422, "You already told us that. Say what else to change.");
     if (!(await limit("wishMinute", userId!)).ok) return fail(429, "Wait a minute, then try again.");
     if (!(await limit("wishDay", userId!)).ok) return fail(429, "That is all the changes we can read today. Try again tomorrow.");
 
+    let holdId: number | undefined, handedOn = false;
     if (!parent.is_trial) {
-      const no = await noBudget(db, userId!);
-      if (no) return fail(402, no);
+      const booked = await bookVersion(db, userId!);
+      if ("no" in booked) return fail(402, booked.no);
+      holdId = booked.holdId;
     }
-
-    let read;
     try {
-      read = await runReadWish({ wish, script: scriptOf(parent.recipe as Recipe) }, userId!, null);
-    } catch (e) {
-      Sentry.captureException(e);
-    }
-    if (!read) return fail(503, "We couldn't read that right now. Nothing was used up, so try again later.");
-    if (!read.ok) return fail(422, ASK);
-    const prefs = { tweaks: read.tweaks, wishes: read.wishes };
+      let read;
+      try {
+        read = await runReadWish({ wish, script: scriptOf(parent.recipe as Recipe) }, userId!, null);
+      } catch (e) {
+        Sentry.captureException(e);
+      }
+      if (!read) return fail(503, "We couldn't read that right now. Nothing was used up, so try again later.");
+      if (!read.ok) return fail(422, ASK);
+      const prefs = { tweaks: read.tweaks, wishes: read.wishes };
 
-    const { data, error } = await db.rpc("start_revision", {
-      p_user: userId, p_parent: parent.id, p_text: wish, p_prefs: prefs,
-      p_revisions: Object.fromEntries(PLAN_IDS.map((id) => [id, PLANS[id].revisions])),
-    });
-    if (error) {
-      const k = (Object.keys(REFUSED) as (keyof typeof REFUSED)[]).find((x) => error.message.includes(x));
-      if (k) return refuse(k);
-      if (error.message.includes("videos_one_next")) return refuse("already_revised");
-      throw new Error(`start_revision: ${error.message}`);
+      const { data, error } = await db.rpc("start_revision", {
+        p_user: userId, p_parent: parent.id, p_text: wish, p_prefs: prefs,
+        p_revisions: Object.fromEntries(PLAN_IDS.map((id) => [id, PLANS[id].revisions])),
+      });
+      if (error) {
+        const k = (Object.keys(REFUSED) as (keyof typeof REFUSED)[]).find((x) => error.message.includes(x));
+        if (k) return refuse(k);
+        if (error.message.includes("videos_one_next")) return refuse("already_revised");
+        throw new Error(`start_revision: ${error.message}`);
+      }
+      const row = (data as { video_id: string; moment_map: Record<string, string> | null }[])[0]!;
+      after(() => makeVersion(db, { userId: userId!, parentId: parent.id, childId: row.video_id, gameId: parent.game_id, recipe: parent.recipe as Recipe, wish: prefs, map: row.moment_map ?? {}, holdId }));
+      handedOn = true;
+      return Response.json({ videoId: row.video_id }, { status: 202 });
+    } finally {
+      if (holdId !== undefined && !handedOn) await releaseBudget(db, holdId);
     }
-    const row = (data as { video_id: string; moment_map: Record<string, string> | null }[])[0]!;
-    after(() => makeVersion(db, { userId: userId!, parentId: parent.id, childId: row.video_id, gameId: parent.game_id, recipe: parent.recipe as Recipe, wish: prefs, map: row.moment_map ?? {} }));
-    return Response.json({ videoId: row.video_id }, { status: 202 });
   },
 });

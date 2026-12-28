@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Ask, QuitAsk } from "./Ask";
 import { call, errText, isSignedOut } from "./api";
-import { resumeUploads, runBatch, stopBatch } from "./pipeline";
+import { QUIT, resumeUploads, runBatch, stopBatch } from "./pipeline";
 import { track, type Tracked } from "./progress";
 import { CopyReport, Progress, TestMode, type StudioStatus as Studio, ScanSwitch } from "./TestMode";
 import { pollLink, REVISE_FIRST, WrongPlaceError } from "./studio";
@@ -24,7 +24,7 @@ export function App() {
     invoke<{ hasToken: boolean; testMode: boolean }>("config").then(async (c) => {
       if (c.testMode) return setSession("test");
       setSession(c.hasToken ? "in" : "out");
-      if (c.hasToken) await call("/api/me").then(resumeUploads).catch((e) => isSignedOut(e) && setSession("out"));
+      if (c.hasToken) await call("/api/me").catch((e) => isSignedOut(e) && setSession("out"));
     });
   }, []);
   if (session === "loading") return null;
@@ -98,7 +98,6 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
   const [stopping, setStopping] = useState(false);
   const [wrong, setWrong] = useState<{ msg: string; canForce: boolean }>();
   const last = useRef<{ n: number; soft?: () => boolean }>({ n: 0 });
-  const [hideNote] = useState(() => !localStorage.getItem("hideNote"));
 
   const guard = useCallback((e: unknown) => (isSignedOut(e) ? onSignedOut() : setErr(errText(e))), [onSignedOut]);
 
@@ -110,8 +109,12 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
   }, []);
 
   // quiet: a failed refresh must not put an error over a working screen. Signed out still signs out.
+  const resumed = useRef(false);
+  const [resume, setResume] = useState<string>();
   const loadGames = useCallback((quiet = false) => {
     call<Me>("/api/me").then((r) => {
+      // Once, as soon as the server answers: a start without internet must not lose the upload.
+      if (!resumed.current) { resumed.current = true; void resumeUploads(setResume).catch(() => {}); }
       setMe(r); setGames(r.games); localStorage.setItem("games", JSON.stringify(r.games));
     }).catch((e) => { if (!quiet || isSignedOut(e)) guard(e); });
   }, [guard]);
@@ -131,7 +134,6 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
     if (!g) return;
     last.current = { n, soft };
     setErr(undefined); setNotice(undefined); setWrong(undefined); setRunning(true); setVideos({}); setWeekDone(false);
-    localStorage.setItem("hideNote", "1");
     abort.current = new AbortController();
     try {
       const job = runBatch(g, n, abort.current.signal, (v) => {
@@ -148,7 +150,7 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
     }
   };
   const make = () => { made.current = Date.now(); setWeek(0); return run(count); };
-  const stopNow = () => stopBatch(abort.current, batch.current);
+  const stopNow = (why?: unknown) => stopBatch(abort.current, batch.current, why);
   const signOut = async () => {
     leaving.current = true;
     await stopNow();
@@ -189,11 +191,12 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
   const status = weekLive ? `Filming video ${Math.min(list.length, week)} of ${week}` : weekDone ? (anyDone ? "Week finished." : "No video was finished this time.") : "";
   return (
     <main className="app">
-      <QuitAsk stop={stopNow} />
+      <QuitAsk stop={() => stopNow(QUIT)} />
       {askOut && <Ask text="Filming is still running. Stop it and sign out?" yes={askOut === "stopping" ? "Stopping…" : "Stop and sign out"} no="Keep filming" busy={askOut === "stopping"}
         onNo={() => setAskOut(undefined)} onYes={() => { setAskOut("stopping"); void signOut(); }} />}
       {askFilm && !weekBlock && !running && <Ask text={`Film ${weekTotal} videos of ${game?.name}?`} yes="Film them" no="Not now"
         onNo={() => setAskFilm(false)} onYes={() => { setAskFilm(false); filmWeek(); }} />}
+      {askFilm && studio && !studio.running && <p className="err" role="alert">Open your game in Roblox Studio first.</p>}
       <section className="card hero" aria-label="Film next week">
         <button className="btn btn-cta btn-hero" disabled={!!weekBlock || running} onClick={filmWeek} aria-describedby="week-sub">
           <span className="hero-title">Film next week</span>
@@ -214,6 +217,7 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
         <div className="sr" aria-live="polite" role="status">{status}</div>
       </section>
       <div className="row"><h1>BloxReel</h1></div>
+      {resume && <p className="muted" role="status">{resume}</p>}
       <section className="card" aria-label="Studio status">
         <div className="row"><span><span className={`dot ${studio?.running ? "on" : ""}`} />Roblox Studio {studio?.running ? "is open" : "is closed"}</span></div>
         {studio && !studio.mcpFound && <span className="err">Studio MCP not found. Update Roblox Studio.</span>}
@@ -239,7 +243,7 @@ function Home({ onSignedOut }: { onSignedOut: () => void }) {
           <button className="btn" onClick={() => void run(last.current.n, last.current.soft, true)}>Film it anyway</button>)}</p>}
         {Object.values(videos).some((v) => v.stage === "scanning") && <p className="muted">Claude is reading your game to find its craziest moments. This happens once per game and changes nothing in it.</p>}
         {Object.values(videos).some((v) => v.stage === "recording") && <p className="muted">Studio is playing by itself. Your mouse is free, just keep Studio open.</p>}
-        {running && hideNote && <p className="muted">You can minimize this window. BloxReel keeps working.</p>}
+        {running && <p className="muted">You can minimize this window, but keep the Studio window open (other windows on top are fine).</p>}
         {running
           ? <button className="btn" onClick={() => { if (Date.now() - made.current >= 800) abort.current?.abort(); }}>Cancel batch</button>
           : <button className="btn" disabled={!ready} onClick={make}>Make videos</button>}

@@ -112,7 +112,10 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
   const infos: Record<string, ClipInfo> = {};
 
   const send = (params: Record<string, unknown>) => invoke("director_run", { studioId: studio, kind: "next", params: { seq: ++seq, ...params } });
+  // Windows: a minimized Studio draws no 3D world, so it is put back first (without taking the focus).
+  const unminimize = () => invoke("studio_restore").catch(() => {});
   const startCap = async () => {
+    await unminimize();
     try { await mcp("video_capture", { is_start: true, datamodel_type: "Client", studio_id: studio }); } catch (e) {
       throw /NoSpace/i.test(String(e)) ? new Error(DISK_FULL) : e;
     }
@@ -146,6 +149,7 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
 
   const filmGame = async () => {
     signal.throwIfAborted();
+    await unminimize();
     // 1. Play, wait for the client, start the Director. Rust builds and hash-checks all Luau.
     await mcp("start_stop_play", { is_start: true, studio_id: studio });
     playing = true;

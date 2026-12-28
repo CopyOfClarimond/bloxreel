@@ -1,4 +1,5 @@
-import { badWords, FORMAT_IDS, LOOKS, RecipeSchema, sayable, SAY_MAX, SHAPES, STORY_SECONDS, TALK_WPS, type Look, type Recipe, type Shape } from "@bloxreel/shared";
+import { planStory } from "./story";
+import { badWords, BEAT_SLACK_S, FORMAT_IDS, LOOKS, RecipeSchema, sayable, SAY_MAX, SHAPES, STORY_SECONDS, TALK_WPS, type Look, type Recipe, type Shape } from "@bloxreel/shared";
 import { z } from "zod";
 import { call, DIRECTOR_MODEL, obj, str, strArr, WRITER_MODEL } from "./call";
 import { amount, bareId, numbersIn, saysAny, type CheckCtx } from "./check";
@@ -75,7 +76,7 @@ export function checkTalk(d: TalkDraft, ctx: CheckCtx, name: string, looks: read
     const what = `beat ${i} "${b.text}"`, max = ctx.moments.get(b.moment), prev = d.beats[i - 1];
     if (max === undefined) out.push(`${what}: moment ${b.moment} does not exist`);
     else if (b.startS > max) out.push(`${what}: ${b.moment} is only ${max} s long`);
-    else if (beatS(b.text) > max + 0.5) out.push(`${what}: ${b.moment} is only ${max} s long, too short for these words`);
+    else if (b.startS + beatS(b.text) > max + BEAT_SLACK_S) out.push(`${what}: ${b.moment} is only ${max} s long, too short for these words`);
     if (wordsOf(b.text) > 13 || b.text.length > SAY_MAX) out.push(`${what}: too long for one picture; cut it in two`);
     if (prev && prev.moment === b.moment && b.startS < prev.startS + beatS(prev.text) - 0.4 && b.startS + beatS(b.text) > prev.startS && Math.abs(b.zoom - prev.zoom) < 0.3) out.push(`${what}: shows the same seconds as the beat before it`);
     const unknown = b.evidence.filter((e) => !ctx.evidence.has(e));
@@ -106,6 +107,8 @@ const BUDGET_MS = 240_000, MIN_CALL_MS = 25_000, MAX_DRAFTS = 3;
 
 /** One person tells about the game: angles -> a talk cut into beats -> checks in code -> a viewer. Null when the footage cannot carry it. */
 export async function planTalk(cfg: BrainConfig, a: TalkInput, o: StoryOpts = {}): Promise<Recipe | null> {
+  // A talk ends on the game's name in the video's fonts (Latin, Cyrillic): without one such letter, a told story instead.
+  if (!/[0-9A-Za-z\u00C0-\u017F\u0400-\u045F]/.test(a.game.name)) return planStory(cfg, a, o);
   const log = cfg.log ?? ((m: string) => console.warn(`[brain] ${m}`)), now = o.now ?? Date.now, deadline = now() + BUDGET_MS;
   const looks = a.looks?.length ? a.looks : LOOKS;
   const f = footage(a), ctx: CheckCtx = { evidence: f.evidence, moments: f.moments, times: f.times, recentPremises: usedBefore(a) };

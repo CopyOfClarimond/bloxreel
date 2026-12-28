@@ -11,7 +11,7 @@ import { z } from "zod";
 import { anthropicClient, createBrain, findHighlights, findStories, pickScripts, readWish, repairHighlight, seeShot, type BrainClient } from "@bloxreel/brain";
 import { fitTalk, planEdit, probe, render } from "@bloxreel/editor";
 import { canSpeak, speakAll, type Spoken } from "@bloxreel/voice";
-import { cleanWish, FilmedPlanSchema, FREE, HighlightSchema, isWish, LIMITS, mergePrefs, SCAN_MAX_BYTES, ScanBodySchema, scriptOf, WISH_MAX, type FilmedPlan, type Look, type MomentSignal, type Prefs, type Recipe, type Shape } from "@bloxreel/shared";
+import { cleanWish, FilmedPlanSchema, FREE, HighlightSchema, isChip, isWish, LIMITS, mergePrefs, SCAN_MAX_BYTES, ScanBodySchema, scriptOf, WISH_MAX, type FilmedPlan, type Look, type MomentSignal, type Prefs, type Recipe, type Shape } from "@bloxreel/shared";
 import { fallbackRecipe, pickTrack } from "../../web/src/lib/server/recipe";
 import { claudeState, cliClient, isLimitError, isLoginError, type ClaudeState } from "./claude-cli";
 
@@ -33,7 +33,7 @@ type Clip = { id: string; startS: number; endS: number; signals?: string[]; scor
 type Saved = { frames: { momentId: string; jpegs: string[] }[]; facts?: { stats: { name: string; from: string; to: string }[]; seconds: number }; plan?: FilmedPlan };
 type Video = { id: string; game: string; status: "reserved" | "uploading" | "making" | "ready" | "failed" | "refunded"; clips: Clip[]; recipe?: Promise<Recipe>; voice?: Spoken[]; simple?: boolean; file?: string;
   /** 1 = filmed, 2 and 3 = made again from the same clips. */
-  version: number; saved?: Saved; next?: Video | "reading"; step?: string; error?: string };
+  version: number; /** what was asked for to get this version */ wish?: string; saved?: Saved; next?: Video | "reading"; step?: string; error?: string };
 type Note = { text: string; prefs: Prefs };
 type Upload = { id: string; key: string; video: Video; kind: "clip" | "final"; bytes: number; etags: Map<number, string> };
 
@@ -354,7 +354,7 @@ export async function startServer(o: Options = {}) {
       if (prev.status !== "ready" || !prev.recipe) throw new Fail(409, "This video can't be changed right now.");
       if (prev.version >= FREE.videos) throw new Fail(402, "You have no free videos left. A plan makes more.");
       if (!prev.clips.length || !prev.clips.every((c) => c.path && existsSync(c.path))) throw new Fail(409, "The clips of this video are gone, so it can't be changed. Film a new one in the app.");
-      if (readNotes()[0]?.text === wish) throw new Fail(422, "You already told us that. Say what else to change.");
+      if (prev.wish === wish && !isChip(wish)) throw new Fail(422, "You already told us that. Say what else to change.");
       // Not 503: the app would replace the sentence with "paused".
       if (ai.mode === "none") throw new Fail(502, "Changes can't be made right now. Nothing was used up, so try again later.");
       prev.next = "reading";
@@ -362,7 +362,7 @@ export async function startServer(o: Options = {}) {
         const read = await readWish({ client: client(), log }, { wish, script: scriptOf(await prev.recipe) })
           .catch((e: unknown) => { log(`reading the wish: ${e instanceof Error ? e.message.slice(0, 200) : e}`); throw new Fail(502, "We couldn't read that right now. Nothing was used up, so try again later."); });
         if (!read.ok) throw new Fail(422, ASK);
-        const v: Video = { id: randomUUID(), game: prev.game, status: "making", clips: prev.clips, saved: prev.saved, version: prev.version + 1, step: "Writing the new version" };
+        const v: Video = { id: randomUUID(), game: prev.game, status: "making", clips: prev.clips, saved: prev.saved, version: prev.version + 1, wish, step: "Writing the new version" };
         const note: Note = { text: wish, prefs: { tweaks: read.tweaks, wishes: read.wishes } };
         const notes = readNotes();
         writeNotes([note, ...notes]);

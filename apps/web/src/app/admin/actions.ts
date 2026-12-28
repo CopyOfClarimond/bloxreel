@@ -36,10 +36,12 @@ export async function refundLastVideo(input: unknown): Promise<Result> {
   const { userId } = p.data;
   return run("admin.refund", userId, {}, async (db) => {
     // Only a video that cost a credit: a paid new version has no 'video:<id>' row. shortcut: the last 100 charges, plenty for "the last one".
-    const { data: charged } = await db.from("credit_ledger").select("ref").eq("user_id", userId).like("ref", "video:%").order("id", { ascending: false }).limit(100);
-    const ids = (charged ?? []).map((r) => String(r.ref).slice("video:".length));
+    const { data: rows } = await db.from("credit_ledger").select("ref").eq("user_id", userId).or("ref.like.video:%,ref.like.refund:%").order("id", { ascending: false }).limit(200);
+    const refs = (rows ?? []).map((r) => String(r.ref).split(":"));
+    const back = new Set(refs.filter(([k]) => k === "refund").map(([, id]) => id));
+    const ids = refs.flatMap(([k, id]) => (k === "video" && !back.has(id) ? [id!] : []));
     const { data } = ids.length
-      ? await db.from("videos").select("id").eq("user_id", userId).in("id", ids).not("status", "in", "(refunded,rejected)").order("created_at", { ascending: false }).limit(1).maybeSingle()
+      ? await db.from("videos").select("id").eq("user_id", userId).in("id", ids).neq("status", "refunded").order("created_at", { ascending: false }).limit(1).maybeSingle()
       : { data: null };
     if (!data) return "No video to refund";
     const { data: refunded, error } = await db.rpc("refund_video", { p_video: data.id });

@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({
   later: [] as (() => Promise<void>)[], tries: {} as Record<string, number>, made: false,
   read: vi.fn(async (): Promise<any> => null), brain: vi.fn(async (): Promise<any> => null),
   speak: vi.fn(async () => null), enqueue: vi.fn(async () => undefined), put: vi.fn(async (..._a: unknown[]) => undefined),
-  rpc: vi.fn(), parent: null as any, failedChild: false, asked: [] as string[], notes: [] as any[], sub: null as any, kill: "none",
+  rpc: vi.fn(), released: vi.fn(), parent: null as any, failedChild: false, asked: [] as string[], notes: [] as any[], sub: null as any, kill: "none",
 }));
 vi.mock("next/server", () => ({ after: (f: () => Promise<void>) => h.later.push(f) }));
 vi.mock("server-only", () => ({}));
@@ -34,6 +34,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     rpc: h.rpc,
     from: (t: string) => {
       let op = "select", byParent = false;
+      if (t === "ai_usage") return { delete: () => ({ eq: async (_: string, id: number) => (h.released(id), {}) }) };
       const b: any = {
         select: () => b, is: () => b, not: () => b, in: (_: string, ids: string[]) => ((h.asked = ids), b), order: () => b, limit: () => b,
         eq: (k: string) => { byParent ||= k === "parent_id"; return b; },
@@ -61,7 +62,7 @@ beforeEach(() => {
   process.env.ANTHROPIC_API_KEY = "test";
   h.later = []; h.tries = {}; h.made = false; h.notes = []; h.sub = null; h.kill = "none"; h.failedChild = false;
   h.parent = { id: P, status: "ready", is_trial: true, recipe, game_id: "g", parent_id: null };
-  for (const f of [h.read, h.brain, h.speak, h.enqueue, h.put, h.rpc]) f.mockClear();
+  for (const f of [h.read, h.brain, h.speak, h.enqueue, h.put, h.rpc, h.released]) f.mockClear();
   h.read.mockResolvedValue({ ok: true, why: "fine", tweaks: { voice: "none" }, wishes: ["show the shop"] });
   h.brain.mockResolvedValue({ style: "talk", hookText: "New", music: { trackId: "none" } });
   h.rpc.mockImplementation(async (name: string) => {
@@ -104,8 +105,8 @@ describe("POST /api/videos/revise", () => {
     expect((await call("a")).status).toBe(422);
     expect((await call("12345")).status).toBe(422);
     expect((await call("x".repeat(301))).status).toBe(422);
-    h.notes = [{ text: "bigger captions" }];
-    expect((await call()).status).toBe(422);
+    h.notes = [{ text: "show the pets" }];
+    expect((await call("show the pets")).status).toBe(422);
     h.parent = null;
     expect((await call()).status).toBe(404);
     h.parent = { id: P, status: "validating", is_trial: true, recipe, game_id: "g" };
@@ -123,13 +124,15 @@ describe("POST /api/videos/revise", () => {
     let aiLeft = 3.2; // 10 videos keep 3.00, a version needs 0.25 on top
     const base = h.rpc.getMockImplementation()!;
     h.rpc.mockImplementation(async (name: string) =>
-      name === "ai_left" ? { data: aiLeft, error: null }
+      name === "ai_hold" ? { data: [{ hold_id: 7, left_usd: Math.min(0.25, aiLeft) }], error: null }
+      : name === "ai_left" ? { data: aiLeft - 0.25, error: null } // the booking already counts
       : name === "credit_balance" ? { data: [{ bucket: "plan", remaining: 10 }], error: null }
       : name === "plan_now" ? { data: [{ plan: "pro", month_start: "2027-01-31T00:00:00Z" }], error: null }
       : base(name));
     const r = await call();
     expect([r.status, (await r.json()).error]).toEqual([402, "You have used this month's changes. We keep the rest for your new videos. Changes are back on February 28."]);
     expect(h.read).not.toHaveBeenCalled();
+    expect(h.released).toHaveBeenCalledWith(7); // a refused change keeps nothing booked
     aiLeft = 3.25;
     expect((await call()).status).toBe(202);
     expect((h.read.mock.calls[0] as any[])[2]).toBeNull();
@@ -138,6 +141,10 @@ describe("POST /api/videos/revise", () => {
     h.failedChild = true;
     h.notes = [{ text: "bigger captions", video_id: CHILD }];
     expect((await call()).status).toBe(202);
+  });
+  it("takes an example chip a second time", async () => {
+    h.notes = [{ text: "Bigger captions" }];
+    expect((await call("Bigger captions")).status).toBe(202);
   });
   it("stops only for the switches that stop video making", async () => {
     h.kill = "signups";

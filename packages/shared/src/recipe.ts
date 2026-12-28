@@ -53,6 +53,8 @@ export const CAPTION_MAX = 80;
 /** The emoji we ship pictures for (assets/emoji): ffmpeg cannot draw colour emoji. */
 export const EMOJI = ["💀", "😭", "😂", "🔥", "🙏", "🥀", "😱", "🗿", "👋", "👀", "😐", "😳", "🥶", "🤡", "💅", "🤓", "🥴", "🤠", "🤧", "😢", "😡", "😎", "🤯", "😈", "👻", "👑", "💥", "🚶", "🧍", "🤣", "😅", "🥲", "❤", "💔"] as const;
 export const SAY_MAX = 110;
+/** How far a shot may run past its clip: the editor allows this much, so the writer's check does too. */
+export const BEAT_SLACK_S = 0.25;
 /** What is written for the eye, as it should be said. */
 export const sayable = (text: string) =>
   text.replace(/\p{Extended_Pictographic}\uFE0F?/gu, "").replace(/\b(\d+)\s*\/\s*([\d,]+)/g, "$1 in $2").replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/(^|\s)\+(\d)/g, "$1plus $2").replace(/\s+/g, " ").trim();

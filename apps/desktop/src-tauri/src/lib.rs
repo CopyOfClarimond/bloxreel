@@ -1,6 +1,7 @@
 mod api;
 mod mcp;
 mod media;
+mod studio_window;
 mod upload;
 
 use tauri::menu::{Menu, MenuItem};
@@ -11,6 +12,7 @@ use tauri_plugin_deep_link::DeepLinkExt;
 
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
     }
@@ -29,7 +31,22 @@ fn take_film_week(s: tauri::State<PendingFilm>) -> bool {
 /// Tray Quit and the window's close button: while a batch runs the webview asks first.
 fn ask_quit(app: &AppHandle) {
     show_main(app);
+    QUIT_HEARD.store(false, Ordering::SeqCst);
     let _ = app.emit("quit-asked", ());
+    // A hung or crashed webview cannot ask anybody: Quit must still quit.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        if !QUIT_HEARD.load(Ordering::SeqCst) {
+            app.exit(0);
+        }
+    });
+}
+
+static QUIT_HEARD: AtomicBool = AtomicBool::new(false);
+#[tauri::command]
+fn quit_ack() {
+    QUIT_HEARD.store(true, Ordering::SeqCst);
 }
 
 #[tauri::command]
@@ -74,6 +91,7 @@ async fn open_preview(app: AppHandle, query: String) -> Result<(), String> {
         let mut url = w.url().map_err(|e| e.to_string())?;
         url.set_query(Some(&format!("preview={query}")));
         w.navigate(url).map_err(|e| e.to_string())?;
+        let _ = w.unminimize();
         let _ = w.show();
         return w.set_focus().map_err(|e| e.to_string());
     }
@@ -170,7 +188,8 @@ pub fn run() {
             mcp::studio_status, mcp::mcp_connect, mcp::mcp_call, mcp::director_run, mcp::trigger_run, mcp::studio_press,
             media::work_dir, media::ffmpeg_run, media::ffmpeg_cancel, media::ffprobe,
             media::import_clip, media::free_space_gb, media::remove_files, media::read_jpegs, media::save_voice, media::log_error,
-            media::copy_problem_report, media::local_video, media::keep_awake, media::ffmpeg_check, media::pending_uploads, quit,
+            media::copy_problem_report, media::local_video, media::keep_awake, media::ffmpeg_check, media::pending_uploads, quit, quit_ack,
+            media::gray_frame, studio_window::studio_restore,
             upload::upload_video, open_preview, open_site, take_film_week,
         ])
         .build(tauri::generate_context!())

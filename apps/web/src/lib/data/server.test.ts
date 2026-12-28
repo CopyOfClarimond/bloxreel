@@ -92,7 +92,9 @@ it("says when another account set turns scheduled posts into drafts", async () =
   h.rpcData = 1;
   expect(await saveSettingsAction({ gameId, settings: { socialSet: 2 } })).toEqual({ ok: true, notice: "1 scheduled post is now a draft, because set 2 has no account for that platform." });
   h.rpc = [];
-  expect(await saveSettingsAction({ gameId, settings: { socialSet: 1 } })).toEqual({ ok: true }); // the same set as before: nothing moves
-  expect(h.rpc).toEqual([]);
+  h.rpcData = 0;
+  // The same set again still asks: posts hidden by an earlier switch get another try.
+  expect(await saveSettingsAction({ gameId, settings: { socialSet: 1 } })).toEqual({ ok: true });
+  expect(h.rpc).toHaveLength(1);
   h.rpcData = undefined;
 });

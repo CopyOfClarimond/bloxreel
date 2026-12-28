@@ -39,7 +39,7 @@ Click "copy" on the site, press Enter. Type `s` to skip one. Keys are never show
 | 1 | `node scripts/launch-check.mjs` | It says READY |
 | 2 | `npm ci`, then `npm run typecheck`, `npm test`, `npm run lint`, `npm run build` | All pass |
 | 3 | Login. `npx supabase login`, `npx supabase link --project-ref <ref>`, `npx supabase migration list` | The list shows |
-| 4 | Back up the database, then `npx supabase db push` (see "Migration markers") | Both lists match. **The database goes before the website:** the site needs `20261228000000_revisions.sql` and `20261228100000_plan_features.sql` |
+| 4 | Back up the database, mark the applied ones and the skipped one (see "Migration markers"), then `npx supabase db push` | Both lists match. **The database goes before the website:** the site needs `20261228000000_revisions.sql`, `20261228100000_plan_features.sql` and `20261228200000_fixes.sql` |
 | 5 | OK. Supabase: private bucket `videos` (200 MB file limit), Auth settings (see "Supabase mail") | A code reaches an address that is not the owner's |
 | 6 | OK. Make the Zernio webhook (`docs/SETUP.md` section 6, must be v2). Save the secret as `ZERNIO_WEBHOOK_SECRET`, do not show it | A secret comes back |
 | 7 | `node scripts/sync-trigger.mjs`. Login, then in `packages/jobs`: `$env:TRIGGER_PROJECT_REF="proj_..."; npx trigger.dev@latest deploy` | 17 tasks, 10 schedules, a `dispatch` run works, one `render-trial` finds fonts and music |
@@ -55,9 +55,15 @@ Click "copy" on the site, press Enter. Type `s` to skip one. Keys are never show
 
 ### Migration markers
 
+Checked on 2026-12-28: live has only the first three migrations. `20261220000000` is skipped on purpose (it deletes four tables, and the owner wants nothing deleted). So **before** the push, mark all four as applied:
+
+```
+npx supabase migration repair --status applied 20261211000000 20261211010000 20261211020000 20261220000000
+```
+
 If files were pasted into the SQL Editor before, `db push` will run them again. First check which are already there. In file order:
-table `profiles`; table `app_settings`; column `profiles.zernio_profile_id`; index `posts_status_slot`; column `games.studied_at`; column `lessons.weight`; table `rate_hits`; column `profiles.email_token`; function `plan_now`; table `batches` is **gone**; trigger `block_signups` on `auth.users`; function `ai_left` with "pack" in its text; column `social_accounts.connected_at`; function `start_revision` (`20261228000000`); function `games_to_learn` (`20261228100000`).
-For each one present: `npx supabase migration repair --status applied <version>`, then push again. `20261220000000` deletes four tables, so back up first.
+table `profiles`; table `app_settings`; column `profiles.zernio_profile_id`; index `posts_status_slot`; column `games.studied_at`; column `lessons.weight`; table `rate_hits`; column `profiles.email_token`; function `plan_now`; table `batches` is **gone**; trigger `block_signups` on `auth.users`; function `ai_left` with "pack" in its text; column `social_accounts.connected_at`; function `start_revision` (`20261228000000`); function `games_to_learn` (`20261228100000`); function `move_game_posts` (`20261228200000`).
+For each one present: `npx supabase migration repair --status applied <version>`, then push again. Never push `20261220000000`: it stays marked as applied.
 
 ### Supabase mail
 

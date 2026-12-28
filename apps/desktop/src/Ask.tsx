@@ -20,7 +20,7 @@ export function QuitAsk({ stop }: { stop: () => Promise<unknown> }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    const un = listen("quit-asked", () => setOpen(true));
+    const un = listen("quit-asked", () => { void invoke("quit_ack"); setOpen(true); });
     return () => { void un.then((f) => f()); };
   }, []);
   if (!open) return null;

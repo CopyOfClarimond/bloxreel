@@ -17,6 +17,9 @@ export class WrongPlaceError extends Error {
 export const NO_STUDIO = "Studio shows no open game. Open your game in Studio. If it is already open, turn on Studio MCP: Assistant, the ... menu, Manage MCP Servers.";
 /** How media.rs starts its sentence for a blocked ffmpeg or ffprobe; it goes to the screen whole. */
 export const BLOCKED = "Your antivirus or Windows blocked ";
+export const isBlocked = (s: string) => s.startsWith(BLOCKED) || s.startsWith("Your Mac blocked ");
+export const STUDIO_GONE = "The Studio window you were filming is closed. Open your game again, then press the button once more.";
+export const BLIND = "Studio's window is minimized, so Roblox draws nothing. Open the window and leave it open. No video was used up.";
 export const PLAY_MODE = "Stop the play test in Studio first, then try again.";
 export const DISK_FULL = "Your disk is almost full. Free up at least 5 GB and try again.";
 export const NO_CHARACTER = "Your character never spawned. Make sure pressing Play in Studio drops you into the game, then try again.";
@@ -27,6 +30,8 @@ export function pickStudio(text: string, game: { name: string; placeId: number |
   try { studios = (JSON.parse(text) as { studios?: StudioInfo[] }).studios ?? []; } catch { /* not JSON: treated as none */ }
   studios = studios.filter((s) => s && typeof s.id === "string");
   if (!studios.length) throw new Error(NO_STUDIO);
+  // The chosen one was closed: never film another one in its place.
+  if (game.studioId && !studios.some((s) => s.id === game.studioId)) throw new Error(STUDIO_GONE);
   const hit = (game.studioId ? studios.find((s) => s.id === game.studioId) : undefined)
     ?? (game.universeId ? studios.find((s) => s.universeId === game.universeId) : undefined)
     ?? (game.placeId ? studios.find((s) => s.placeId === game.placeId) : undefined)
@@ -146,7 +151,7 @@ export const outOfVideos = (e: unknown) => raw(e).includes("no_videos_left") || 
 export function friendlyError(e: unknown): string {
   if ((e as { name?: unknown } | null)?.name === "AbortError") return "Cancelled."; // signal.throwIfAborted()
   const r = raw(e);
-  if (r.startsWith(BLOCKED)) return r;
+  if (isBlocked(r)) return r;
   if (/os error 112\b|No space left/i.test(r)) return DISK_FULL;
   if (r === "signed_out") return "You were signed out. Link this PC again.";
   if (r.startsWith("network")) return "No internet connection. Check it and try again.";

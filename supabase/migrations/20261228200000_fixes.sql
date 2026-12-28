@@ -117,8 +117,17 @@ begin
   where v.id = p.video_id and v.game_id = p_game and p.user_id = p_user and p.status = 'needs_reconnect'
     and a.id = p.social_account_id and a.set_no <> v_set;
 
+  -- Back again: a draft that kept its time was taken off by an earlier switch.
+  update posts p set status = 'scheduled', slot_at = greatest(p.slot_at, now()), social_account_id = a.id,
+    attempts = 0, last_error = null, updated_at = now()
+  from videos v, social_accounts a
+  where v.id = p.video_id and v.game_id = p_game and v.status = 'approved' and p.user_id = p_user
+    and p.status = 'draft' and p.slot_at is not null
+    and a.user_id = p_user and a.status = 'active' and a.platform = p.platform and a.set_no = v_set
+    and exists (select 1 from game_post_settings s where s.game_id = p_game and p.platform = any(coalesce(s.platforms, '{youtube,tiktok,instagram}')));
+
   with d as (
-    update posts p set status = 'draft', slot_at = null, social_account_id = null, updated_at = now()
+    update posts p set status = 'draft', social_account_id = null, updated_at = now()
     from videos v
     where v.id = p.video_id and v.game_id = p_game and p.user_id = p_user and p.status = 'scheduled'
       and not exists (select 1 from social_accounts a where a.user_id = p_user and a.status = 'active' and a.platform = p.platform and a.set_no = v_set)
@@ -126,9 +135,12 @@ begin
   ) select coalesce(array_agg(video_id), '{}') into v_videos from d;
   v_n := cardinality(v_videos);
 
-  update videos set status = 'awaiting_approval', updated_at = now()
-  where id = any(v_videos) and status = 'approved'
-    and not exists (select 1 from posts where video_id = videos.id and status in ('scheduled','publishing','published','needs_reconnect'));
+  with back as (
+    update videos set status = 'awaiting_approval', updated_at = now()
+    where id = any(v_videos) and status = 'approved'
+      and not exists (select 1 from posts where video_id = videos.id and status in ('scheduled','publishing','published','needs_reconnect'))
+    returning id
+  ) update posts set slot_at = null where status = 'draft' and video_id in (select id from back); -- approving picks a new time
   return v_n;
 end $$;
 revoke execute on function public.move_game_posts(uuid, uuid) from public, anon, authenticated;
@@ -151,6 +163,10 @@ begin
   v_ids := array(select i from unnest(v_ids) i where not exists (select 1 from post_stats where post_id = i::uuid));
 
   update posts set drops = null where id = any(v_ids::uuid[]) and drops is not null;
+  -- A number the app worked out from those stats goes with its last post id.
+  delete from lessons l
+  where l.source = 'stats' and exists (select 1 from jsonb_path_query(l.evidence, '$[*]') e where e->'postIds' ?| v_ids)
+    and not exists (select 1 from jsonb_path_query(l.evidence, '$[*]') e, jsonb_array_elements_text(e->'postIds') i where not i = any(v_ids));
   update lessons l set evidence = (
     select coalesce(jsonb_agg(case when e->'postIds' ?| v_ids then jsonb_build_object('videoId', e->'videoId', 'postIds', (e->'postIds') - v_ids) else e end), '[]')
     from jsonb_path_query(l.evidence, '$[*]') e)

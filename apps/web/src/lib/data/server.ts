@@ -369,15 +369,10 @@ export async function saveSettingsAction(input: unknown): Promise<Out> {
     if (s.socialSet) patch.social_set = s.socialSet;
     if (platforms) patch.platforms = platforms;
     if (autopilot !== undefined) patch.autopilot = autopilot;
-    let before: number | undefined;
-    if (s.socialSet) {
-      const old = await db.from("game_post_settings").select("social_set").eq("game_id", gameId).eq("user_id", id).maybeSingle();
-      must(old);
-      before = (old.data as { social_set?: number } | null)?.social_set ?? 1;
-    }
     must(await db.from("game_post_settings").upsert(patch));
     if (stored) must(await db.from("games").update({ profile: { ...(g.profile ?? {}), contentSettings: stored } }).eq("id", gameId).eq("user_id", id));
-    if (s.socialSet && s.socialSet !== before) {
+    // Also when the set did not change: posts hidden by an earlier switch get another try.
+    if (s.socialSet) {
       const moved = await db.rpc("move_game_posts", { p_user: id, p_game: gameId });
       must(moved);
       const n = Number(moved.data);

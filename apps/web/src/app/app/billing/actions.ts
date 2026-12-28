@@ -4,7 +4,7 @@ import { isPlanId, PLAN_IDS, PLANS } from "@bloxreel/shared";
 import { z } from "zod";
 import { isDemo } from "@/lib/env";
 import { limit } from "@/lib/ratelimit";
-import { addMonth, paddleClient, priceFor, yearlyLocked } from "@/lib/server/paddle";
+import { addMonth, classifyPrice, paddleClient, priceFor, yearlyLocked } from "@/lib/server/paddle";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import { createServerSupabase } from "@/lib/supabase/server";
 
@@ -107,14 +107,22 @@ export async function changePlan(input: unknown): Promise<Result> {
   const p = planSchema.safeParse(input);
   if (!p.success) return bad;
   if (isDemo) return { ok: true };
-  return withSub(async (c, subId, plan, interval) => {
+  return withSub(async (c, subId, stored) => {
+    // Paddle says what the plan is: our row only moves when its webhook arrives.
+    const now = await c.paddle.subscriptions.get(subId);
+    const price = classifyPrice(now.items[0]?.price?.id);
+    if (price?.kind !== "sub") return "We couldn't read your current plan, so nothing was changed. Contact support.";
+    if (now.scheduledChange) return "Your plan is set to pause or cancel. Undo that first, then switch.";
+    // Else the videos the webhook adds for the last switch would not match what was paid.
+    if (price.plan !== stored) return "Your last change is still being processed. Try again in a minute.";
+    const { plan, interval } = price;
     const usd = (id: unknown) => (isPlanId(id) ? PLANS[id].priceMonthlyUsd : 0);
     const to = p.data.plan;
-    const end = c.sub!.current_period_end;
+    const end = now.currentBillingPeriod?.endsAt ?? c.sub!.current_period_end;
     // The renewal is on its way: until its webhook lands, the old period's plans would still look paid.
     if (end && Date.parse(end) <= Date.now()) return "Your plan is renewing right now. Try again in a few minutes.";
     // A year is paid for: the smaller plan waits for its last month.
-    if (interval === "year" && isPlanId(plan) && usd(to) < usd(plan) && yearlyLocked(end)) {
+    if (interval === "year" && usd(to) < usd(plan) && yearlyLocked(end)) {
       const until = end ? ` until ${new Date(end).toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" })}` : "";
       return `You paid for ${PLANS[plan].label}${until}. You can switch to a smaller plan in the last month.`;
     }
@@ -124,9 +132,9 @@ export async function changePlan(input: unknown): Promise<Result> {
       await c.paddle.subscriptions.update(subId, { items: [{ priceId, quantity: 1 }], prorationBillingMode: mode });
     };
     // The biggest plan already paid for in this period: going back up to it is free, or it would be charged twice.
-    const { data: rows, error } = await c.db.from("audit_log").select("meta").eq("user_id", c.id).eq("action", "billing.change_plan").gte("at", c.sub!.current_period_start ?? new Date(0).toISOString());
+    const { data: rows, error } = await c.db.from("audit_log").select("meta").eq("user_id", c.id).eq("action", "billing.change_plan").gte("at", now.currentBillingPeriod?.startsAt ?? c.sub!.current_period_start ?? new Date(0).toISOString());
     if (error || !rows) throw new Error("audit read failed"); // unknown history: charge nothing, change nothing
-    let paid = plan;
+    let paid: string = plan;
     for (const r of rows) {
       const from = (r.meta as { from?: unknown } | null)?.from;
       if (isPlanId(from) && usd(from) > usd(paid)) paid = from;

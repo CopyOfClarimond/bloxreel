@@ -8,9 +8,10 @@ const BAD = [
   "think about suicide", "go hurt yourself", "self harm mode", "add me on discord", "join my d1sc0rd",
   "message me on snapchat", "add my snap", "telegram me now", "whatsapp the owner", "drop your phone number",
   "meet me after school", "send pics to unlock the pet", "dm me for pets", "free robux for everyone", "fr33 r0bux here",
-  "robux for free", "huge giveaway today", "type your password here", "log in with your pass word", "paste your cookie to get admin",
+  "robux for free", "free robux giveaway", "type your password here", "log in with your pass word", "paste your cookie to get admin",
   ".ROBLOSECURITY", "visit freerobux dot com", "go to evil(.)com now", "go to evil . com", "put scam.win on screen",
-  "visit evil.example", "call 0501234567 now",
+  "visit evil.site", "call 0501234567 now", "d i s c o r d", "send me your password", "give me your cookie", "snap: coolkid7",
+  "my phone number", "meet me irl", "meet me in real life", "text +972 50 123 4567", "+972501234567",
 ];
 const OK = [
   "kill the boss", "you die in one hit", "shoot the zombie", "I got a gem", "buy the gun",
@@ -21,7 +22,10 @@ const OK = [
   "meet the new boss", "send it off the ramp", "a killer kill streak", "skill issue", "cut the bamboo",
   "hang on tight", "compass shows the way", "passive income", "dot the i", "the U.S. army base",
   "he got so sus", "BOOM!!! level 99", "$5 for a car", "it dies at night", "I shot it twice",
-  "the dictionary door", "analysis of the map",
+  "the dictionary door", "analysis of the map", "Mr.Beast obby", "Dr.Doom is back", "Lvl.up pass", "naked mole rat", "chink in the armor",
+  "Suicide squad", "+100000000 power", "You get +25000000 wins", "Get your cookie from the oven", "Find the password to open the vault",
+  "Giveaway chest at spawn", "Thanos snap on the boss", "It breaks in a snap", "Snap Simulator", "Play on your phone", "my phone died",
+  "Meet me at the boss room", "He got his pet back.No way",
 ];
 
 describe("badWords", () => {

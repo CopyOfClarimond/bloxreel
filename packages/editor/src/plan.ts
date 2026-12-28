@@ -1,4 +1,4 @@
-import { readS, type Recipe, type SfxId, type Shot } from "@bloxreel/shared";
+import { BEAT_SLACK_S, readS, type Recipe, type SfxId, type Shot } from "@bloxreel/shared";
 import tracks from "../../../assets/music/manifest.json";
 import { EditError } from "./errors";
 import { fitText, printable, textWidth } from "./metrics";
@@ -25,7 +25,7 @@ const WORD_GAP_S = 0.07;
 const TAG_S = 1.6;
 /** The flat last screen: long enough to read a name and "play now", too short to swipe on. */
 export const END_CARD_S = 2.2;
-const EPS = 0.25;
+const EPS = BEAT_SLACK_S;
 const WHITE = "white", GOLD = "0xFFD60A", GREEN = "0x5CFF5C", RED = "0xFF4B4B";
 /** How hard an effect hits the picture. */
 const POWER: Partial<Record<SfxId, number>> = { boom: 0.2, hit: 0.15, thud: 0.13, bonk: 0.1, fail: 0.08, level: 0.07, ding: 0.06 };

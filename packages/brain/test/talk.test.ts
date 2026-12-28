@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CheckCtx } from "../src/check";
 import { checkTalk, planTalk, tidyTalk, type TalkDraft } from "../src/talk";
+import { TALK_SYSTEM } from "../src/prompts/talk";
 
 const beat = (text: string, i: number, over: Partial<TalkDraft["beats"][number]> = {}): TalkDraft["beats"][number] =>
   ({ text, moment: "m1", startS: i * 3, focusX: 0.5, focusY: 0.5, zoom: 1, key: "", arrow: false, arrowX: 0.5, arrowY: 0.5, evidence: ["m1.f1"], ...over });
@@ -67,4 +68,15 @@ it("planTalk: one shot per spoken beat, on one clock", async () => {
   expect(r).toMatchObject({ style: "talk", look: "reveal", shape: "friend", cover: 9 });
   expect(r.shots).toHaveLength(r.voice!.length);
   expect(r.voice![1]!.atS).toBeCloseTo(r.shots[0]!.endS - r.shots[0]!.startS, 1);
+});
+
+it("planTalk: a name the video's fonts cannot write gets a told story, not a talk", async () => {
+  const systems: string[] = [];
+  const client = { messages: { create: async (p: unknown) => { systems.push(JSON.stringify((p as { system: unknown }).system)); throw new Error("stop"); } } };
+  await planTalk({ client: client as never, log: () => {} }, {
+    game: { name: "\u{1F3AE}\u{1F409}", genre: "", description: "", mechanics: [], currencies: [], rarityWords: [] }, lessons: [], recentPremises: [], plan: "cheap", videoType: "gameplay_highlight",
+    moments: [{ id: "a", clipId: "11111111-1111-4111-8111-111111111111", startS: 0, endS: 60, signals: [] }], frames: [],
+  }).catch(() => null);
+  expect(systems.length).toBeGreaterThan(0);
+  expect(systems[0]).not.toContain(JSON.stringify(TALK_SYSTEM.slice(0, 80)).slice(1, -1));
 });
