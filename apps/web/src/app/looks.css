@@ -1,0 +1,349 @@
+/* ?look= previews (see components/Look.tsx). Unlayered, so it beats Tailwind utilities.
+   !important only where inline styles or GSAP would win. Delete the looks that are not picked. */
+
+/* ---------- shared ---------- */
+html[data-look] {
+  --grad-end: var(--color-white);
+
+  & [data-phone] {
+    --color-white: #fff;
+    --color-black: #000;
+    --display-face: var(--font-montserrat);
+    --body-face: var(--font-inter);
+    font-family: var(--font-inter), system-ui, sans-serif;
+  }
+
+  & .cta-primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+    box-shadow: none;
+    font-family: var(--body-face), system-ui, sans-serif;
+  }
+  & .cta-primary::before,
+  & .cta-gloss,
+  & .cta-sheen { display: none; }
+  & .cta-ghost {
+    background: transparent;
+    color: var(--color-white);
+    border: 2px solid var(--color-white);
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  @media (hover: hover) {
+    & .cta-primary:hover { filter: brightness(1.05); box-shadow: none; }
+    & .cta-ghost:hover { background: color-mix(in srgb, var(--color-white) 10%, transparent); }
+  }
+
+  & [data-eyebrow] {
+    border: 0;
+    background: none;
+    padding: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--color-white);
+    & span { display: none; }
+  }
+  & [data-hero-text] h1 span > span.overflow-hidden { padding-bottom: .25em; margin-bottom: -.25em; }
+  & [data-hero-tint],
+  & [data-world-fade],
+  & [data-final-inner] { background: none !important; }
+
+  & .price-spin { display: none; }
+  & [data-best-frame] { background: var(--color-white) !important; }
+  & [data-best-body] > div[aria-hidden]:first-child { display: none; }
+  & .price-swap + p strong { color: var(--color-white); }
+  & [data-chip-float] { background: var(--surface); border-color: var(--line); }
+  & .faq-idx { display: none; }
+  & .faq details > p { padding-left: 0; }
+  & #features [data-feat] > div,
+  & .shadow-card { box-shadow: none; }
+}
+
+/* ---------- light looks ---------- */
+html[data-look="sky"],
+html[data-look="white"],
+html[data-look="yellow"],
+html[data-look="mix"] {
+  color-scheme: light;
+  & [data-phone] { box-shadow: 0 24px 50px -24px rgba(0, 0, 0, .45); }
+}
+
+/* ---------- sky (colours, buttons and cards are shared with mix) ---------- */
+html:is([data-look="sky"], [data-look="mix"]) {
+  --bg: #fff;
+  --surface: #fff;
+  --line: rgba(11, 37, 64, .16);
+  --text: #0b2540;
+  --muted: #3a5570;
+  --accent: #ffd23f;
+  --accent-ink: #0b2540;
+  --accent-shadow: #0b2540;
+  --color-white: #0b2540;
+  --color-black: #fff;
+
+  & #how { background: linear-gradient(#86ccff 0%, #c4e8ff 62%, #fff 100%); }
+  & .cta-primary {
+    border: 3px solid #0b2540;
+    box-shadow: 0 5px 0 var(--cta-shadow, #0b2540);
+    font-weight: 900;
+  }
+  /* translate is !important: the magnetic hover writes an inline translate: none */
+  & .cta-primary:active { translate: 0 4px !important; box-shadow: 0 1px 0 var(--cta-shadow, #0b2540); }
+  & .cta-sm.cta-primary { border-width: 2px; box-shadow: 0 3px 0 var(--cta-shadow, #0b2540); }
+  & .cta-sm.cta-primary:active { box-shadow: 0 1px 0 var(--cta-shadow, #0b2540); }
+  & .cta-lg.cta-ghost { background: #fff; border-width: 3px; font-weight: 800; }
+
+  & #features [data-feat] > div { background: #e6f4ff; border: 0; }
+}
+
+html[data-look="sky"] {
+  --display-face: var(--font-nunito);
+  --body-face: var(--font-nunito);
+
+  & #final [data-final-inner] { background: linear-gradient(#fff, #a9dcff) !important; }
+  & :is(h1, h2, h3) { font-weight: 900; letter-spacing: -.02em; }
+  & .cta { border-radius: 16px; }
+  & #features [data-feat] > div { border-radius: 28px; }
+  & #pricing :is([data-plan]:not([data-best]), [data-best-frame]) { border-radius: 28px; }
+  & [data-best-body] { background: #e6f4ff; border-radius: 26px; }
+
+  @media (min-width: 1024px) {
+    & [data-hero-body] { align-items: flex-start; padding-top: clamp(96px, 12vh, 128px); }
+    & [data-hero-text] {
+      width: 100%;
+      align-items: center;
+      text-align: center;
+      & > div[data-fade]:not([data-eyebrow]) { justify-content: center; }
+      & h1 { font-size: clamp(48px, 5.2vw, 86px) !important; line-height: 1; }
+      & p { max-width: 640px; }
+    }
+    & [data-hero-phone] {
+      left: 0;
+      right: 0;
+      margin-inline: auto;
+      bottom: -24%;
+      rotate: 6deg !important; /* cancels GSAP's -6deg */
+    }
+    & [data-world] {
+      inset: 22% 0 -22% 0;
+      mask-image: linear-gradient(to bottom, transparent 22%, #000 26%) !important; /* hides the cloud behind the paragraph */
+    }
+    & [data-hero-chip] { top: 60px !important; }
+    & [data-hero-chip]:not([data-hero-chip] ~ [data-hero-chip]) { left: -62% !important; }
+    & [data-hero-chip] ~ [data-hero-chip] { left: 118% !important; }
+  }
+}
+
+/* ---------- white ---------- */
+html[data-look="white"] {
+  --bg: #fff;
+  --surface: #fff;
+  --line: rgba(0, 0, 0, .18);
+  --text: #0a0a0a;
+  --muted: #55555c;
+  --accent: #ff2e7e;
+  --accent-ink: #0a0a0a;
+  --accent-shadow: #0a0a0a;
+  --color-white: #0a0a0a;
+  --color-black: #fff;
+  --display-face: var(--font-barlow-condensed);
+  --body-face: var(--font-barlow);
+
+  & :is(.cta, #features [data-feat] > div, #features [data-feat] > div > span, #pricing *,
+    [data-autopilot], [data-analytics] > div:not([aria-hidden]),
+    [data-chip-float], [data-chip-connect], [data-chip-ready]) { border-radius: 0; }
+
+  & :is(h1, h2) { text-transform: uppercase; font-weight: 800; letter-spacing: -.01em; line-height: .9; }
+  & h3 { font-weight: 800; }
+  & #features h3 { font-size: 26px; }
+  & :is(#features, #pricing, #faq) h2 {
+    font-size: clamp(48px, 7vw, 104px);
+    text-align: left;
+    & + p { text-align: left; margin-left: 0; }
+  }
+  & #faq .faq { max-width: none; }
+
+  /* black blocks */
+  & :is(#features, #marquee) {
+    --bg: #0a0a0a;
+    --surface: #0a0a0a;
+    --line: rgba(255, 255, 255, .24);
+    --text: #fff;
+    --muted: #b4b4bb;
+    --color-white: #fff;
+    --color-black: #0a0a0a;
+    color: var(--text);
+    background: var(--bg);
+  }
+  & #features { box-shadow: 0 0 0 100vmax var(--bg); clip-path: inset(0 -100vmax); }
+  & #features [data-feat] > div { border-width: 2px 0 0 0; padding-inline: 0; border-color: #fff; }
+
+  @media (min-width: 1024px) {
+    & [data-hero-text] { width: 64%; }
+    & [data-hero-text] h1 { font-size: clamp(62px, 6.3vw, 122px) !important; line-height: .86; }
+    & [data-hero-phone] { rotate: 6deg !important; }
+  }
+}
+
+html:is([data-look="white"], [data-look="mix"]) #marquee {
+  -webkit-mask-image: none;
+  mask-image: none;
+  padding-block: 28px;
+  & [data-row] ~ [data-row] { display: none; }
+}
+
+/* ---------- forest ---------- */
+html[data-look="forest"] {
+  --bg: #0f3d2e;
+  --surface: #17503d;
+  --line: rgba(241, 247, 233, .16);
+  --text: #f1f7e9;
+  --muted: #b9d4c2;
+  --accent: #ff9ecb;
+  --accent-ink: #0f3d2e;
+  --accent-shadow: #092a1f;
+  --color-white: #f1f7e9;
+  --color-black: #0f3d2e;
+  --display-face: var(--font-bricolage);
+  --body-face: var(--font-bricolage);
+  color-scheme: dark;
+
+  & :is(h1, h2, h3) { font-weight: 700; letter-spacing: -.03em; }
+  & .cta { border-radius: 999px; }
+  & :is(#features [data-feat] > div, #pricing [data-plan]:not([data-best])) { border-radius: 28px; border: 0; }
+  & #pricing [data-plan]:first-child { border: 2px solid var(--line); }
+  & [data-best-frame] { border-radius: 28px; }
+  & [data-best-body] { background: #1f6049; border-radius: 26px; }
+
+  & :is(#features, #faq) h2 {
+    text-align: left;
+    & + p { text-align: left; margin-left: 0; }
+  }
+
+  @media (min-width: 1024px) {
+    & #faq {
+      display: grid;
+      grid-template-columns: 1fr 1.4fr;
+      gap: 64px;
+      & h2 { position: sticky; top: 110px; align-self: start; }
+      & .faq { margin: 0; max-width: none; }
+    }
+    & [data-hero-text] { margin-left: auto; width: 45%; }
+    & [data-hero-text] h1 { font-size: clamp(44px, 3.9vw, 72px) !important; line-height: 1; }
+    & [data-hero-phone] { right: auto; left: clamp(150px, 13vw, 240px); rotate: 12deg !important; }
+    & [data-hero-chip]:not([data-hero-chip] ~ [data-hero-chip]) { left: 82% !important; }
+    & [data-hero-chip]:not([data-hero-chip] ~ [data-hero-chip]) [data-chip-float] { white-space: nowrap; }
+    & [data-hero-chip] ~ [data-hero-chip] { left: 88% !important; }
+  }
+}
+
+/* ---------- yellow ---------- */
+html[data-look="yellow"] {
+  --bg: #fff;
+  --surface: #fff3c4;
+  --line: rgba(20, 20, 20, .14);
+  --text: #141414;
+  --muted: #4d4730;
+  --accent: #141414;
+  --accent-ink: #fff;
+  --accent-shadow: #000;
+  --color-white: #141414;
+  --color-black: #fff;
+
+  & #how { --bg: #ffc931; background: var(--bg); }
+  & #final [data-final-inner] { background: #ffc931 !important; }
+  & .cta { border-radius: 12px; }
+  & :is(#features [data-feat] > div, #pricing [data-plan]:not([data-best])) { border-radius: 14px; border: 0; }
+  & [data-best-frame] { border-radius: 14px; }
+  & [data-best-body] { background: #ffc931; border-radius: 12px; }
+}
+
+/* ---------- yellow type, nav and hero, shared with mix ---------- */
+html:is([data-look="yellow"], [data-look="mix"]) {
+  --display-face: var(--font-rubik);
+  --body-face: var(--font-rubik);
+
+  & :is(h1, h2, h3) { font-weight: 800; letter-spacing: -.03em; }
+  & #pricing [data-plan]:first-child { border: 2px solid var(--line); }
+
+  @media (min-width: 768px) {
+    & body > header {
+      inset: 14px 0 auto 0;
+      border: 0;
+      background: none;
+      backdrop-filter: none;
+      & > div {
+        max-width: 1120px;
+        margin-inline: auto;
+        height: 60px;
+        padding-inline: 22px 10px;
+        background: #fff;
+        border-radius: 16px;
+      }
+    }
+  }
+  @media (min-width: 1024px) {
+    & [data-hero-body] { align-items: flex-end; padding-bottom: 7vh; }
+    & [data-hero-text] { width: 58%; }
+    & [data-hero-text] h1 { font-size: clamp(56px, 6vw, 108px) !important; line-height: .94; }
+    & [data-hero-phone] { rotate: 6deg !important; }
+  }
+}
+
+/* ---------- mix ---------- */
+html[data-look="mix"] {
+  & .cta { border-radius: 14px; }
+  & :is(#features [data-feat] > div, #pricing [data-plan]:not([data-best]), [data-best-frame]) { border-radius: 20px; }
+  & [data-best-body] { background: #fff3c4; border-radius: 18px; }
+
+  & #marquee {
+    --bg: #ffd23f;
+    background: var(--bg);
+    color: var(--text);
+    border: 0;
+  }
+  & #final [data-final-inner] {
+    --accent: #0b2540;
+    --accent-ink: #fff;
+    --cta-shadow: rgba(11, 37, 64, .35);
+    background: #ffd23f !important;
+  }
+
+  @media (min-width: 768px) {
+    & body > header > div { height: 64px; border: 2px solid #0b2540; }
+  }
+}
+
+/* ---------- island shift: only at the top of the page, back to centre as the steps start ---------- */
+html[data-look="white"] { --world-x: 15%; }
+html[data-look="forest"] { --world-x: -32%; --world-s: .8; }
+html:is([data-look="yellow"], [data-look="mix"]) { --world-x: 9%; --world-y: -12%; }
+
+@keyframes look-world {
+  from { translate: var(--world-x, 0) var(--world-y, 0); scale: var(--world-s, 1); }
+  to { translate: 0 0; scale: 1; }
+}
+@media (min-width: 1024px) {
+  @supports (animation-timeline: scroll()) {
+    @media (prefers-reduced-motion: no-preference) {
+      :is(html[data-look="white"], html[data-look="forest"], html[data-look="yellow"], html[data-look="mix"]) [data-world] {
+        animation: look-world linear both;
+        animation-timeline: scroll(root);
+        animation-range: 0px 900px;
+        animation-play-state: running !important; /* scroll-driven, so the motion pause button must not freeze it */
+      }
+    }
+  }
+  @supports not (animation-timeline: scroll()) {
+    :is(html[data-look="white"], html[data-look="forest"], html[data-look="yellow"], html[data-look="mix"]) [data-world] {
+      translate: var(--world-x, 0) var(--world-y, 0) !important;
+      scale: var(--world-s, 1) !important;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :is(html[data-look="white"], html[data-look="forest"], html[data-look="yellow"], html[data-look="mix"]) [data-world] {
+      translate: var(--world-x, 0) var(--world-y, 0) !important;
+      scale: var(--world-s, 1) !important;
+    }
+  }
+}

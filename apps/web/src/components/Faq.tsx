@@ -56,7 +56,7 @@ export default function Faq() {
         .faq details[open] .faq-plus{transform:rotate(45deg)}
         .faq summary::-webkit-details-marker{display:none}
         .faq-idx{transition:color .2s}
-        .faq details[open] .faq-idx,.faq details:hover .faq-idx{color:#fff}
+        .faq details[open] .faq-idx,.faq details:hover .faq-idx{color:var(--color-white)}
       `}</style>
       <ScrollWords
         as="h2"

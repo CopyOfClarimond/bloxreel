@@ -137,7 +137,7 @@ export default function Examples() {
     >
       <div ref={headRef} className="relative z-10 mb-12 md:mb-0 md:flex md:flex-col md:justify-center md:self-stretch md:w-[38vw] md:shrink-0 md:bg-[var(--bg)] md:py-10 md:pl-[clamp(40px,5vw,96px)] md:pr-8">
         <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-muted">Examples</p>
-        <h2 className="mt-4 font-display font-black leading-[1.02] text-white" style={{ fontSize: "clamp(36px,4.4vw,64px)" }}>
+        <h2 className="mt-4 font-display font-black leading-[1.02] text-white text-[clamp(36px,4.4vw,64px)]">
           Shorts that look like you hired an editor.
         </h2>
         <p className="mt-5 max-w-[480px] text-[17px] text-muted">

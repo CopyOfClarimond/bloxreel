@@ -44,12 +44,6 @@ const holo = <T extends THREE.Material>(m: T) => {
   return m;
 };
 
-const matCache = new Map<string, THREE.MeshStandardMaterial>();
-const mat = (c: string) => {
-  let m = matCache.get(c);
-  if (!m) matCache.set(c, (m = holo(new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0 }))));
-  return m;
-};
 const geoCache = new Map<string, RoundedBoxGeometry>();
 const rb = (w: number, h: number, d: number) => {
   const k = `${w}|${h}|${d}`;
@@ -58,29 +52,39 @@ const rb = (w: number, h: number, d: number) => {
   return g;
 };
 
-function Cube({ p = [0, 0, 0], s = [1, 1, 1], c }: { p?: Vec3; s?: Vec3; c: string }) {
-  return <mesh geometry={rb(...s)} material={mat(c)} position={p} />;
+/* ---------- island parts: named nodes of one GLB, modelled in art/island ---------- */
+const ISLAND_URL = "/models/island.glb";
+useGLTF.preload(ISLAND_URL, false, false);
+
+/** A clone of one top-level node at its own pivot. Geometry and materials stay shared, so nothing here is disposed. */
+function usePart(name: string) {
+  const { scene } = useGLTF(ISLAND_URL, false, false);
+  return useMemo(() => {
+    const part = scene.getObjectByName(name)!.clone(true);
+    part.position.set(0, 0, 0);
+    part.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const m = o.material as THREE.Material;
+      if ((m.name === "Paint" || m.name === "Gold") && m.onBeforeCompile !== holoPatch) holo(m);
+    });
+    return part;
+  }, [scene, name]);
 }
 
-/* ---------- island: 3 stacked rounded slabs ---------- */
+function Part({ name }: { name: string }) {
+  return <primitive object={usePart(name)} />;
+}
+
 function Island() {
-  return (
-    <>
-      <Cube p={[0, -0.35, 0]} s={[10, 0.7, 10]} c="#5ED68A" />
-      <Cube p={[0, -0.7 - 0.7, 0]} s={[9.2, 1.4, 9.2]} c="#C98B58" />
-      <Cube p={[0, -2.1 - 0.6, 0]} s={[7, 1.2, 7]} c="#B8794A" />
-    </>
-  );
+  return <Part name="Island" />;
 }
 
 function Trees() {
   return (
     <>
-      {([[-3.9, -3.9], [3.6, -2.8], [-3.8, 3.7]] as const).map(([x, z]) => (
+      {([[-3.9, -3.9], [3.6, -2.8], [-3.8, 3.7]] as const).map(([x, z], i) => (
         <group key={x} position={[x, 0, z]}>
-          <Cube p={[0, 0.7, 0]} s={[0.5, 1.4, 0.5]} c="#9A6A43" />
-          <Cube p={[0, 2.2, 0]} s={[1.8, 1.6, 1.8]} c="#3FBF73" />
-          <Cube p={[0, 3.4, 0]} s={[1.2, 0.8, 1.2]} c="#52D487" />
+          <Part name={`Tree${i + 1}`} />
         </group>
       ))}
     </>
@@ -88,31 +92,26 @@ function Trees() {
 }
 
 const BOSS: Vec3 = [-0.6, 0, -0.2];
-const PAD_GEO = new THREE.CylinderGeometry(1.4, 1.4, 0.25, 32);
 
 function Boss({ still }: { still: boolean }) {
   const g = useRef<THREE.Group>(null);
   useFrame(({ clock }) => {
-    if (g.current) g.current.position.y = 1.05 + (still ? 0 : Math.sin(clock.elapsedTime * 2) * 0.08);
+    if (!g.current) return;
+    const wave = still ? 0 : Math.sin(clock.elapsedTime * 2);
+    g.current.position.y = 1.05 + wave * 0.08;
+    const sy = 1 + wave * 0.04; // squash and stretch
+    g.current.scale.set(1 / sy, sy, 1 / sy);
   });
   return (
     <group position={BOSS}>
-      <mesh geometry={PAD_GEO} material={mat("#D9DEE6")} position={[0, 0.125, 0]} />
+      <Part name="BossPad" />
       <group ref={g} position={[0, 1.05, 0]}>
-        <Cube s={[1.6, 1.6, 1.6]} c="#FF5A5F" />
-        {[-0.4, 0.4].map((x) => (
-          <group key={x}>
-            <Cube p={[x, 0.2, 0.8]} s={[0.3, 0.3, 0.3]} c="#FFFFFF" />
-            <Cube p={[x, 0.2, 0.93]} s={[0.14, 0.14, 0.14]} c="#1B1B22" />
-          </group>
-        ))}
+        <Part name="Boss" />
       </group>
     </group>
   );
 }
 
-const COIN_GEO = new THREE.CylinderGeometry(0.3, 0.3, 0.1, 24).rotateX(Math.PI / 2);
-const COIN_MAT = holo(new THREE.MeshStandardMaterial({ color: "#FFC53D", emissive: "#8a5a00", emissiveIntensity: 0.25, metalness: 0.6, roughness: 0.25 }));
 // laps around the boss: clear of its pad, the trees, lamps and island edge, and not hidden behind the hero phones
 const AVATAR_CENTER = BOSS;
 const WALK_R = 2.9;
@@ -125,7 +124,7 @@ const SPARK_GEO = new THREE.SphereGeometry(0.07, 8, 6);
 const SPARKS = Array.from({ length: 6 }, (_, k) => [Math.cos((k / 6) * Math.PI * 2), Math.sin((k / 6) * Math.PI * 2)] as const);
 
 function Coins({ still }: { still: boolean }) {
-  const refs = useRef<(THREE.Mesh | null)[]>([]);
+  const refs = useRef<(THREE.Group | null)[]>([]);
   const bursts = useRef<(THREE.Group | null)[]>([]);
   const hit = useRef(COINS.map(() => -10));
   const sparkMats = useMemo(() => COINS.map(() => new THREE.MeshBasicMaterial({ color: "#FFD45A", transparent: true, depthWrite: false, toneMapped: false })), []);
@@ -169,7 +168,9 @@ function Coins({ still }: { still: boolean }) {
     <>
       {COINS.map((c, i) => (
         <group key={i} position={[c.x, 0, c.z]}>
-          <mesh ref={(m) => { refs.current[i] = m; }} geometry={COIN_GEO} material={COIN_MAT} position={[0, 0.9, 0]} />
+          <group ref={(m) => { refs.current[i] = m; }} position={[0, 0.9, 0]}>
+            <Part name="Coin" />
+          </group>
           <group ref={(g) => { bursts.current[i] = g; }} position={[0, 0.9, 0]} visible={false}>
             {SPARKS.map((_, k) => (
               <mesh key={k} geometry={SPARK_GEO} material={sparkMats[i]} />
@@ -181,25 +182,20 @@ function Coins({ still }: { still: boolean }) {
   );
 }
 
-const PADS: { p: Vec3; c: string }[] = [
-  { p: [5.9, 0.5, -1.2], c: "#7AA7FF" },
-  { p: [7, 1.2, -0.4], c: "#FFD166" },
-  { p: [8.1, 1.9, 0.4], c: "#FF8FAB" },
-  { p: [9.2, 2.6, 1.2], c: "#B497FF" },
-];
+const PADS: Vec3[] = [[5.9, 0.5, -1.2], [7, 1.2, -0.4], [8.1, 1.9, 0.4], [9.2, 2.6, 1.2]];
 
 function Obby({ still }: { still: boolean }) {
   const refs = useRef<(THREE.Group | null)[]>([]);
   useFrame(({ clock }) => {
     refs.current.forEach((g, i) => {
-      if (g) g.position.y = PADS[i].p[1] + (still ? 0 : Math.sin(clock.elapsedTime * 1.6 + i * 1.2) * 0.12);
+      if (g) g.position.y = PADS[i][1] + (still ? 0 : Math.sin(clock.elapsedTime * 1.6 + i * 1.2) * 0.12);
     });
   });
   return (
     <>
-      {PADS.map((d, i) => (
-        <group key={i} ref={(g) => { refs.current[i] = g; }} position={d.p}>
-          <Cube s={[1.2, 0.3, 1.2]} c={d.c} />
+      {PADS.map((p, i) => (
+        <group key={i} ref={(g) => { refs.current[i] = g; }} position={p}>
+          <Part name={`Pad${i + 1}`} />
         </group>
       ))}
     </>
@@ -403,8 +399,6 @@ function Lights({ progress, still }: { progress: Progress; still: boolean }) {
 }
 
 const LAMPS: Vec3[] = [[0, 0, 4.3], [-4.3, 0, 0.8], [0.4, 0, -4.2]];
-const BULB_GEO = new THREE.SphereGeometry(0.24, 20, 14);
-const BULB_MAT = new THREE.MeshStandardMaterial({ color: "#ffd9a0", emissive: "#ffb347", emissiveIntensity: 2.2 });
 
 function Lamps({ progress, still }: { progress: Progress; still: boolean }) {
   const refs = useRef<(THREE.Group | null)[]>([]);
@@ -423,8 +417,7 @@ function Lamps({ progress, still }: { progress: Progress; still: boolean }) {
     <>
       {LAMPS.map((p, i) => (
         <group key={i} ref={(g) => { refs.current[i] = g; }} position={p} visible={false}>
-          <Cube p={[0, 0.45, 0]} s={[0.16, 0.9, 0.16]} c="#4A4A58" />
-          <mesh geometry={BULB_GEO} material={BULB_MAT} position={[0, 1.05, 0]} />
+          <Part name="Lamp" />
         </group>
       ))}
       <pointLight ref={light} color="#ffb347" intensity={0} distance={11} position={[0, 1.6, 4.3]} />
@@ -432,9 +425,6 @@ function Lamps({ progress, still }: { progress: Progress; still: boolean }) {
   );
 }
 
-const CLOUD_MAT = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1, transparent: true, opacity: 0.8 });
-// x, y, z, width, height, depth: blocky, like the rest of the island
-const PUFFS = [[0, 0, 0, 3.4, 0.8, 1.6], [0.35, 0.65, 0, 1.7, 0.7, 1.2], [-1.2, -0.1, 0.5, 1.4, 0.6, 1.1]] as const;
 // off = angle from "straight behind the island", so they never drift in front of the boss or avatar
 const CLOUDS = [
   { off: -0.85, y: 4.5, r: 11, s: 1 },
@@ -444,6 +434,11 @@ const CLOUDS = [
 
 function Clouds({ progress, still, layout }: { progress: Progress; still: boolean; layout: "desktop" | "mobile" }) {
   const refs = useRef<(THREE.Group | null)[]>([]);
+  const cloud = useGLTF(ISLAND_URL, false, false).materials.Cloud as THREE.MeshStandardMaterial;
+  useEffect(() => {
+    cloud.transparent = false;
+    cloud.opacity = 1;
+  }, [cloud]);
   useFrame(({ clock, camera }) => {
     const t = still ? 0 : clock.elapsedTime;
     const behind = Math.atan2(camera.position.z, camera.position.x) + Math.PI;
@@ -454,15 +449,13 @@ function Clouds({ progress, still, layout }: { progress: Progress; still: boolea
       const a = behind + c.off + Math.sin(t * 0.07 + i * 2.1) * 0.4;
       g.position.set(Math.cos(a) * c.r, c.y + Math.sin(t * 0.3 + i) * 0.2, Math.sin(a) * c.r);
     });
-    tint(CLOUD_MAT.color, CLOUD_C, still ? 0 : duskAt(progress.current), still ? 0 : nightAt(progress.current));
+    tint(cloud.color, CLOUD_C, still ? 0 : duskAt(progress.current), still ? 0 : nightAt(progress.current));
   });
   return (
     <>
       {CLOUDS.map((c, i) => (
         <group key={i} ref={(g) => { refs.current[i] = g; }} scale={c.s}>
-          {PUFFS.map(([x, y, z, w, h, d], k) => (
-            <mesh key={k} geometry={rb(w, h, d)} material={CLOUD_MAT} position={[x, y, z]} />
-          ))}
+          <Part name={i % 2 ? "Cloud2" : "Cloud1"} />
         </group>
       ))}
     </>
@@ -676,21 +669,26 @@ function World({ progress, layout, still, els, onReady }: { progress: Progress; 
     <>
       <Lights progress={progress} still={still} />
       <ContactShadows position={[0, -4.2, 0]} opacity={0.45} scale={18} blur={2.8} far={6} />
-      <Clouds progress={progress} still={still} layout={layout} />
+      <Optional>
+        <Clouds progress={progress} still={still} layout={layout} />
+      </Optional>
       <Drone progress={progress} still={still} layout={layout} />
-      <group ref={island}>
-        <Island />
-        <Trees />
-        <Boss still={still} />
-        <Coins still={still} />
-        <Obby still={still} />
-        <Optional>
-          <Avatar still={still} />
-        </Optional>
-        <Scanner progress={progress} still={still} />
-        <Lamps progress={progress} still={still} />
-        <Sparkles count={40} scale={[16, 8, 16]} size={2} speed={still ? 0 : 0.25} opacity={0.5} color="#ffffff" position={[0, 2, 0]} />
-      </group>
+      {/* island.glb failing to load leaves this out; the page and onReady carry on */}
+      <Optional>
+        <group ref={island}>
+          <Island />
+          <Trees />
+          <Boss still={still} />
+          <Coins still={still} />
+          <Obby still={still} />
+          <Optional>
+            <Avatar still={still} />
+          </Optional>
+          <Scanner progress={progress} still={still} />
+          <Lamps progress={progress} still={still} />
+          <Sparkles count={40} scale={[16, 8, 16]} size={2} speed={still ? 0 : 0.25} opacity={0.5} color="#ffffff" position={[0, 2, 0]} />
+        </group>
+      </Optional>
     </>
   );
 }

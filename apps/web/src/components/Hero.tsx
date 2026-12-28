@@ -80,7 +80,7 @@ function words(text: string, grad = false) {
           style={
             grad
               ? {
-                  background: "linear-gradient(180deg,#fff,#9CA3AF)",
+                  background: "linear-gradient(180deg,var(--color-white),var(--grad-end,#9CA3AF))",
                   WebkitBackgroundClip: "text",
                   backgroundClip: "text",
                   color: "transparent",
@@ -257,8 +257,8 @@ export default function Hero() {
             .to("[data-chip-ready]", { opacity: 0, y: 10, duration: 0.3 }, 6.0)
             .to("[data-row-phone]", { y: -60, scale: () => base() * 0.82, duration: 0.8 }, 6.0)
             .fromTo("[data-autopilot]", { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5 }, 6.2)
-            .to("[data-toggle-knob]", { x: 18, backgroundColor: "#0A0A0A", duration: 0.35 }, 6.6)
-            .to("[data-toggle-track]", { backgroundColor: "#fff", duration: 0.35 }, 6.6)
+            .to("[data-toggle-knob]", { x: 18, backgroundColor: "var(--color-black)", duration: 0.35 }, 6.6)
+            .to("[data-toggle-track]", { backgroundColor: "var(--color-white)", duration: 0.35 }, 6.6)
             .fromTo("[data-day-thumb]", { y: -26, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, stagger: 0.18, ease: "back.out(1.6)" }, 6.8)
             .fromTo("[data-day-check]", { scale: 0, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.3, stagger: 0.18 }, 6.9)
             .fromTo("[data-day-dots]", { opacity: 0 }, { opacity: 1, duration: 0.3, stagger: 0.18 }, 6.9)
@@ -308,12 +308,13 @@ export default function Hero() {
     <section ref={root} id="how" className="relative h-[100svh] min-h-[600px] overflow-hidden">
       <div
         aria-hidden
+        data-hero-tint
         className="pointer-events-none absolute inset-0 z-0"
         style={{ background: "radial-gradient(60% 50% at 20% 10%, rgba(255,255,255,.06), transparent)" }}
       />
 
       {/* text column */}
-      <div className="w-full px-6 md:px-10 xl:px-[clamp(40px,5vw,96px)] pb-8 pt-[110px] max-md:[@media(max-height:740px)]:pt-[84px] md:pt-[88px] lg:flex lg:h-full lg:items-center lg:pb-0 lg:pt-[68px]">
+      <div data-hero-body className="w-full px-6 md:px-10 xl:px-[clamp(40px,5vw,96px)] pb-8 pt-[110px] max-md:[@media(max-height:740px)]:pt-[84px] md:pt-[88px] lg:flex lg:h-full lg:items-center lg:pb-0 lg:pt-[68px]">
         <div
           data-hero-text
           // scrolled past, this block is invisible: a keyboard user who tabs back to it goes back up to it
@@ -322,6 +323,7 @@ export default function Hero() {
         >
           <div
             data-fade
+            data-eyebrow
             className="inline-flex items-center gap-2 rounded-full border border-line bg-white/[.06] px-3 py-1.5 text-[13px] font-semibold text-white/80"
           >
             <span className="size-1.5 rounded-full bg-white" />
@@ -361,6 +363,7 @@ export default function Hero() {
         </div>
         <div
           aria-hidden
+          data-world-fade
           className="pointer-events-none absolute inset-0"
           style={{ background: "radial-gradient(70% 60% at 50% 50%, transparent, var(--bg))" }}
         />
@@ -462,7 +465,7 @@ export default function Hero() {
                         data-viral-pulse
                         className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-[13px] font-extrabold text-black"
                       >
-                        <Flame size={14} color="#000" aria-hidden /> Example: your top video
+                        <Flame size={14} color="currentColor" aria-hidden /> Example: your top video
                       </div>
                     </div>
                   </div>

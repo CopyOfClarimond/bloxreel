@@ -1,15 +1,16 @@
-/** The owner's price table of 2026-12-12. `cheap` is the id of Starter in the database and at Paddle. */
+/** Prices: the owner's table of 2026-12-12; what each plan unlocks: 2026-12-28. `cheap` is the id of Starter in the database and at Paddle.
+ *  revisions = "change something" per video; learns = lessons and drop-offs from the game's own stats; freshIdeas = ideas researched every week; ownIdeas = the user says what to make. */
 export const PLANS = {
-  cheap: { label: "Starter", priceMonthlyUsd: 29, priceYearlyUsd: 290, videosPerMonth: 30, aiVideosPerMonth: 0, maxGames: 2, socialSets: 1, aiCapUsd: 12, storageGb: 5 },
-  pro: { label: "Pro", priceMonthlyUsd: 49, priceYearlyUsd: 490, videosPerMonth: 60, aiVideosPerMonth: 3, maxGames: 3, socialSets: 1, aiCapUsd: 22, storageGb: 10 },
-  studio: { label: "Studio", priceMonthlyUsd: 99, priceYearlyUsd: 990, videosPerMonth: 120, aiVideosPerMonth: 6, maxGames: Infinity, socialSets: 2, aiCapUsd: 42, storageGb: 20 },
+  cheap: { label: "Starter", priceMonthlyUsd: 29, priceYearlyUsd: 290, videosPerMonth: 30, revisions: 1, postsPerDay: 1, learns: false, freshIdeas: false, ownIdeas: false, maxGames: 2, socialSets: 1, aiCapUsd: 12, storageGb: 5 },
+  pro: { label: "Pro", priceMonthlyUsd: 49, priceYearlyUsd: 490, videosPerMonth: 60, revisions: 3, postsPerDay: 2, learns: true, freshIdeas: true, ownIdeas: false, maxGames: 3, socialSets: 1, aiCapUsd: 22, storageGb: 10 },
+  studio: { label: "Studio", priceMonthlyUsd: 99, priceYearlyUsd: 990, videosPerMonth: 120, revisions: 5, postsPerDay: 3, learns: true, freshIdeas: true, ownIdeas: true, maxGames: Infinity, socialSets: 2, aiCapUsd: 42, storageGb: 20 },
 } as const;
 
 export type PlanId = keyof typeof PLANS;
 export const PLAN_IDS = ["cheap", "pro", "studio"] as const satisfies readonly PlanId[];
 export const isPlanId = (x: unknown): x is PlanId => PLAN_IDS.includes(x as PlanId);
 
-/** Without a plan: videos per account in total, watermarked, to watch and download. claim_trial() in the database grants the same number. */
+/** Without a plan: videos per account in total, watermarked, to watch and download: one filmed, the others are new versions of it. claim_trial() in the database grants the same number. */
 export const FREE = { videos: 3, maxGames: 1, storageGb: 2 } as const;
 
 export const maxGames = (plan: PlanId | null): number => (plan ? PLANS[plan].maxGames : FREE.maxGames);
@@ -47,6 +48,9 @@ export const LIMITS = {
   /** Used when AI_DAILY_ALERT_USD is not set. All AI stops for the day at twice the alert. */
   aiDailyAlertUsd: 50,
   toolResultMaxBytes: 50_000,
+  /** What a user may write to change a video, and how many texts we read a day (each costs an AI call). */
+  wishMaxChars: 300,
+  wishesPerDay: 10,
 } as const;
 
 /** AI spend per user and month in USD: every video of the plan at its measured cost (COSTS.md) plus a few game scans. Past it videos get the stories written without AI.

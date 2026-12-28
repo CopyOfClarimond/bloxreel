@@ -163,21 +163,21 @@ function PlanCard({ plan, yearly }: { plan: PlanId; yearly: boolean }) {
   );
   if (!best) return <div data-plan={plan === "cheap" ? "l" : "r"} className="relative flex flex-col rounded-[24px] border border-line bg-surface p-6 shadow-card">{body}</div>;
   return (
-    <div data-plan="r" className="xl:-my-4">
-      <div className="relative h-full overflow-hidden rounded-[24px] p-[2px]" style={{ background: "linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,.12))" }}>
+    <div data-plan="r" data-best className="xl:-my-4">
+      <div data-best-frame className="relative h-full overflow-hidden rounded-[24px] p-[2px]" style={{ background: "linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,.12))" }}>
         <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div
             className="price-spin aspect-square w-[250%] shrink-0"
             style={{ background: "conic-gradient(from 0deg, transparent 0 70%, rgba(255,255,255,.5) 90%, transparent 100%)" }}
           />
         </div>
-        <div className="relative flex h-full flex-col overflow-hidden rounded-[22px] bg-surface p-6 shadow-card xl:py-10">
+        <div data-best-body className="relative flex h-full flex-col overflow-hidden rounded-[22px] bg-surface p-6 shadow-card xl:py-10">
           <div
             aria-hidden
             className="pointer-events-none absolute inset-x-0 top-0 h-40"
             style={{ background: "radial-gradient(70% 100% at 50% 0%, rgba(255,255,255,.13), transparent)" }}
           />
-          <span className="absolute right-5 top-5 rounded-full bg-white px-2.5 py-1 text-[11px] font-extrabold text-[#0A0A0A] xl:top-9">Recommended</span>
+          <span className="absolute right-5 top-5 rounded-full bg-white px-2.5 py-1 text-[11px] font-extrabold text-black xl:top-9">Recommended</span>
           {body}
         </div>
       </div>

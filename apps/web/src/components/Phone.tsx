@@ -35,6 +35,7 @@ export default function Phone({
   const play = paused ? "paused" : "running";
   return (
     <div
+      data-phone
       role="img"
       aria-label={label}
       className={`${className} aspect-[9/19] rounded-[44px] border border-white/[.12] bg-[#050505] p-[10px] shadow-[0_30px_80px_-20px_rgba(0,0,0,.8),inset_0_0_0_1px_rgba(255,255,255,.04)]`}

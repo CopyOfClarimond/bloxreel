@@ -27,7 +27,7 @@ export default function Nav() {
   return (
     <header
       className={`fixed inset-x-0 top-0 z-50 border-b transition-[background-color,border-color,backdrop-filter] duration-200 ${
-        scrolled ? "border-line bg-[rgba(9,9,11,.72)] backdrop-blur-[12px]" : "border-transparent bg-transparent"
+        scrolled ? "border-line bg-bg/[.72] backdrop-blur-[12px]" : "border-transparent bg-transparent"
       }`}
     >
       <div className="flex h-[68px] w-full items-center justify-between px-4 sm:px-6 md:px-10 xl:px-[clamp(40px,5vw,96px)]">

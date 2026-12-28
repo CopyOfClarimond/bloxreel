@@ -50,7 +50,7 @@ function VisPlatforms() {
   return (
     <div className="flex gap-4">
       {[siTiktok, siYoutubeshorts, siInstagram].map((s) => (
-        <svg key={s.slug} className="feat-plat" viewBox="0 0 24 24" width={22} height={22} fill="#fff" fillOpacity={0.7} role="img" aria-label={s.title}>
+        <svg key={s.slug} className="feat-plat text-white" viewBox="0 0 24 24" width={22} height={22} fill="currentColor" fillOpacity={0.7} role="img" aria-label={s.title}>
           <path d={s.path} />
         </svg>
       ))}
@@ -61,7 +61,7 @@ function VisPlatforms() {
 function VisToggle() {
   return (
     <div className="feat-track h-[26px] w-[44px] rounded-full bg-white p-[3px]">
-      <span className="feat-knob block h-5 w-5 rounded-full bg-[#0A0A0A]" />
+      <span className="feat-knob block h-5 w-5 rounded-full bg-black" />
     </div>
   );
 }
@@ -211,8 +211,8 @@ export default function Features() {
             gsap.set(one(".feat-knob"), { x: 18 });
             gsap
               .timeline({ scrollTrigger: st })
-              .fromTo(one(".feat-track"), { backgroundColor: "rgba(255,255,255,.2)" }, { backgroundColor: "#fff", duration: 0.3 }, 0.3)
-              .fromTo(one(".feat-knob"), { x: 0, backgroundColor: "#fff" }, { x: 18, backgroundColor: "#0A0A0A", duration: 0.3, ease: "back.out(1.5)" }, 0.3);
+              .fromTo(one(".feat-track"), { backgroundColor: "rgba(255,255,255,.2)" }, { backgroundColor: "var(--color-white)", duration: 0.3 }, 0.3)
+              .fromTo(one(".feat-knob"), { x: 0, backgroundColor: "var(--color-white)" }, { x: 18, backgroundColor: "var(--color-black)", duration: 0.3, ease: "back.out(1.5)" }, 0.3);
           } else {
             gsap
               .timeline({ scrollTrigger: st })

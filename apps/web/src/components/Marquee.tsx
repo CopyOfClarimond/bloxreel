@@ -36,8 +36,8 @@ function Row({ words, outline }: { words: string[]; outline?: boolean }) {
         fontSize: "clamp(48px, 8vw, 120px)",
         ...(outline
           ? // fill with the page bg painted over a double-width stroke: hides the font's overlapping inner contours, leaves a clean outer outline
-            { color: "var(--bg)", WebkitTextStroke: "3px rgba(255,255,255,.4)", paintOrder: "stroke fill" }
-          : { color: "#fff" }),
+            { color: "var(--bg)", WebkitTextStroke: "3px color-mix(in srgb, var(--color-white) 40%, transparent)", paintOrder: "stroke fill" }
+          : { color: "var(--color-white)" }),
       }}
     >
       <Group words={words} outline={outline} />
@@ -89,7 +89,7 @@ export default function Marquee() {
   );
 
   return (
-    <section ref={root} aria-hidden className="fade-x overflow-hidden border-y border-line py-16">
+    <section ref={root} id="marquee" aria-hidden className="fade-x overflow-hidden border-y border-line py-16">
       <Row words={ROW1} />
       <Row words={ROW2} outline />
     </section>
