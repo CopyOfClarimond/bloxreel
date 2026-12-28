@@ -330,7 +330,7 @@ export default function Hero() {
       </div>
 
       {/* 3D world: below the hero text until lg, full-bleed behind it from lg */}
-      <div data-world className="absolute inset-x-0 top-[56%] h-[62%] max-md:[@media(max-height:740px)]:top-[60%] z-0 md:h-auto [mask-image:linear-gradient(to_bottom,transparent,#000_20%)] md:-bottom-[15%] md:top-[45%] lg:inset-x-0 lg:-bottom-[28%] lg:top-[28%] lg:[mask-image:linear-gradient(to_bottom,transparent_22%,#000_26%)]">
+      <div data-world className="absolute inset-x-0 top-[56%] h-[62%] max-md:[@media(max-height:740px)]:top-[60%] z-0 md:h-auto [mask-image:linear-gradient(to_bottom,transparent,#000_20%)] md:-bottom-[15%] md:top-[45%] lg:inset-x-0 lg:-bottom-[28%] lg:top-[28%] lg:[mask-image:linear-gradient(to_bottom,transparent_12%,#000_16%)]">
         <div className="absolute inset-0">
           <IslandScene progress={progressRef} layout={layout} />
         </div>

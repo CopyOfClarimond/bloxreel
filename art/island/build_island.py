@@ -1,10 +1,13 @@
-"""BloxReel hero island: models everything, bakes AO into vertex colours, writes island.glb, checks it, renders it.
+"""BloxReel hero island, a square Roblox-simulator map: models everything, bakes AO into vertex colours, writes island.glb, checks it, renders it.
 
 blender -b --factory-startup --python-exit-code 1 --python build_island.py              build + check + renders
 blender -b --factory-startup --python-exit-code 1 --python build_island.py -- norender  build + check
+blender -b --factory-startup --python-exit-code 1 --python build_island.py -- renderonly a_hero
 
 All coordinates are three.js ones (Y up, +Z to the viewer). The GLB is written here and not by Blender's exporter:
-byte normals and an outline that is positions only are what keep it under 900 KB.
+byte normals and an outline that is positions only are what keep it small. Positions below that IslandScene.tsx
+repeats (PADS, TREES, LAMPS, EGGS, RING_C) must stay the same in both files.
+The round island it replaced: island_round.glb, and this script in git before 2026-12-28.
 """
 import json
 import math
@@ -15,20 +18,24 @@ import sys
 import bpy
 import numpy as np
 import openvdb
-from mathutils import Matrix, Vector, geometry
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "..", "..", "apps", "web", "public", "models")
 OUT = os.path.join(WEB, "island.glb")
 RENDERS = os.path.join(HERE, "renders")
+FONT = os.path.join(HERE, "..", "..", "assets", "fonts", "font.ttf")
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
-INK_T = 0.045
-RING_C, RING_IN, RING_OUT = np.array([-0.6, -0.2]), 2.2, 3.6
-LAMPS = [(0, 4.3), (-4.3, 0.8), (0.4, -4.2)]
-TREES = {"Tree1": (-3.9, 0, -3.9), "Tree2": (3.6, 0, -2.8), "Tree3": (-3.8, 0, 3.7)}
-POND = np.array([3.6, 3.6])
+INK_T = 0.05
+HALF, CORNER = 5.0, 1.0  # the island is a rounded square
+RING_C, RING_IN, RING_OUT = np.array([-0.6, -0.2]), 2.3, 3.5  # the avatar laps at 2.9
+PATH_Y, BOSS_Y = 0.07, 0.22
+LAMPS = [(0, 4.3), (-4.45, 0.8), (-1.7, -4.4)]
+TREES = {"Tree1": (-3.75, 0, -3.75), "Tree2": (3.75, 0, -3.75), "Tree3": (-3.75, 0, 3.75)}
+PADS = [(6.2, 0.1, 1.9), (6.9, 0.6, 0.4), (7.5, 1.15, -1.2), (6.9, 1.8, -2.7)]
+SPAWN, EGGS, EGG_DZ = (3.65, 3.65), (3.95, -0.65), 0.8
 rng = np.random.default_rng(7)
 
 # ---------------------------------------------------------------- colour (sRGB floats, made linear on export)
@@ -66,6 +73,8 @@ def painted(dark, base, light, up=0.55):
 
 # ---------------------------------------------------------------- mesh parts
 class Part:
+    low = None  # a coarser twin for the outline
+
     def __init__(self, v, f, mat="Paint", col=None, n=None):
         self.v, self.f, self.mat = np.asarray(v, float), np.asarray(f, int), mat
         self.n = vnormals(self.v, self.f) if n is None else np.asarray(n, float)
@@ -78,6 +87,8 @@ class Part:
             self.v, self.n = self.v @ np.asarray(m).T, self.n @ np.asarray(m).T
             self.n /= np.maximum(np.linalg.norm(self.n, axis=1, keepdims=True), 1e-9)
         self.v = self.v + np.asarray(t, float)
+        if self.low:
+            self.low.move(t, m)
         return self
 
     def keep(self, faces):
@@ -138,16 +149,6 @@ def ell(c, r, m=None):
     return f
 
 
-def cap(a, b, ra, rb=None):
-    a, b = np.asarray(a, float), np.asarray(b, float)
-    rb = ra if rb is None else rb
-
-    def f(p):
-        t = np.clip(((p - a) @ (b - a)) / ((b - a) @ (b - a)), 0, 1)
-        return norm(p - a - t[..., None] * (b - a)) - (ra + (rb - ra) * t)
-    return f
-
-
 def smin(a, b, k):
     h = np.maximum(k - np.abs(a - b), 0) / k
     return np.minimum(a, b) - h * h * k / 4
@@ -160,11 +161,6 @@ def union(fs, k):
             d = smin(d, g(p), k)
         return d
     return f
-
-
-def cut(f, g, k):
-    """f without the side where g > 0"""
-    return lambda p: -smin(-f(p), -g(p), k)
 
 
 def gradient(f, p, e=0.004):
@@ -229,34 +225,6 @@ def ball(c, r, k=16, m=9, **kw):
     kwc = kw.pop("col", None)
     n = p.v / r
     return Part(p.v * r + np.asarray(c, float), p.f, kw.get("mat", "Paint"), kwc, n / np.linalg.norm(n, axis=1, keepdims=True))
-
-
-def tube(path, rad, k=12, lobes=None, **kw):
-    path = np.asarray(path, float)
-    tan = np.gradient(path, axis=0)
-    tan /= np.linalg.norm(tan, axis=1, keepdims=True)
-    a = np.linspace(0, 2 * np.pi, k, endpoint=False)
-    ref = np.array([0.0, 0, 1]) if abs(tan[:, 2]).max() < 0.95 else np.array([1.0, 0, 0])
-    rings = []
-    for i, (p, t, r) in enumerate(zip(path, tan, rad)):
-        x = np.cross(ref, t)
-        x /= np.linalg.norm(x)
-        y = np.cross(t, x)
-        rr = r * (1 + (lobes[i] * np.cos(3 * a + 0.6) if lobes else 0))
-        rings.append(p + (np.cos(a) * rr)[:, None] * x + (np.sin(a) * rr)[:, None] * y)
-    return loft(rings, **kw)
-
-
-def curve(pts, n):
-    """Catmull-Rom through pts"""
-    p = np.asarray(pts, float)
-    p = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
-    out = []
-    for s in np.linspace(0, len(p) - 3 - 1e-6, n):
-        i, t = int(s), s % 1
-        a, b, c, d = p[i:i + 4]
-        out.append(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
-    return np.array(out)
 
 
 def rounded(poly, n, sig):
@@ -333,245 +301,427 @@ def star(r, inner=0.5, n=50, sig=0.03, turn=90):
     return rounded(np.stack([np.cos(a) * rr, np.sin(a) * rr], 1), n, sig * r / 0.3)
 
 
-# ---------------------------------------------------------------- the island
-def R(th):
-    """Outline: a lopsided soft blob, about 5.2 on the axes and 6.2 on the diagonals, never a square."""
-    return 5.70 - 0.40 * np.cos(4 * th) + 0.13 * np.sin(3 * th + 0.6) + 0.11 * np.sin(5 * th - 0.4) + 0.06 * np.sin(7 * th + 2.0)
+def sq(h, r=0.0, k=5, m=1, hz=None):
+    """Rounded square (x, z): `k` steps round a corner, `m` pieces along a side; the point count depends on k and m only"""
+    size = np.array([h, h if hz is None else hz]) - r
+    sign = np.array([(1, 1), (-1, 1), (-1, -1), (1, -1)])
+    out = []
+    for q in range(4):
+        a = np.pi / 2 * (q + np.linspace(0, 1, k + 1))
+        arc = sign[q] * size + r * np.stack([np.cos(a), np.sin(a)], 1)
+        nxt = sign[(q + 1) % 4] * size + r * np.array([np.cos(a[-1]), np.sin(a[-1])])
+        out += [arc, arc[-1] + (nxt - arc[-1]) * (np.arange(1, m) / m)[:, None]]
+    return np.vstack(out)
 
 
-def ringdist(x, z):
-    return np.hypot(x - RING_C[0], z - RING_C[1])
+def clip_corners(poly, c):
+    poly = np.asarray(poly, float)
+    out = []
+    for p, a, b in zip(poly, np.roll(poly, 1, 0), np.roll(poly, -1, 0)):
+        out += [p + (a - p) / np.linalg.norm(a - p) * c, p + (b - p) / np.linalg.norm(b - p) * c]
+    return np.array(out)
 
 
-def path_field(x, z):
-    """< 0 on the worn path: the walking ring and a short way out to the jump pads"""
-    a = np.arctan2(z - RING_C[1], x - RING_C[0])
-    w = 0.52 + 0.05 * np.sin(5 * a + 1) + 0.045 * np.sin(9 * a) + 0.03 * np.sin(14 * a + 2)
-    d = np.abs(ringdist(x, z) - 2.9) - w
-    q = np.stack([x, 0 * x, z], -1)
-    return smin(d, cap((2.2, 0, -0.9), (4.75, 0, -1.2), 0.42, 0.36)(q), 0.5)
+def plate(poly, y0, y1, bev=0.03, c=0.06, col=None, mat="Paint"):
+    """A flat slab with a small bevel, lying on y0"""
+    return slab(clip_corners(poly, c), [(0, y0), (0, y1 - bev), (bev, y1)], (0.93,), cap0=False, col=col, mat=mat)
 
 
-def build_ground():
-    # grass lip: lobes that drip over the edge, 8 samples a lobe so the notches between them stay crisp
-    nl, per = 27, 8
-    w = rng.uniform(0.7, 1.35, nl)
-    w *= 2 * np.pi / w.sum()
-    ln = rng.uniform(0.62, 1.12, nl)
-    ln[1::2] *= 0.8
-    st = np.concatenate([[0], np.cumsum(w)[:-1]])
-    u = np.arange(per) / per
-    th = (st[:, None] + w[:, None] * u).ravel()
-    lobe = np.sqrt(np.maximum(1 - (2 * u - 1) ** 2, 0))
-    L = (0.40 + (ln[:, None] - 0.40) * lobe).ravel()
-    B = np.tile(lobe, nl)
-    prof = [(-0.42 + 0 * B, 0 * B), (-0.24 + 0 * B, -0.012 + 0 * B), (-0.14 + 0.09 * B, -0.06 + 0 * B), (-0.07 + 0.17 * B, -0.16 + 0 * B),
-            (-0.05 + 0.25 * B, -0.16 - (L - 0.16) * 0.33), (-0.06 + 0.28 * B, -0.16 - (L - 0.16) * 0.66), (-0.08 + 0.24 * B, -0.16 - (L - 0.16) * 0.88),
-            (-0.13 + 0.14 * B, -L), (-0.36 + 0 * B, -L * 0.97)]
-    rings = [np.stack([(R(th) + o) * np.cos(th), y, (R(th) + o) * np.sin(th)], 1) for o, y in prof]
-    lip = loft(rings, False, False)
-    if (lip.n[len(th) * 3] * [math.cos(th[0]), 0, math.sin(th[0])]).sum() < 0:
-        lip.f, lip.n = lip.f[:, ::-1], -lip.n
-    lip.n[:len(th)] = [0, 1, 0]
-    t = np.concatenate([np.full(len(th), x) for x in (1.0, 0.98, 0.9, 0.72, 0.55, 0.42, 0.28, 0.12, 0.0)])
-    lip.c[:, :3] = grad3(t, "2FA25F", "62D26E", "A2F28E")
-    crown = np.concatenate([np.full(len(th), x) for x in (0, 0.25, 0.8, 0.5, 0, 0, 0, 0, 0)])
-    lip.c[:, :3] = mix(lip.c[:, :3], H("D2FFAE"), crown * 0.6)
+def box(c, half, r=0.06, k=1, col=None, mat="Paint", m=None):
+    """Rounded box round its middle `c`"""
+    p = rbox(half, r, k, col=col, mat=mat)
+    p.low = rbox(half, r, 1) if k > 1 else None
+    return p.move((0, 0, 0), m).move(c)
 
-    # flat top: points denser along the path edge and round what stands on it, joined by a constrained Delaunay
-    edge = rings[0][:, [0, 2]]
-    pts = [np.empty((0, 2))]
-    s = 0.34
-    gx, gz = np.meshgrid(np.arange(-6.5, 6.5, s), np.arange(-6.5, 6.5, s * 0.866), indexing="ij")
-    gx = gx + (np.arange(gx.shape[1]) % 2) * s / 2
-    g = np.stack([gx.ravel(), gz.ravel()], 1)
-    loops = []
-    for x0 in (RING_C[0] - 2.35, RING_C[0] - 3.45):  # inner and outer edge of the path
-        for lvl in (-0.035, 0.035):  # a double line, so the colour turns over in 7 cm
-            q, loop = np.array([x0, RING_C[1]]), []
-            for _ in range(400):
-                for _ in range(8):
-                    f0 = path_field(*q)
-                    gr = np.array([path_field(q[0] + 0.01, q[1]) - f0, path_field(q[0], q[1] + 0.01) - f0]) / 0.01
-                    q = q - (f0 - lvl) * gr / max(gr @ gr, 0.2)
-                if len(loop) > 9 and np.hypot(*(q - loop[0])) < 0.13:
-                    break
-                loop.append(q)
-                q = q + 0.17 * np.array([-gr[1], gr[0]]) / np.hypot(*gr)
-            else:
-                raise RuntimeError("path edge did not close")
-            loops.append(np.array(loop))
-    kept = np.vstack(loops)
-    ends = np.cumsum([len(x) for x in loops])
-    links = [(a, a + 1 if a + 1 not in ends else a + 1 - len(x)) for x, e in zip(loops, ends) for a in range(e - len(x), e)]
-    around = []
-    for c, r0 in [((x, z), 0.42) for x, _, z in TREES.values()] + [(tuple(RING_C), 1.42)]:
-        for k, r in enumerate((r0, r0 + 0.18, r0 + 0.4)):
-            m = max(12, int(2 * np.pi * r / 0.2))
-            a = np.arange(m) * 2 * np.pi / m + k * 0.1
-            around.append(np.stack([c[0] + r * np.cos(a), c[1] + r * np.sin(a)], 1))
-    extra = np.vstack(around)
-    far = lambda p, q, d: np.array([np.hypot(*(q - x).T).min() > d for x in p])
-    g = g[far(g, kept, 0.16)]
-    g = g[far(g, extra, 0.15)]
-    p = np.vstack([kept, extra, g])
-    rad = np.hypot(*p.T)
-    ok = rad < R(np.arctan2(p[:, 1], p[:, 0])) - 0.42 - 0.12
-    n = len(edge)
-    at = n - 1 + np.cumsum(ok)
-    links = [(int(at[a]), int(at[b])) for a, b in links if ok[a] and ok[b]]
-    allp = np.vstack([edge, p[ok]])
-    v2, _, fc, *_ = geometry.delaunay_2d_cdt([Vector(x) for x in allp], links, [list(range(n))], 1, 1e-6)
-    v2 = np.array([tuple(x) for x in v2])
-    f = np.array([list(x) for x in fc])
-    v = np.stack([v2[:, 0], 0 * v2[:, 0], v2[:, 1]], 1)
-    fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])[:, 1]
+
+def inked(parts, t=INK_T):
+    return parts + [ink(p.low or p, t) for p in parts if p.mat in ("Paint", "Gold", "Neon")]
+
+
+def shades(c, lo=0.72, hi=1.18):
+    """painted() from one colour: cooler and darker below, lighter on top"""
+    b = H(c)
+    h = lambda x: "%02X%02X%02X" % tuple(int(255 * v) for v in np.clip(x, 0, 1))
+    return painted(h(b * lo * [0.96, 0.94, 1.06]), c, h(b * hi + 0.05))
+
+
+GOLD = painted("D98A17", "FFC53D", "FFE487", 0.5)
+NAVY = shades("24407E")
+WHITE = painted("C3CEE6", "F4F7FF", "FFFFFF")
+
+
+# ---------------------------------------------------------------- floating text: the site keeps it turned to the camera
+def text(s, h, dark, light, t=0.075):
+    """Bold letters `h` tall in the xy plane, middle at 0, facing +z, with a thick black edge that is heavier below"""
+    cu = bpy.data.curves.new("t", "FONT")
+    cu.body, cu.font, cu.resolution_u = s, bpy.data.fonts.load(FONT, check_existing=True), 1
+    ob = bpy.data.objects.new("t", cu)
+    bpy.context.scene.collection.objects.link(ob)
+    me = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+    me.calc_loop_triangles()
+    v = np.array([x.co[:] for x in me.vertices])
+    f = np.array([x.vertices[:] for x in me.loop_triangles])
+    bpy.data.objects.remove(ob)
+    lo, hi = v.min(0), v.max(0)
+    v = (v - (lo + hi) / 2) * h / (hi[1] - lo[1])
+    v[:, 2] = 0
+    fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])[:, 2]
     f[fn < 0] = f[fn < 0][:, ::-1]
-    f = f[ringdist(*v2[f].mean(1).T) > 1.3]  # nobody sees under the boss pad
-    top = Part(v, f, n=np.tile([0.0, 1, 0], (len(v), 1)))
-    x, z = v2.T
-    inset = R(np.arctan2(z, x)) - np.hypot(x, z)
-    patch = 0.5 + 0.25 * np.sin(1.1 * x + 0.7 * z + 1) + 0.25 * np.sin(-0.8 * x + 1.5 * z + 2.2)
-    grass = mix(H("74DD74"), H("92EC82"), patch)
-    grass = mix(grass, H("A2F28E"), ss(1.2, 0.42, inset))
-    pf = path_field(x, z)
-    grass = mix(grass, H("55C566"), 0.6 * ss(0.35, 0.03, pf))
-    dirt = mix(H("D9AE74"), H("EBCB92"), ss(-0.05, -0.42, pf))
-    top.c[:, :3] = np.where((pf < 0)[:, None], dirt, grass)
-    return top, lip
+    n = np.tile([0.0, 0, 1], (len(v), 1))
+    face = Part(v + [0, 0, 0.02], f, "Neon", lambda v, n: mix(H(dark), H(light), ss(-h * 0.45, h * 0.3, v[:, 1])), n)
+    return [face] + [Part(v + [t * math.cos(a), t * math.sin(a) - d, 0], f, "Ink", n=n) for d in (0, t * 0.9) for a in np.arange(12) * np.pi / 6]
+
+
+# ---------------------------------------------------------------- the island: stacked square slabs
+def build_ground():
+    n, cell, s = 8, 1.1, 4
+    edge = n * cell / 2
+    rings = [(sq(HALF - i, CORNER - i, 5, 16), y) for i, y in ((0, -0.44), (0, -0.10), (0.03, -0.03), (0.10, 0), (0.16, 0))] + [(sq(edge, 0, 5, 16), 0)]
+    k = len(rings[0][0])
+    rim = loft([np.stack([r[:, 0], np.full(k, y), r[:, 1]], 1) for r, y in rings], False, False, col=painted("2E9A48", "49BE56", "7BE26E", 0.35))
+    if rim.n[k * 4, 1] < 0:
+        rim.f, rim.n = rim.f[:, ::-1], -rim.n
+    rim.n[k * 4:] = [0, 1, 0]
+    rim.c[k * 3:, :3] = H("8BE874")
+    rim.f = rim.f[np.linalg.norm(np.cross(rim.v[rim.f[:, 1]] - rim.v[rim.f[:, 0]], rim.v[rim.f[:, 2]] - rim.v[rim.f[:, 0]]), axis=1) > 1e-6]
+    out = [rim]
+    g = np.linspace(0, cell, s + 1)
+    a, b = np.meshgrid(np.arange(s), np.arange(s), indexing="ij")
+    a = (a * (s + 1) + b).ravel()
+    f = np.concatenate([np.stack([a, a + 1, a + s + 2], 1), np.stack([a, a + s + 2, a + s + 1], 1)])
+    for i in range(n):
+        for j in range(n):
+            x, z = np.meshgrid(g - edge + i * cell, g - edge + j * cell, indexing="ij")
+            v = np.stack([x.ravel(), 0 * x.ravel(), z.ravel()], 1)
+            out.append(Part(v, f, col="8FEE72" if (i + j) % 2 else "54BF50", n=np.tile([0.0, 1, 0], (len(v), 1))))
+    # square grass teeth that hang over the dirt
+    loop = sq(HALF - 0.02, CORNER - 0.02, 8, 48)
+    loop = np.vstack([loop, loop[:1]])
+    seg = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(loop, axis=0), axis=1))])
+    at = lambda t: np.array([np.interp(t % seg[-1], seg, loop[:, d]) for d in (0, 1)])
+    drop = (0.28, 0.62, 0.40, 0.82, 0.30, 0.55, 0.92, 0.36, 0.70, 0.26, 0.50, 0.78, 0.34)
+    nt = 52
+    w = seg[-1] / nt
+    for i in range(nt):
+        y0 = -0.42
+        y1 = y0 - drop[i % 13]
+        rs = []
+        for t in np.linspace(i * w + 0.004, (i + 1) * w - 0.004, 3):
+            p, d = at(t), at(t + 0.02) - at(t - 0.02)
+            nn = np.array([d[1], -d[0]]) / np.linalg.norm(d)
+            nn *= np.sign(nn @ p)
+            rs.append([(p[0] + nn[0] * q, y, p[1] + nn[1] * q) for q, y in ((-0.22, y0), (0, y0), (0, y1 + 0.07), (-0.05, y1), (-0.22, y1))])
+        c = np.mean(rs, axis=(0, 1))
+        tooth = loft(np.array(rs) - c, col=lambda v, n: grad3(ss(-1.35, -0.45, v[:, 1] + c[1]), "2B9046", "3BAE50", "49BE56"))
+        out += [tooth.move(c), ink(tooth, 0.055)]
+    return out
+
+
+EARTH = ((4.72, 0.9, -0.44, -1.62, "C08047"), (3.95, 0.8, -1.62, -2.62, "A4643B"), (2.95, 0.7, -2.62, -3.38, "864A34"), (1.75, 0.5, -3.38, -3.95, "6B3A34"))  # half size, corner, top, bottom
 
 
 def build_earth():
-    fs = []
-    for n, scale, back, y, (a, b, h), off in ((13, 1.0, 0.22, -1.02, (1.15, 1.55, 0.86), 0.1), (9, 0.78, 0, -2.12, (1.0, 1.45, 0.80), 0.45), (6, 0.47, 0, -3.0, (0.85, 1.1, 0.62), 0.2)):
-        for i in range(n):
-            th = 2 * np.pi * (i + rng.uniform(-0.16, 0.16)) / n + off
-            k = rng.uniform(0.9, 1.1)
-            r = R(th) * scale - back - a * k
-            fs.append(ell((r * math.cos(th), y + rng.uniform(-0.12, 0.10), r * math.sin(th)), (a * k, h * k, b * k), rot("Y", -math.degrees(th))))
-    fs.append(ell((0.1, -3.3, 0.1), (1.15, 0.64, 1.15)))
-
-    def core(p):
-        r = np.interp(-p[..., 1], [0, 1.0, 1.7, 2.6, 3.5], [0.86, 0.86, 0.60, 0.36, 0.05]) * R(np.arctan2(p[..., 2], p[..., 0]))
-        return np.maximum((np.hypot(p[..., 0], p[..., 2]) - r) * 0.6, -3.5 - p[..., 1])
-    body = cut(union(fs + [core], 0.42), lambda p: p[..., 1] + 0.25, 0.1)
-
-    def col(v, n):
-        y = v[:, 1]
-        base = grad3(ss(-3.9, -0.4, y), "9A5F48", "C98B58", "DDA66E")
-        c = mix(base, H("F8D29A"), 0.6 * ss(0.15, 0.95, n[:, 1]))
-        return mix(c, H("70405A"), 0.5 * ss(0.0, -0.95, n[:, 1]))
-    e = soft(body, (-6.6, -4.2, -6.6), (6.6, 0, 6.6), 0.33, col)
-    return e.keep(~(e.v[e.f][:, :, 1] > -0.36).all(1))
-
-
-def build_pond():
-    d = np.array([1, 1]) / math.sqrt(2)
-    side = np.array([-d[1], d[0]])
     out = []
-    # rim stones, open toward the edge
-    fs = []
-    for i, a in enumerate(np.linspace(38, 322, 11)):
-        th = math.radians(45 + a)
-        r = 0.90
-        s = 0.21 + 0.05 * math.sin(i * 2.4)
-        fs.append(ell((POND[0] + r * math.cos(th), 0.05, POND[1] + r * math.sin(th)), (s, s * 0.95, s * 1.22), rot("Y", -math.degrees(th))))
-    for sgn in (-1, 1):  # two stones that hold the channel
-        c = POND + d * 0.98 + side * sgn * 0.52
-        fs.append(ell((c[0], 0.03, c[1]), (0.17, 0.15, 0.15)))
-    rim = soft(union(fs, 0.05), (2.2, -0.12, 2.2), (5.2, 0.5, 5.2), 0.112, painted("8C8CA6", "BFC3D2", "F4F4F6", 0.7))
-    out.append(rim.keep(~(rim.v[rim.f][:, :, 1] < -0.03).all(1)))
-    # water: pond disc
-    k = 36
-    a = np.linspace(0, 2 * np.pi, k, endpoint=False)
-    rings = [np.stack([POND[0] + r * np.cos(a), np.full(k, 0.06), POND[1] + r * np.sin(a)], 1) for r in (0.92, 0.72, 0.62, 0.48, 0.40, 0.22)]
-    w = loft(rings, False, True, mat="Water")
-    if w.n[0, 1] < 0:
-        w.f = w.f[:, ::-1]
-    w.n[:] = [0, 1, 0]
-    tone = np.concatenate([np.full(k, x) for x in (0.95, 0.25, 0.1, 0.05, 0.4, 0.0)] + [[0.0]])
-    w.c[:, :3] = mix(H("45BDF2"), H("E8FBFF"), tone)
-    w.c[:, 3] = 0.92
-    out.append(w)
-    # waterfall: a strip that leaves the pond, rolls over the lip and falls
-    re = float(R(np.pi / 4))
-    p0 = np.hypot(*POND)
-    path = curve([(p0 + 0.45, 0.075), (p0 + 0.85, 0.07), (re - 0.12, 0.05), (re + 0.17, -0.16), (re + 0.30, -0.65), (re + 0.33, -1.4), (re + 0.33, -2.2), (re + 0.33, -3.05)], 19)
-    nu = 15
-    U = np.linspace(-1, 1, nu)
-    fall = ss(0.0, -0.7, path[:, 1])
-    width = 0.36 + 0.10 * fall
-    v, c = [], []
-    streak = np.array([0.95, 0.35, 0.05, 0.6, 0.15, 0.0, 0.75, 0.2, 0.05, 0.55, 0.1, 0.0, 0.65, 0.3, 0.95])
-    for i, (r, y) in enumerate(path):
-        for j, uu in enumerate(U):
-            bulge = 0.10 * (1 - uu * uu) + 0.025 * math.cos(uu * 9)
-            rr, yy = r + bulge * fall[i], y + (1 - fall[i]) * 0.03 * (1 - uu * uu)
-            q = d * rr + side * uu * width[i]
-            v.append((q[0], yy, q[1]))
-            end = -1.9 - 0.75 * (0.5 + 0.5 * math.sin(j * 2.1 + 0.7)) + 0.6 * abs(uu)
-            al = 0.92 * float(ss(p0 + 0.45, p0 + 0.85, r)) * float(ss(max(end - 0.35, -3.0), end + 1.15, yy))
-            crest = math.exp(-((yy + 0.12) / 0.16) ** 2) * (0.75 if i > 5 else 0)
-            t = min(1, streak[j] * (0.35 + 0.65 * fall[i]) + crest + 0.35 * float(ss(-0.8, -2.4, yy)))
-            c.append((*mix(H("45BDF2"), H("F2FDFF"), t), al))
-    i, j = np.meshgrid(np.arange(len(path) - 1), np.arange(nu - 1), indexing="ij")
-    a = (i * nu + j).ravel()
-    f = np.concatenate([np.stack([a, a + nu, a + nu + 1], 1), np.stack([a, a + nu + 1, a + 1], 1)])
-    s = Part(v, f, "Water")
-    if s.n[0, 1] < 0:
-        s.f, s.n = s.f[:, ::-1], -s.n
-    s.c = np.array(c)
-    out.append(s)
-    # foam where it breaks over the lip
-    for uu, r, y, sz in ((-1.05, re + 0.10, -0.03, 0.13), (-0.75, re + 0.24, -0.17, 0.09), (1.05, re + 0.10, -0.03, 0.12), (0.8, re + 0.22, -0.15, 0.10), (1.12, re - 0.18, 0.04, 0.08)):
-        q = d * r + side * uu * 0.38
-        out.append(ball((q[0], y, q[1]), sz, 9, 5, col=painted("BFE6F7", "F2FCFF", "FFFFFF")))
+    for h, r, y0, y1, c in EARTH:
+        out.append(slab(sq(h, r, 4, 8), [(0.12, y1), (0.02, y1 + 0.05), (0, y1 + 0.14), (0, y0 - 0.12), (0.04, y0 - 0.03), (0.13, y0)], (0.8,), col=shades(c, 0.70, 1.16)))
+        g = np.random.default_rng(int(h * 100))
+        for s in range(4):  # bricks that stick out, a little lighter or darker
+            for x in np.arange(-h + r + 0.35, h - r - 0.3, 1.15):
+                hw, hh = g.uniform(0.26, 0.46), g.uniform(0.11, 0.17)
+                y = g.uniform(*sorted((y1 + hh + 0.16, y0 - hh - (0.5 if h > 4.5 else 0.16))))
+                if g.random() < 0.5:
+                    b = np.clip(H(c) * (1.17 if g.random() < 0.6 else 0.82), 0, 1)
+                    out.append(box((x + g.uniform(-0.15, 0.15), y, h + 0.03), (hw, hh, 0.07), 0.04, 1, lambda v, n: np.tile(b, (len(v), 1))).move((0, 0, 0), rot("Y", 90 * s)))
+                    out[-1].cull(lambda q: np.abs(q[:, [0, 2]]).max(1) - h, 0.02)
+    # gems and gold in the dirt
+    for s, x, y, h, c in ((0, -2.7, -1.25, 4.72, "35D0FF"), (0, 2.1, -2.15, 3.95, "FFC93A"), (1, 1.4, -1.28, 4.72, "FFC93A"), (1, -1.9, -2.1, 3.95, "C07BFF"), (2, 0.4, -1.25, 4.72, "35D0FF"), (3, -1.2, -1.28, 4.72, "C07BFF"), (3, 1.9, -2.1, 3.95, "35D0FF")):
+        for dx, dy, q in ((0, 0, 0.17), (0.30, -0.10, 0.11), (-0.26, 0.10, 0.10)):
+            out.append(box((x + dx, y + dy, h + 0.05), (q, q, 0.10), 0.04, 1, shades(c, 0.8, 1.25)).move((0, 0, 0), rot("Y", 90 * s)).cull(lambda q: np.abs(q[:, [0, 2]]).max(1) - h, 0.02))
     return out
+
+
+def octo(a):
+    """Octagon with flats `a` from the middle of the ring"""
+    t = np.radians(22.5 + 45 * np.arange(8))
+    return RING_C + a / math.cos(np.pi / 8) * np.stack([np.cos(t), np.sin(t)], 1)
+
+
+SAND = [shades("F3CF8A", 0.74, 1.04), shades("E8BC72", 0.74, 1.04)]
+
+
+def build_path():
+    bed = loft([np.stack([o[:, 0], np.full(8, y), o[:, 1]], 1) for o, y in ((octo(RING_OUT + 0.10), 0), (octo(RING_OUT + 0.08), 0.025), (octo(RING_IN - 0.08), 0.025), (octo(RING_IN - 0.10), 0))], False, False, col="B07C45")
+    if bed.n[8, 1] < 0:
+        bed.f, bed.n = bed.f[:, ::-1], -bed.n
+    out = [bed]
+    I, O = octo(RING_IN), octo(RING_OUT)
+    for i in range(8):
+        j = (i + 1) % 8
+        for q, (u0, u1) in enumerate(((0, 0.5), (0.5, 1))):
+            pts = np.array([I[i] + (I[j] - I[i]) * u0, I[i] + (I[j] - I[i]) * u1, O[i] + (O[j] - O[i]) * u1, O[i] + (O[j] - O[i]) * u0])
+            c = pts.mean(0)
+            pts = c + (pts - c) * (1 - 0.05 / np.linalg.norm(pts - c, axis=1, keepdims=True))
+            out.append(plate(pts, 0.02, PATH_Y, 0.03, 0.09, SAND[q]))
+    # stepping stones to the spawn and to the jump blocks
+    for i, (p, a, b, t) in enumerate(((RING_C + 3.93 * math.sqrt(0.5), 0.30, 0.5, 45), ((3.36, 1.9), 0.42, 0.44, 0), ((4.32, 1.9), 0.46, 0.44, 0))):
+        t = math.radians(t)
+        q = np.array([(-a, -b), (a, -b), (a, b), (-a, b)]) @ np.array([[math.cos(t), math.sin(t)], [-math.sin(t), math.cos(t)]])
+        out.append(plate(q + np.asarray(p), 0, PATH_Y, 0.03, 0.09, SAND[i % 2]))
+    return out
+
+
+def ring_of(h, r, w, y0, y1, col, mat="Paint"):
+    """A square frame, `w` wide"""
+    o = lambda a: sq(h - a, max(r - a, 0.02), 4)
+    p = loft([np.stack([o(a)[:, 0], np.full(20, y), o(a)[:, 1]], 1) for a, y in ((0, y0), (0, y1 - 0.03), (0.03, y1), (w - 0.03, y1), (w, y1 - 0.03), (w, y0))], False, False, mat=mat, col=col)
+    if p.n[40:60, 1].mean() < 0:
+        p.f, p.n = p.f[:, ::-1], -p.n
+    return p
+
+
+def build_spawn():
+    h = 0.98
+    base = slab(sq(h, 0.2, 4), [(0, 0), (0, 0.15), (0.04, 0.2)], (0.5,), cap0=False, col=NAVY)
+    out = [base, ring_of(h - 0.10, 0.14, 0.13, 0.19, 0.25, "4FE3FF", "Neon")]
+    out.append(slab(sq(h - 0.28, 0.08, 4), [(0, 0.19), (0, 0.23), (0.03, 0.26)], (0.5,), cap0=False, col="3E7BEB"))
+    for i in range(8):
+        a = i * math.pi / 4
+        c, s = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
+        out.append(slab(np.array([c * 0.27 - s * 0.055, c * 0.6 - s * 0.135, c * 0.6 + s * 0.135, c * 0.27 + s * 0.055]), [(0, 0.255), (0, 0.275)], cap0=False, col="FFFFFF"))
+    out.append(slab(disc(0.2, 16), [(0, 0.255), (0, 0.275)], cap0=False, col="FFFFFF"))
+    # light that rises from the frame and fades out
+    o = sq(h - 0.165, 0.09, 3)
+    beam = loft([np.stack([o[:, 0], np.full(len(o), y), o[:, 1]], 1) for y in (0.25, 0.55, 1.25)], False, False, mat="Glow", col="5FE6FF")
+    beam.c[:, 3] = np.repeat([0.55, 0.26, 0.0], len(o))
+    return on_ground(out + [beam, ink(base), skirt(sq(h, 0.2, 4), INK_T)], *SPAWN)
+
+
+EGG_H, EGG_R = 1.35, 0.50
+
+
+def egg_r(y):
+    """Radius of an egg that stands on 0"""
+    q = np.clip(y / EGG_H * 2 - 1, -1, 1)
+    return np.sqrt(1 - q * q) * (1 - 0.17 * q) * EGG_R
+
+
+def egg(col, spot):
+    shell = lambda m, k: lathe([(egg_r(y), y) for y in EGG_H / 2 * (1 - np.cos(np.linspace(0.12, np.pi - 0.12, m)))], k, col=col)
+    e = shell(15, 24)
+    out = [e]
+    for y, t, s in ((0.40, 0.5, 0.17), (0.80, 1.25, 0.14), (0.43, 2.1, 0.13), (0.92, 0.15, 0.12), (0.76, 2.75, 0.16), (0.37, 3.5, 0.17), (0.86, 4.1, 0.14), (0.46, 4.9, 0.15), (0.83, 5.45, 0.15), (1.19, 1.0, 0.11), (1.19, 3.3, 0.12), (1.21, 5.0, 0.09)):
+        side = np.array([-math.sin(t), 0, math.cos(t)])
+        c = np.array([egg_r(y) * math.cos(t), y, egg_r(y) * math.sin(t)])
+        up = np.array([(egg_r(y + 0.01) - egg_r(y)) * math.cos(t), 0.01, (egg_r(y + 0.01) - egg_r(y)) * math.sin(t)])
+        up /= np.linalg.norm(up)
+        n = np.cross(up, side)
+        n *= np.sign(n @ [math.cos(t), 0, math.sin(t)])
+        rings = []
+        for q in (1.0, 0.55):
+            x = c + s * q * (np.cos(a := np.linspace(0, 2 * np.pi, 14, endpoint=False))[:, None] * up + np.sin(a)[:, None] * side)
+            x[:, [0, 2]] *= (egg_r(x[:, 1]) / np.hypot(x[:, 0], x[:, 2]))[:, None]  # back onto the shell
+            rings.append(x + n * 0.014)
+        d = loft(rings, False, True, col=spot)
+        if d.n.mean(0) @ n < 0:
+            d.f, d.n = d.f[:, ::-1], -d.n
+        out.append(d)
+    return out + [ink(shell(10, 18), 0.055)]
+
+
+def build_eggs():
+    base = box((0, 0.11, 0), (0.82, 0.11, 1.62), 0.05, 1, NAVY)
+    out = [base, box((0, 0.245, 0), (0.70, 0.025, 1.50), 0.02, 1, "FFD23F", "Gold"), ink(base), skirt(sq(0.80, 0.05, 1, 1, 1.60), INK_T)]
+    for s, shell, spot, stand in ((1, painted("9FB6E8", "EAF1FF", "FFFFFF"), "3FA2FF", "3E7BEB"), (-1, painted("C93A7E", "FF6FB1", "FFB6D9"), "FFF06B", "8E5BFF")):
+        z, up = s * EGG_DZ, 0.0 if s > 0 else 0.25  # the rare egg stands higher
+        out += inked([box((0, 0.44 + up, z), (0.52, 0.17 + up, 0.52), 0.05, 1, shades(stand)), box((0, 0.67 + 2 * up, z), (0.60, 0.06, 0.60), 0.04, 1, WHITE)])
+        out.append(ring_of(0.40, 0.12, 0.14, 0.72, 0.86, GOLD, "Gold").move((0, 2 * up, z)))
+        out += [p.move((0, 0.76 + 2 * up, z)) for p in egg(shell, spot)]
+        for q in (1, -1):  # a coin on the stand: eggs are for sale
+            out.append(lathe([(0.13, 0), (0.13, 0.035), (0.09, 0.05)], 14, cap0=False, mat="Gold", col=GOLD).move((q * 0.52, 0.44 + up, z), rot("Z", -90 * q)))
+    return on_ground(out, *EGGS)
+
+
+def build_board():
+    solid = [box((0, 1.42, 0), (0.88, 0.86, 0.09), 0.04, 1, shades("1B2C5C", 0.9, 1.1))]
+    for s in (-1, 1):
+        solid += [box((s, 1.24, 0), (0.12, 1.06, 0.12), 0.04, 1, NAVY), box((s, 2.40, 0), (0.17, 0.10, 0.17), 0.05, 1, GOLD, "Gold"), box((s, 0.09, 0), (0.22, 0.09, 0.20), 0.04, 1, shades("5A6C9E"))]
+    solid += [lathe([(0.14, 2.28), (0.14, 2.34), (0.05, 2.38), (0.05, 2.48), (0.16, 2.56), (0.23, 2.72), (0.24, 2.90), (0.19, 2.90), (0.16, 2.74)], 16, mat="Gold", col=GOLD)]
+    solid += [box((s * 0.29, 2.76, 0), (0.05, 0.09, 0.05), 0.03, 1, GOLD, "Gold") for s in (-1, 1)]
+    out = inked(solid) + [box((0, 2.08, s * 0.11), (0.82, 0.15, 0.02), 0.015, 1, "FFD23F", "Gold") for s in (-1, 1)]
+    for i, (c, w) in enumerate((("FFD23F", 0.52), ("DDE6F7", 0.42), ("E8955A", 0.33), ("58B7FF", 0.22), ("58B7FF", 0.15))):
+        y = 1.76 - i * 0.255
+        out += [box((-0.67, y, 0.105), (0.10, 0.085, 0.015), 0.012, 1, c), box((-0.46 + w, y, 0.105), (w, 0.07, 0.015), 0.012, 1, "FFFFFF" if i else "FFE89A")]
+    out.append(text("TOP", 0.2, "1B2C5C", "1B2C5C")[0].move((0, 2.08, 0.115)))
+    return on_ground(out, 1.05, -4.42, 12)
+
+
+def crystal(h, r):
+    p = lathe([(r * 0.75, 0), (r, h * 0.55), (r * 0.98, h * 0.6), (0.03, h)], 6, cap0=False)
+    q = Part(p.v[p.f].reshape(-1, 3), np.arange(len(p.f) * 3).reshape(-1, 3))  # flat facets
+    q.c[:, :3] = mix(grad3(ss(0, h, q.v[:, 1]), "1C86E8", "35C8FF", "B8F4FF"), H("FFFFFF"), 0.35 * np.clip(q.n @ np.array([0.5, 0.6, 0.6]), 0, 1))
+    return [q, ink(p, 0.04)]
+
+
+def build_gems():
+    out = []
+    for x, z, h, r, lean in ((0, 0, 1.05, 0.26, 0), (0.42, 0.10, 0.66, 0.19, -16), (-0.40, 0.06, 0.56, 0.18, 18)):
+        out += [p.move((x, -0.03, z), rot("Z", lean)) for p in crystal(h, r)]
+    return on_ground(out, 1.35, 4.25)
+
+
+def bush(x, z, s, t):
+    b = [box((0, 0.20, 0), (0.34, 0.20, 0.28), 0.08, 2), box((0.08, 0.51, 0.02), (0.20, 0.11, 0.18), 0.07, 2), box((-0.48, 0.14, 0.04), (0.14, 0.14, 0.17), 0.06, 1)]
+    for p in b:
+        p.c[:, :3] = grad3(0.6 * (p.n[:, 1] * 0.5 + 0.5) + 0.7 * p.v[:, 1], "23894B", "3DB85A", "8CEB72")
+    return on_ground(inked(b, 0.04), x, z, t, s)
+
+
+def rock(x, z, s, t):
+    return on_ground(inked([box((0, 0.17, 0), (0.30, 0.17, 0.24), 0.07, 2, shades("AEB7CC")), box((0.41, 0.10, 0.05), (0.11, 0.10, 0.13), 0.05, 1, shades("9AA4BC"))], 0.04), x, z, t, s)
+
+
+def flower(x, z, c, t):
+    a, b = 0.06, 0.16
+    plus = np.array([(b, -a), (b, a), (a, a), (a, b), (-a, b), (-a, a), (-b, a), (-b, -a), (-a, -a), (-a, -b), (a, -b), (a, -a)])
+    head = slab(plus, [(0, 0.20), (0, 0.245)], (0.4,), col=shades(c))
+    stem = slab(sq(0.025, 0.01, 1), [(0, 0), (0, 0.20)], cap0=False, cap1=False, col="2F9A4A")
+    return on_ground([stem, head, slab(sq(0.04, 0.01, 1), [(0, 0.24), (0, 0.285)], cap0=False, col="FFC93C")], x, z, t, 1.25)
+
+
+def build_island():
+    hull = [slab(sq(HALF, CORNER, 5, 4), [(0, -0.44), (0, -0.10), (0.10, 0)], cap0=False, cap1=False)]
+    hull += [slab(sq(h, r, 4), [(0.12, y1), (0, y1 + 0.14), (0, y0)], cap1=False) for h, r, y0, y1, _ in EARTH]
+    extra = build_path() + build_spawn() + build_eggs() + build_board() + build_chest() + build_gems()
+    for a in ((-2.55, -4.45, 1.0, 10), (-4.5, -1.9, 0.9, 95), (-2.35, 4.45, 0.85, -12)):
+        extra += bush(*a)
+    for a in ((2.75, -4.5, 0.8, 20), (-4.5, 2.1, 0.85, 80), (4.5, -2.75, 0.7, 40)):
+        extra += rock(*a)
+    for i, (x, z, c) in enumerate(((2.2, 4.6, "FF8FC0"), (4.65, 1.2, "FFFFFF"), (-2.62, -3.4, "FFFFFF"), (-2.75, 2.95, "FFE066"), (-4.6, -0.6, "FF8FC0"), (2.6, -3.3, "FFE066"), (-0.75, -4.6, "FF8FC0"))):
+        extra += flower(x, z, c, i * 25)
+    return build_ground(), build_earth(), extra, [ink(h, 0.055) for h in hull]
+
+
+# ---------------------------------------------------------------- trees: stacked chunky boxes on a square trunk
+def build_tree(trunk_h, w, boxes, col, r=0.2, fruit=()):
+    bark = painted("6E4028", "A86B40", "C98A55", 0.3)
+    out = [box((0, trunk_h / 2, 0), (w, trunk_h / 2, w), 0.07, 2, bark)]
+    for a, q in ((0, 0.24), (90, 0.17), (180, 0.20), (270, 0.26)):  # roots
+        out.append(box((w + 0.09, q, 0), (0.09, q, w * 0.62), 0.05, 1, bark).move((0, 0, 0), rot("Y", a)))
+    lo, hi = min(c[1] - h[1] for c, h in boxes), max(c[1] + h[1] for c, h in boxes)
+    for c, h in boxes:
+        p = box((c[0], c[1] - 0.02, c[2]), h, min(r, min(h) * 0.6), 2)  # sunk a hair, or the seam shows dots
+        own = (p.v[:, 1] - c[1] + h[1]) / (2 * h[1])
+        p.c[:, :3] = grad3(0.42 * (p.n[:, 1] * 0.5 + 0.5) + 0.33 * (p.v[:, 1] - lo) / (hi - lo) + 0.30 * own, *col)
+        out.append(p)
+    out += [box(p, (0.13, 0.13, 0.13), 0.06, 1, shades("FF4B55")) for p in fruit]
+    return inked(out) + [skirt(sq(w, 0.05, 1), INK_T)]
+
+
+def build_trees():
+    return {
+        "Tree1": build_tree(1.3, 0.26, [((0, 1.72, 0), (1.12, 0.42, 1.12)), ((0, 2.52, 0), (0.86, 0.38, 0.86)), ((0, 3.20, 0), (0.54, 0.30, 0.54))], ("1F8E50", "3FC267", "A5F285"),
+                            fruit=[(1.25, 1.62, 0.45), (0.35, 1.55, 1.25), (0.99, 2.45, -0.3), (-0.4, 2.5, 0.99)]),
+        "Tree2": build_tree(0.95, 0.25, [((0, 1.27, 0), (1.10, 0.32, 1.10)), ((0, 1.89, 0), (0.88, 0.30, 0.88)), ((0, 2.48, 0), (0.65, 0.29, 0.65)), ((0, 3.04, 0), (0.42, 0.27, 0.42)), ((0, 3.49, 0), (0.20, 0.18, 0.20))], ("12806A", "2BB98A", "8FF0B4"), 0.14),
+        "Tree3": build_tree(1.45, 0.27, [((0, 2.18, 0), (0.92, 0.73, 0.92)), ((1.24, 1.95, 0.15), (0.32, 0.34, 0.42)), ((-0.15, 2.0, 1.20), (0.44, 0.38, 0.28)), ((-0.1, 3.14, -0.05), (0.58, 0.23, 0.58))], ("2F9E4A", "62CE58", "C2F58A")),
+    }
+
+
+# ---------------------------------------------------------------- the boss: a boxy king on a square arena pad
+def build_bosspad():
+    h = 1.42
+    base = slab(sq(h, 0.16, 3, 4), [(0, 0), (0, 0.13), (0.04, 0.17)], (0.5,), cap0=False, col=NAVY)
+    rim = ring_of(h - 0.07, 0.12, 0.17, 0.16, 0.25, GOLD, "Gold")
+    mid = slab(sq(h - 0.26, 0.05, 3, 4), [(0, 0.16), (0, 0.20), (0.02, 0.22)], (0.66, 0.64, 0.4), cap0=False, col="E5484F")
+    mid.c[np.abs(mid.v[:, [0, 2]]).max(1) < 0.74, :3] = H("B92F47")
+    out = [base, rim, mid, ink(base), skirt(sq(h, 0.16, 3), INK_T)]
+    q = h - 0.155
+    for x, z in ((-q, -q), (-q, q), (q, -q), (q, q)):
+        out += inked([box((x, 0.41, z), (0.13, 0.16, 0.13), 0.04, 1, NAVY)], 0.04) + [box((x, 0.66, z), (0.09, 0.09, 0.09), 0.03, 1, "FF7A3D", "Neon")]
+    return out
+
+
+def build_boss():
+    """Feet on 0. The right arm with the hammer is its own node (pivot in the shoulder), so the site can swing it."""
+    red, dark, skin = shades("E33B47"), shades("4A2347"), shades("F2545B")
+    b = [box((s * 0.36, 0.24, 0), (0.30, 0.24, 0.34), 0.07, 2, dark) for s in (-1, 1)]
+    b += [box((0, 0.58, 0), (0.78, 0.10, 0.42), 0.05, 1, GOLD, "Gold"), box((0, 1.10, 0), (0.80, 0.42, 0.44), 0.09, 2, red), box((0, 2.01, 0.04), (0.62, 0.49, 0.52), 0.12, 2, skin)]
+    b += [box((-1.03, 1.02, 0.04), (0.23, 0.46, 0.27), 0.08, 2, skin), box((-1.03, 1.60, 0.04), (0.29, 0.12, 0.33), 0.05, 1, GOLD, "Gold")]
+    crown = [box((0, 2.59, 0.04), (0.50, 0.09, 0.42), 0.04, 1, GOLD, "Gold")]
+    crown += [box((x * 0.40, 2.68 + h, 0.04 + z * 0.32), (0.10, h, 0.10), 0.04, 1, GOLD, "Gold") for x in (-1, 0, 1) for z in (-1, 1) for h in (0.13 if x else 0.17,)]
+    out = inked(b) + inked(crown, 0.04)
+    f = 0.56  # front of the face
+    for s in (-1, 1):
+        out.append(box((s * 0.27, 2.09, f + 0.01), (0.17, 0.15, 0.03), 0.03, 1, "FFFFFF"))
+        out.append(box((s * 0.23, 2.05, f + 0.045), (0.08, 0.10, 0.012), 0.012, 1, "1B1626"))
+        out.append(box((s * 0.25, 2.27, f + 0.03), (0.23, 0.055, 0.05), 0.03, 1, "2B1024", m=rot("Z", s * 17)))
+    out.append(box((0, 1.74, f + 0.01), (0.33, 0.13, 0.025), 0.02, 1, "3A0A22"))
+    out += [box((x, 1.82, f + 0.04), (0.055, 0.045, 0.012), 0.012, 1, "FFFFFF") for x in (-0.21, -0.07, 0.07, 0.21)]
+    out += [box((x, 1.665, f + 0.04), (0.055, 0.04, 0.012), 0.012, 1, "FFFFFF") for x in (-0.14, 0.14)]
+    out.append(box((0, 2.59, 0.47), (0.09, 0.06, 0.02), 0.02, 1, "35C8FF"))  # crown gem
+    out.append(box((0, 0.58, 0.43), (0.15, 0.08, 0.025), 0.02, 1, "FFF3B8"))  # buckle
+    out.append(box((0, 1.14, 0.45), (0.42, 0.24, 0.02), 0.02, 1, "B92F47"))
+    a = [box((0.24, -0.02, 0.30), (0.23, 0.23, 0.52), 0.08, 2, skin), box((0.24, 0, -0.26), (0.27, 0.27, 0.04), 0.03, 1, GOLD, "Gold")]
+    a += [box((0.24, 0.50, 0.58), (0.07, 0.29, 0.07), 0.03, 1, shades("A86B40")), box((0.24, 1.06, 0.58), (0.30, 0.27, 0.48), 0.07, 2, shades("6F7AA6"))]
+    a += [box((0.24, 1.06, 0.58 + s * 0.52), (0.33, 0.30, 0.04), 0.03, 1, shades("D3DAEE")) for s in (-1, 1)]
+    return out, inked(a)
+
+
+def build_bar():
+    """The boss's health bar"""
+    p = [box((0, 0, -0.03), (0.95, 0.17, 0.02), 0.02, 1, None, "Ink"), box((0, 0, 0), (0.88, 0.10, 0.012), 0.01, 1, "4A1424", "Neon"), box((-0.24, 0, 0.025), (0.64, 0.10, 0.012), 0.01, 1, "FF3B45", "Neon"), box((-0.24, 0.05, 0.045), (0.61, 0.025, 0.005), 0.004, 1, "FF8C8F", "Neon")]
+    return p + [t.move((0, 0.44, 0)) for t in text("BOSS", 0.36, "FF5A3C", "FFD23F", 0.06)]
+
+
+# ---------------------------------------------------------------- jump blocks
+def build_pad(c, h=0.64, hx=0.64):
+    top = box((0, 0.02, 0), (hx, 0.15, h), 0.05, 2, shades(c, 0.78, 1.1))
+    low = box((0, -0.25, 0), (hx - 0.10, 0.12, h - 0.10), 0.05, 1, shades(c, 0.45, 0.62))
+    return inked([top, low]) + [slab(sq(hx - 0.13, 0.05, 2, 1, h - 0.13), [(0, 0.16), (0, 0.18), (0.015, 0.19)], (0.6,), cap0=False, col=shades(c, 1.0, 1.22))]
+
+
+def build_kill():
+    return build_pad("37C871", 0.64, 0.86) + inked([box((0.46, 0.39, 0), (0.24, 0.20, 0.50), 0.05, 1, painted("D9102A", "FF2436", "FF7A6B", 0.5), "Neon")])
+
+
+def build_checkpoint():
+    out = build_pad("8E5BFF", 0.80, 0.80) + [ring_of(0.62, 0.05, 0.10, 0.185, 0.22, "7CFFB0", "Neon")]
+    flag = [box((0.36, 0.99, -0.36), (0.05, 0.80, 0.05), 0.02, 1, WHITE), box((0.36, 1.87, -0.36), (0.09, 0.08, 0.09), 0.03, 1, GOLD, "Gold")]
+    flag += [box((0.14 - i * 0.34, 1.46, -0.36 + z), (0.17, 0.26, 0.04), 0.02, 1, shades(c)) for i, (z, c) in enumerate(((0, "2FD468"), (0.03, "49E27E"), (0, "2FD468")))]
+    return out + inked(flag, 0.04)
+
+
+# ---------------------------------------------------------------- pet, lamp, clouds
+def build_pet():
+    """A boxy cat, feet on 0, looks to +z"""
+    fur = shades("9A63FF", 0.74, 1.15)
+    b = [box((0, 0.32, -0.16), (0.25, 0.19, 0.30), 0.08, 2, fur), box((0, 0.58, 0.36), (0.36, 0.30, 0.22), 0.10, 2, fur)]
+    b += [box((x * 0.15, 0.065, -0.16 + z * 0.19), (0.08, 0.065, 0.08), 0.03, 1, WHITE) for x in (-1, 1) for z in (-1, 1)]
+    b += [box((x * 0.24, 0.96, 0.36), (0.10, 0.08, 0.07), 0.04, 1, fur) for x in (-1, 1)]
+    b += [box((0, 0.63, -0.36), (0.07, 0.12, 0.07), 0.03, 1, fur), box((0, 0.82, -0.36), (0.08, 0.07, 0.08), 0.03, 1, WHITE)]
+    out = inked(b, 0.04)
+    f = 0.58
+    for x in (-1, 1):
+        out += [box((x * 0.17, 0.62, f + 0.005), (0.075, 0.10, 0.015), 0.014, 1, "1B1626"), box((x * 0.17 + 0.025, 0.66, f + 0.024), (0.028, 0.032, 0.006), 0.005, 1, "FFFFFF")]
+        out += [box((x * 0.27, 0.48, f + 0.003), (0.05, 0.03, 0.01), 0.009, 1, "FF9AC8"), box((x * 0.24, 0.95, 0.432), (0.055, 0.045, 0.006), 0.005, 1, "FFB3D6")]
+    return out + [box((0, 0.46, f + 0.01), (0.12, 0.07, 0.02), 0.018, 1, "FFFFFF"), box((0, 0.50, f + 0.035), (0.035, 0.022, 0.01), 0.009, 1, "FF6FA8")]
+
+
+def build_lamp():
+    d = shades("2B2F52", 0.8, 1.3)
+    b = [box((0, 0.08, 0), (0.20, 0.08, 0.20), 0.04, 1, d), box((0, 0.56, 0), (0.065, 0.40, 0.065), 0.02, 1, d), box((0, 1.00, 0), (0.18, 0.04, 0.18), 0.03, 1, GOLD, "Gold"), box((0, 1.50, 0), (0.24, 0.05, 0.24), 0.03, 1, d), box((0, 1.59, 0), (0.11, 0.04, 0.11), 0.03, 1, GOLD, "Gold")]
+    return inked(b, 0.04) + [skirt(sq(0.19, 0.03, 1), 0.04)]
+
+
+def build_cloud(boxes):
+    def rounded_box(c, h, r=0.16):
+        c, h = np.array(c), np.array(h) - r
+        return lambda p: norm(np.maximum(np.abs(p - c) - h, 0)) + np.minimum((np.abs(p - c) - h).max(-1), 0) - r
+    f = union([rounded_box(c, h) for c, h in boxes], 0.06)
+    return [soft(f, (-1.95, -0.95, -1.2), (1.95, 1.05, 1.2), 0.17, lambda v, n: mix(H("B4D2FA"), H("F8FBFF"), ss(-0.8, 0.3, 0.75 * n[:, 1] + 0.25 * v[:, 1])), "Cloud")]
 
 
 def on_ground(parts, x, z, turn=0, s=1.0):
     return [p.move((x, 0, z), rot("Y", turn) * s) for p in parts]
-
-
-def rock(x, z, s, seed):
-    r = np.random.default_rng(seed)
-    fs = [ell((0, 0.10, 0), (0.30, 0.24, 0.26))] + [ell((0.2 * math.cos(a), 0.06, 0.18 * math.sin(a)), r.uniform(0.13, 0.19, 3)) for a in r.uniform(0, 6.28, 3)]
-    p = soft(union(fs, 0.12), (-0.55, -0.1, -0.55), (0.55, 0.5, 0.55), 0.10, painted("8486A0", "B4B8C8", "EEF0F4", 0.7))
-    p.keep(~(p.v[p.f][:, :, 1] < -0.02).all(1))
-    return on_ground([p], x, z, 0, s)
-
-
-def mushroom(x, z, s, turn):
-    stem = lathe([(0.13, -0.02), (0.11, 0.06), (0.085, 0.16), (0.09, 0.26)], 12, col=painted("CDB79A", "F3E6CC", "FFF8E6"))
-    prof = [(0.07, 0.20), (0.20, 0.19), (0.27, 0.22), (0.28, 0.27), (0.25, 0.35), (0.18, 0.42), (0.09, 0.46)]
-    c = lathe(prof, 16, col=painted("A82A4E", "F0506A", "FF8C8A"))
-    out = [stem, c]
-    for a, r, y in ((20, 0.225, 0.375), (140, 0.225, 0.375), (260, 0.22, 0.38), (80, 0.06, 0.45), (200, 0.262, 0.29), (320, 0.262, 0.30)):
-        n = np.array([math.cos(math.radians(a)) * (0.9 if y < 0.43 else 0.2), 0.75, math.sin(math.radians(a)) * (0.9 if y < 0.43 else 0.2)])
-        m = np.array(Vector((0, 1, 0)).rotation_difference(Vector(n)).to_matrix())
-        d = lathe([(0.052, 0.0), (0.035, 0.018)], 8, cap0=False, col="FFF6E4").move((r * math.cos(math.radians(a)), y, r * math.sin(math.radians(a))), m)
-        out.append(d)
-    return on_ground(out, x, z, turn, s)
-
-
-def flower(x, z, s, hue, turn):
-    a = np.linspace(0, 2 * np.pi, 20, endpoint=False)
-    r = 0.6 + 0.4 * np.abs(np.cos(2.5 * a)) ** 0.7
-    rings = [np.stack([k * r * np.cos(a), np.full(20, y), k * r * np.sin(a)], 1) for k, y in ((0.165, 0.115), (0.12, 0.15), (0.04, 0.13))]
-    p = loft(rings, False, True, col=lambda v, n: mix(H(hue), H("FFFFFF"), ss(0.17, 0.05, np.hypot(v[:, 0], v[:, 2])) * 0.45))
-    st = lathe([(0.02, -0.02), (0.018, 0.11)], 3, cap0=False, cap1=False, col="3FA862")
-    return on_ground([p, ball((0, 0.145, 0), (0.05, 0.035, 0.05), 7, 4, col="FFC93C"), st], x, z, turn, s)
-
-
-def tuft(x, z, s, seed):
-    r = np.random.default_rng(seed)
-    out = []
-    for i in range(3):
-        a = i * 2.09 + r.uniform(-0.4, 0.4)
-        h, lean = r.uniform(0.17, 0.28), r.uniform(0.06, 0.13)
-        path = [(math.cos(a) * 0.035, -0.02, math.sin(a) * 0.035), (math.cos(a) * (0.04 + lean * 0.4), h * 0.6, math.sin(a) * (0.04 + lean * 0.4)), (math.cos(a) * (0.04 + lean), h, math.sin(a) * (0.04 + lean))]
-        out.append(tube(path, (0.042, 0.034, 0.006), 4, cap0=False, col=painted("3FAE62", "63CF72", "A6F08E", 0.2)))
-    return on_ground(out, x, z, 0, s)
 
 
 def dish(r=0.13):
@@ -608,7 +758,7 @@ def build_chest():
     for p in lid + li:
         p.move((0, 0.0, hz), None).move((0, 2 * hy + 0.02, -hz + 0.02), m)
     # gold heap with loose coins
-    heap = soft(union([ell((0, 0.50, 0), (0.44, 0.20, 0.27)), ell((-0.15, 0.56, 0.02), (0.2, 0.16, 0.18)), ell((0.18, 0.54, -0.03), (0.2, 0.15, 0.17))], 0.1), (-0.5, 0.25, -0.35), (0.5, 0.8, 0.35), 0.07, painted("D88A14", "FFBE32", "FFE27A", 0.7), "Gold")
+    heap = soft(union([ell((0, 0.50, 0), (0.44, 0.20, 0.27)), ell((-0.15, 0.56, 0.02), (0.2, 0.16, 0.18)), ell((0.18, 0.54, -0.03), (0.2, 0.15, 0.17))], 0.1), (-0.5, 0.25, -0.35), (0.5, 0.8, 0.35), 0.10, painted("D88A14", "FFBE32", "FFE27A", 0.7), "Gold")
     heap.keep(~(heap.v[heap.f][:, :, 1] < 0.5).all(1))
     coins = []
     r = np.random.default_rng(3)
@@ -621,261 +771,24 @@ def build_chest():
     lock = slab(rounded([(-0.1, 0.12), (0.1, 0.12), (0.1, -0.06), (0, -0.15), (-0.1, -0.06)], 24, 0.02), [(0.0, -0.05), (0, 0.03), (0.025, 0.05)], plane="xy", mat="Gold", col=gold).move((0, 0.40, hz))
     hole = ball((0, 0.41, hz + 0.052), (0.032, 0.04, 0.012), 10, 6, col="3A2028")
     parts = solid + straps + lid + [heap] + coins + [lock, hole] + inks + [ink(lock, 0.03), skirt(rounded([(-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz)], 32, 0.04), 0.04)] + [ink(c, 0.018) for c in coins[:-2]] + loose
-    return on_ground(parts, 4.30, 0.42, 52, 0.95)
-
-
-def build_flag():
-    pole = lathe([(0.055, 0.05), (0.055, 0.9), (0.05, 2.02)], 10, col=painted("B9BCCB", "E9EBF2", "FFFFFF", 0.2))
-    base = lathe([(0.24, -0.02), (0.25, 0.06), (0.22, 0.12), (0.12, 0.15)], 20, col=painted("8C8CA6", "BFC3D2", "F4F4F6"))
-    knob = ball((0, 2.08, 0), 0.10, 14, 8, mat="Gold", col=painted("D98A17", "FFC53D", "FFE487"))
-    out = [pole, base, knob, skirt(disc(0.25), 0.035), ink(pole, 0.035), ink(base, 0.035), ink(knob, 0.035)]
-    W, Ht, nx, ny, sub = 1.06, 0.68, 5, 4, 2
-
-    def cloth(u, v, off):
-        x = 0.04 + u * W
-        z = 0.12 * math.sin(u * 5.2 + 0.4) * min(1, u * 2.2)
-        dz = 0.12 * 5.2 / W * math.cos(u * 5.2 + 0.4) * min(1, u * 2.2)
-        n = np.array([-dz, 0, 1]) / math.hypot(dz, 1)
-        y = 1.98 - v * Ht * (1 - 0.10 * u) - 0.07 * u + 0.03 * math.sin(u * 5.2)
-        return np.array([x, y, z]) + n * off, n
-
-    def sheet(us, vs, off, sgn, col, mat="Paint"):
-        g = [cloth(u, v, off * sgn) for u in us for v in vs]
-        m = len(vs)
-        f = []
-        for i in range(len(us) - 1):
-            for j in range(m - 1):
-                a = i * m + j
-                f += [(a, a + 1, a + m + 1), (a, a + m + 1, a + m)]
-        return Part([p for p, _ in g], np.array(f) if sgn > 0 else np.array(f)[:, ::-1], mat, col, [n * sgn for _, n in g])
-    for sgn in (1, -1):
-        for i in range(nx):
-            for j in range(ny):
-                out.append(sheet(np.linspace(i / nx, (i + 1) / nx, sub + 1), np.array([j / ny, (j + 1) / ny]), 0.02, sgn, "FFFFFF" if (i + j) % 2 else "2B2E42"))
-        out.append(sheet(np.linspace(-0.02, 1.04, 13), np.array([-0.065, 0.5, 1.065]), 0.008, sgn, None, "Ink"))
-    return on_ground(out, -1.75, 4.55, 8)
-
-
-def build_island(extra):
-    top, lip = build_ground()
-    parts = [top, lip, build_earth()] + build_pond() + build_chest() + build_flag()
-    for a in ((4.75, -2.35, 1.0, 1), (4.62, 2.35, 0.8, 2), (-2.6, -4.9, 1.05, 3), (-4.55, 2.45, 0.75, 4), (1.75, 4.65, 0.75, 5), (1.9, -4.35, 0.7, 9)):
-        parts += rock(*a)
-    parts += mushroom(-4.85, -2.75, 1.25, 0) + mushroom(-4.55, -2.25, 0.8, 80)
-    for i, (x, z, h) in enumerate(((2.35, 4.35, "FF8FAB"), (2.75, 4.9, "FFFFFF"), (4.75, 1.75, "FFFFFF"), (4.3, -3.95, "FF8FAB"), (3.0, -4.3, "FFE066"), (-2.9, 4.9, "FF8FAB"), (-3.1, -4.35, "FFFFFF"), (-1.3, -4.75, "FFE066"), (0.95, 4.75, "FFE066"), (-4.75, 1.75, "FF8FAB"))):
-        parts += flower(x, z, 1.15 + 0.2 * math.sin(i * 2), h, i * 40)
-    for i, (x, z) in enumerate(((4.95, -1.95), (2.55, 3.45), (4.45, -3.3), (2.6, -3.9), (-3.0, -4.05), (-2.0, -4.55), (-0.3, -4.7), (1.3, -4.6), (-4.9, -3.3), (-4.8, 0.05), (-4.85, 2.9), (-2.75, 4.25), (-0.75, 4.75), (1.35, 4.35), (3.3, 5.1), (5.1, 2.9), (4.4, -0.35),
-                               (1.05, 0.7), (-2.1, 0.85), (-1.4, -1.85), (0.1, 1.55))):
-        parts += tuft(x, z, 1.0 + 0.25 * math.sin(i * 1.7), i)
-    return parts
-
-
-# ---------------------------------------------------------------- trees
-def build_tree(path, rad, puffs, leaf, trunk=("6B3F2E", "9C643F", "C98D58")):
-    path = curve(path, 9)
-    rad = np.interp(np.linspace(0, 1, 9), np.linspace(0, 1, len(rad)), rad)
-    rad[0] *= 1.25
-    lob = [0.09, 0.05, 0.02] + [0] * 6
-    tr = tube(path, rad, 16, lob, col=painted(*trunk, 0.35))
-    foot = np.array([p[[0, 2]] for p in tr.v[:16] + (tr.v[16:32] - tr.v[:16]) * 0.15])
-    fields = []
-    for i, (c, r) in enumerate(puffs):
-        g = np.random.default_rng(i + 11)
-        c = np.array(c, float)
-        fs = [ell(c, r * 0.93)]
-        k = 11
-        for j in range(k):
-            y = 1 - 2 * (j + 0.5) / k
-            a = j * 2.39996 + i
-            u = np.array([math.sqrt(1 - y * y) * math.cos(a), y, math.sqrt(1 - y * y) * math.sin(a)])
-            fs.append(ell(c + u * r * 0.60, r * g.uniform(0.38, 0.46)))
-        fields.append(union(fs, 0.16 * r))
-    lo = min(c[1] - r for c, r in puffs)
-    hi = max(c[1] + r for c, r in puffs)
-
-    def col(v, n):
-        t = 0.62 * (n[:, 1] * 0.5 + 0.5) + 0.46 * (v[:, 1] - lo) / (hi - lo) - 0.04
-        return grad3(t, *leaf)
-    out, inks = [], []
-    others = lambda i: (lambda p: np.min([f(p) for j, f in enumerate(fields) if j != i], axis=0))
-    for i, ((c, r), f) in enumerate(zip(puffs, fields)):
-        p = soft(f, np.array(c) - r * 1.25, np.array(c) + r * 1.25, r * 0.262, col)
-        inks.append(ink(soft(f, np.array(c) - r * 1.25, np.array(c) + r * 1.25, r * 0.31)).cull(others(i), 0.07))
-        out.append(p.cull(others(i), 0.05))
-    whole = lambda p: np.min([f(p) for f in fields], axis=0)
-    inks.append(ink(tr, 0.03).cull(whole, 0.1))
-    return [tr.cull(whole, 0.1), skirt(foot, 0.03)] + out + inks
-
-
-def build_trees():
-    return {
-        # broad oak
-        "Tree1": build_tree([(0, -0.03, 0), (0.10, 0.5, 0.02), (0.02, 1.05, 0), (-0.02, 1.75, 0)], (0.30, 0.24, 0.21, 0.24),
-                            [((-0.52, 2.05, 0.12), 0.64), ((0.55, 2.10, -0.08), 0.62), ((0.05, 2.02, 0.52), 0.58), ((-0.02, 2.15, -0.5), 0.60), ((0.02, 2.88, 0.02), 0.78)], ("22945A", "48C96C", "B4F683")),
-        # tall and slim, stacked
-        "Tree2": build_tree([(0, -0.03, 0), (-0.08, 0.5, 0.03), (0.03, 1.0, 0.0), (0.02, 1.5, 0)], (0.29, 0.22, 0.19, 0.20),
-                            [((0.0, 1.78, 0.0), 0.86), ((0.10, 2.62, 0.04), 0.70), ((-0.03, 3.32, 0.0), 0.50)], ("188A66", "34BF7C", "96F296")),
-        # leaning, one cloud on a side branch
-        "Tree3": build_tree([(0, -0.03, 0), (0.16, 0.55, 0), (0.05, 1.15, 0), (-0.22, 1.9, 0)], (0.31, 0.25, 0.21, 0.20),
-                            [((-0.32, 2.66, 0.0), 0.80), ((0.36, 2.10, 0.20), 0.54), ((-0.74, 2.00, 0.22), 0.45), ((0.24, 2.62, -0.38), 0.52)], ("3F9E4A", "7AD658", "E0FB86")),
-    }
-
-
-# ---------------------------------------------------------------- made things
-def build_bosspad():
-    rim = lathe([(1.38, 0.0), (1.40, 0.05), (1.40, 0.17), (1.37, 0.225), (1.32, 0.25), (1.16, 0.25), (1.13, 0.235), (1.13, 0.20)], 44, cap0=False, cap1=False, col=painted("8F2347", "E5484F", "FF8B78", 0.4))
-    stone = lathe([(1.14, 0.215), (1.0, 0.222), (0.8, 0.225), (0.74, 0.225), (0.70, 0.225), (0.35, 0.225)], 44, cap0=False)
-    r = np.hypot(stone.v[:, 0], stone.v[:, 2])
-    stone.c[:, :3] = mix(H("E3E5EA"), H("FAFAFA"), ss(1.1, 0.3, r))
-    stone.c[(r > 0.69) & (r < 0.81), :3] = H("AEB3C8")
-    out = [rim, stone, ink(rim).cull(lambda v: np.hypot(v[:, 0], v[:, 2]) - 1.25), skirt(disc(1.39, 44), 0.05)]
-    for i in range(12):
-        a = i * math.pi / 6 + 0.13
-        s = lathe([(0.078, 0.245), (0.06, 0.283)], 9, cap0=False, col="FFE9C2")
-        out.append(s.move((1.24 * math.cos(a), 0, 1.24 * math.sin(a))))
-    return out
-
-
-def build_boss():
-    body = union([ell((0, -0.02, 0), (0.80, 0.70, 0.70)), ell((0, -0.28, 0.02), (0.84, 0.42, 0.72)), cap((-0.36, -0.56, 0.16), (-0.38, -0.59, 0.34), 0.14), cap((0.36, -0.56, 0.16), (0.38, -0.59, 0.34), 0.14)], 0.22)
-
-    def skin(v, n):
-        t = 0.55 * (n[:, 1] * 0.5 + 0.5) + 0.5 * (v[:, 1] + 0.8) / 1.5
-        c = grad3(t, "B02750", "F9505A", "FF8F7C")
-        for q, r in (((0.62, 0.42, -0.25), 0.17), ((0.74, 0.12, -0.32), 0.11), ((-0.66, 0.36, -0.28), 0.15), ((-0.5, 0.52, -0.35), 0.10), ((0.1, 0.35, -0.7), 0.2), ((-0.3, 0.05, -0.75), 0.13)):
-            c = mix(c, H("C93052"), 0.75 * ss(r + 0.05, r - 0.03, norm(v - np.array(q))))
-        return c
-    b = soft(body, (-1.05, -0.95, -0.95), (1.05, 0.85, 1.0), 0.104, skin)
-    out, inks = [b], [ink(soft(body, (-1.05, -0.95, -0.95), (1.05, 0.85, 1.0), 0.15))]
-
-    def add(p, t=0.04, m=0.15):
-        out.append(p)
-        k = ink(p, t)
-        inks.append(k.keep((body(k.v) > -m)[k.f].all(1)))  # no loose ends of line where it leaves the body
-        return p
-    for s in (-1, 1):
-        # horns
-        p = curve([(s * 0.40, 0.46, 0.05), (s * 0.60, 0.80, 0.07), (s * 0.64, 1.02, 0.08), (s * 0.55, 1.20, 0.08)], 9)
-        add(tube(p, np.interp(np.linspace(0, 1, 9), np.linspace(0, 1, 8), (0.20, 0.19, 0.175, 0.155, 0.13, 0.10, 0.065, 0.025)), 12, col=lambda v, n: grad3(ss(0.5, 1.2, v[:, 1]), "E9B77E", "FFEBC4", "FFFBEF")))
-        # arms: fists up and out
-        arm = union([cap((s * 0.66, -0.16, 0.14), (s * 0.80, -0.30, 0.38), 0.13, 0.135), ell((s * 0.80, -0.27, 0.46), (0.155, 0.16, 0.16)), ell((s * 0.70, -0.20, 0.52), (0.07, 0.08, 0.08))], 0.07)
-        m = np.array([s * 0.76, -0.22, 0.34])
-        add(soft(arm, m - 0.42, m + 0.42, 0.095, painted("BE2E52", "F9505A", "FF9582")), 0.04, -0.01)
-        # eye, lid that slants down to the nose, brow
-        c = np.array([s * 0.295, 0.17, 0.52])
-        r = np.array([0.285, 0.33, 0.22])
-        add(ball(c, r, 18, 10, col=painted("C9D3EC", "FFFFFF", "FFFFFF")), 0.045, -0.05)
-        out.append(ball(c + [-s * 0.07, -0.075, 0.165], (0.135, 0.155, 0.075), 16, 7, col="1B1626"))
-        out.append(ball(c + [-s * 0.07 + 0.05, 0.0, 0.232], (0.048, 0.054, 0.02), 10, 6, col="FFFFFF"))
-        # lid: the top of a slightly bigger eye, sliced by a plane that dives to the nose; the brow sits on the slice
-        nrm = np.array([-s * 0.50, 1, 0.12])
-        nrm /= np.linalg.norm(nrm)
-        m = np.array(Vector((0, 1, 0)).rotation_difference(Vector(nrm)).to_matrix())
-        lid = lathe([(math.sin(t), math.cos(t)) for t in np.linspace(1.25, 0.12, 7)], 22, cap0=False)
-        q = lid.v @ m.T
-        lid = Part(c + q * (r + 0.035), lid.f, col=painted("D8404F", "F9565C", "FF9582"))
-        add(lid, 0.04, -0.05)
-        k0 = math.cos(1.25)
-        side = np.cross(nrm, [0, 0, 1])
-        side *= s / np.linalg.norm(side)
-        fr = np.cross(side, nrm)
-        fr *= np.sign(fr[2])
-        pts = [c + (nrm * k0 + math.sin(1.25) * (side * math.sin(a) + fr * math.cos(a))) * (r + 0.07) + nrm * 0.02 for a in np.radians((-78, -45, -10, 30, 62))]
-        add(tube(curve(pts, 9), (0.03, 0.062, 0.078, 0.085, 0.088, 0.085, 0.075, 0.058, 0.03), 8, col=painted("35101F", "5C1B30", "9A3A4C")), 0.025)
-    # back spikes
-    for y, z, r in ((0.60, -0.30, 0.13), (0.28, -0.60, 0.15), (-0.10, -0.70, 0.13)):
-        n = np.array([0, y + 0.05, z]) / math.hypot(y + 0.05, z)
-        add(tube([np.array([0, y, z]) - n * 0.08, np.array([0, y, z]) + n * r * 0.7, np.array([0, y, z]) + n * r * 1.5, np.array([0, y, z]) + n * r * 1.85], (r, r * 0.85, r * 0.4, r * 0.12), 12, col=painted("E9B77E", "FFE3B0", "FFFBEF")))
-
-    # mouth: a patch laid on the body
-    def patch(o, off, col, mat="Paint", shift=0.0):
-        c = o.mean(0)
-        q = np.concatenate([(c + (o - c) * s) for s in (1, 0.8, 0.55, 0.28)] + [c[None]])
-        z = np.full(len(q), 1.5)
-        for _ in range(80):
-            z -= body(np.stack([q[:, 0], q[:, 1], z], 1)) * 0.8
-        v = np.stack([q[:, 0], q[:, 1], z], 1)
-        n = gradient(body, v)
-        n /= np.linalg.norm(n, axis=1, keepdims=True)
-        k = len(o)
-        f = []
-        for i in range(3):
-            for j in range(k):
-                a, b_ = i * k + j, i * k + (j + 1) % k
-                f += [(a, b_, b_ + k), (a, b_ + k, a + k)]
-        f += [(3 * k + j, 3 * k + (j + 1) % k, 4 * k) for j in range(k)]
-        f = np.array(f)
-        if vnormals(v, f)[-1, 2] < 0:
-            f = f[:, ::-1]
-        return Part(v + n * off, f, mat, col, n)
-    mouth = rounded([(-0.44, -0.40), (-0.30, -0.24), (0, -0.17), (0.30, -0.24), (0.44, -0.40), (0.30, -0.49), (0, -0.50), (-0.30, -0.49)], 40, 0.035)
-    out.append(patch(mouth + onormal(mouth) * 0.04, 0.006, None, "Ink"))
-    out.append(patch(mouth, 0.016, lambda v, n: grad3(ss(-0.52, -0.2, v[:, 1]), "7E1B3B", "5A1230", "3A0A22")))
-    tongue = rounded([(-0.17, -0.485), (-0.13, -0.40), (0.0, -0.375), (0.13, -0.40), (0.17, -0.485)], 22, 0.02)
-    out.append(patch(tongue, 0.026, "FF7F93"))
-    for s in (-1, 1):
-        z = 0.74
-        add(tube([(s * 0.25, -0.53, z - 0.03), (s * 0.25, -0.42, z), (s * 0.245, -0.31, z + 0.015), (s * 0.235, -0.235, z + 0.015)], (0.085, 0.085, 0.06, 0.018), 12, col=painted("F2DDB8", "FFF9EA", "FFFFFF", 0.2)), 0.022)
-    return out + inks
+    return on_ground(parts, -1.25, 4.15, 12, 0.9)
 
 
 def build_coin():
     r, h = 0.34, 0.07
     gold = lambda v, n: np.where((np.hypot(v[:, 0], v[:, 1]) > 0.262)[:, None], grad3(0.5 + 0.35 * v[:, 1] / r + 0.25 * np.abs(n[:, 2]), "E08A12", "FFC02E", "FFE070"), grad3(0.5 + 0.5 * v[:, 1] / r, "D97F10", "F0A01E", "F8B434"))
-    a = np.linspace(0, 2 * np.pi, 36, endpoint=False)
+    a = np.linspace(0, 2 * np.pi, 28, endpoint=False)
     o = np.stack([np.cos(a), np.sin(a)], 1)
     half = [(0.240, 0.028), (0.262, h - 0.012), (0.28, h), (0.318, h), (r, h - 0.03)]
     prof = [(q, -z) for q, z in half] + [(q, z) for q, z in half[::-1]]
-    c = loft([np.stack([o[:, 0] * q, o[:, 1] * q, np.full(36, z)], 1) for q, z in prof], mat="Gold", col=gold)
-    hull = lathe([(r - 0.05, -h), (r, -h + 0.03), (r, h - 0.03), (r - 0.05, h)], 36).move((0, 0, 0), rot("X", 90))
+    c = loft([np.stack([o[:, 0] * q, o[:, 1] * q, np.full(28, z)], 1) for q, z in prof], mat="Gold", col=gold)
+    hull = lathe([(r - 0.05, -h), (r, -h + 0.03), (r, h - 0.03), (r - 0.05, h)], 28).move((0, 0, 0), rot("X", 90))
     out = [c, ink(hull, 0.045)]
     s0 = star(0.215, 0.52, 40, 0.03)
     for sgn in (1, -1):
         s = slab(s0, [(0, 0.02), (0, 0.055), (0.012, 0.07)], cap0=False, plane="xy", mat="Gold", col=painted("FFCB45", "FFE27A", "FFF3B8", 0.3))
         out.append(s if sgn > 0 else s.move((0, 0, 0), rot("Y", 180)))
     return out
-
-
-def build_pad(kind, dark, base, light):
-    k = 42 if kind == "flower" else 34
-    a = np.linspace(0, 2 * np.pi, k, endpoint=False)
-    if kind == "round":
-        o = np.stack([np.cos(a), np.sin(a)], 1) * 0.70
-    elif kind == "square":
-        o = rounded(np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)]) * 0.66, k, 0.17)
-    elif kind == "hex":
-        b = np.arange(6) * np.pi / 3
-        o = rounded(np.stack([np.cos(b), np.sin(b)], 1) * 0.78, k, 0.085)
-    else:
-        o = (np.stack([np.cos(a), np.sin(a)], 1).T * (0.70 + 0.055 * np.cos(7 * a))).T
-    dark2 = "%02X%02X%02X" % tuple(int(x * 255) for x in H(dark) * [0.72, 0.66, 0.86])
-    base_p = slab(o, [(0.22, -0.23), (0.15, -0.215), (0.085, -0.14), (0.08, -0.02)], cap1=False, shrink=True, col=painted(dark2, dark2, dark, 0.2))
-    slab_p = slab(o, [(0.12, -0.055), (0.02, -0.045), (0, 0.0), (0, 0.07), (0.03, 0.125), (0.10, 0.15)], (0.6,), cap0=False, shrink=True, col=painted(dark, base, light, 0.45))
-    out = [base_p, slab_p, ink(base_p), ink(slab_p)]
-    if kind == "flower":
-        e, wide = star(0.36, 0.52, 40, 0.03, 90), star(0.40, 0.56, 40, 0.03, 90)
-    else:
-        arrow = np.array([(0.43, 0), (-0.08, 0.38), (-0.08, 0.13), (-0.40, 0.13), (-0.40, -0.13), (-0.08, -0.13), (-0.08, -0.38)])
-        e = rounded(arrow, 40, 0.02)
-        wide = e + onormal(e) * 0.035
-    em = slab(e, [(0, 0.14), (0, 0.165), (0.02, 0.178)], cap0=False, col="FFFDF2")
-    un = skirt(wide, 0).move((0, 0.15, 0))
-    m = rot("Y", -36) if kind != "flower" else rot("Y", 45)
-    return out + [em.move((0, 0, 0), m), un.move((0, 0, 0), m)]
-
-
-def build_lamp():
-    dark = painted("23243A", "3E4060", "6E7298", 0.3)
-    base = lathe([(0.19, -0.01), (0.20, 0.05), (0.16, 0.10), (0.08, 0.14)], 18, col=dark)
-    post = tube(curve([(0, 0.08, 0), (0.07, 0.32, 0), (-0.05, 0.60, 0), (0, 0.83, 0)], 9), (0.075, 0.062, 0.055, 0.052, 0.05, 0.05, 0.052, 0.055, 0.06), 10, col=dark)
-    cup = lathe([(0.05, 0.79), (0.15, 0.815), (0.185, 0.86), (0.18, 0.895), (0.14, 0.90)], 18, col=painted("B87514", "F2AE2E", "FFD766"), mat="Gold")
-    return [base, post, cup, skirt(disc(0.20), 0.035), ink(base, 0.035), ink(post, 0.035), ink(cup, 0.035)]
-
-
-def build_cloud(puffs):
-    f = cut(union([ell(c, r) for c, r in puffs], 0.22), lambda p: -(p[..., 1] + 0.62), 0.35)
-    v = lambda v, n: mix(H("BCD6FC"), H("F6FAFF"), ss(-0.75, 0.25, 0.75 * n[:, 1] + 0.25 * v[:, 1]))
-    return [soft(f, (-1.95, -0.95, -1.2), (1.95, 1.05, 1.2), 0.19, v, "Cloud")]
 
 
 # ---------------------------------------------------------------- ambient occlusion into the vertex colours
@@ -924,7 +837,8 @@ def bake(parts, dist, strength, others=(), floor=None, tint=(0.42, 0.34, 0.55), 
 MATS = {
     "Paint": {"pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.6}},
     "Gold": {"pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.32}, "emissiveFactor": [0.16, 0.075, 0.0]},
-    "Water": {"pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.2}, "alphaMode": "BLEND", "doubleSided": True},
+    "Neon": {"pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 1}, "extensions": {"KHR_materials_unlit": {}}},
+    "Glow": {"pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 1}, "alphaMode": "BLEND", "doubleSided": True, "extensions": {"KHR_materials_unlit": {}}},
     "Ink": {"pbrMetallicRoughness": {"baseColorFactor": [*lin(np.array([18, 14, 24]) / 255).tolist(), 1], "metallicFactor": 0, "roughnessFactor": 1}, "extensions": {"KHR_materials_unlit": {}}},
     "Bulb": {"pbrMetallicRoughness": {"baseColorFactor": [*lin(H("FFD9A0")).tolist(), 1], "metallicFactor": 0, "roughnessFactor": 0.5}, "emissiveFactor": lin(H("FFB347")).tolist(), "extensions": {"KHR_materials_emissive_strength": {"emissiveStrength": 2.2}}},
     "Cloud": {"pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 1}},
@@ -991,44 +905,46 @@ def write_glb(nodes, children, path):
 
 
 # ---------------------------------------------------------------- build + check
+def placed(n, name, pos):
+    return [Part(p.v + np.array(pos), p.f, p.mat, n=p.n) for p in n[name] if p.mat in ("Paint", "Gold")]
+
+
 def build():
     n = build_trees()
     n["BossPad"] = build_bosspad()
-    n["Boss"] = build_boss()
+    n["Boss"], arm = build_boss()
+    n["BossBar"] = build_bar()
     n["Coin"] = build_coin()
-    n["Pad1"] = build_pad("round", "3F63C9", "7AA7FF", "B4D0FF")
-    n["Pad2"] = build_pad("square", "D98A2B", "FFD166", "FFEBA6")
-    n["Pad3"] = build_pad("hex", "CB4A7C", "FF8FAB", "FFC2D0")
-    n["Pad4"] = build_pad("flower", "7448CC", "B497FF", "D9C9FF")
+    n["Pad1"], n["Pad2"], n["Pad3"], n["Pad4"] = build_pad("2F9BFF"), build_pad("FFC928"), build_kill(), build_checkpoint()
     n["Lamp"] = build_lamp()
-    n["Cloud1"] = build_cloud([((-1.12, -0.22, 0.05), (0.60, 0.50, 0.52)), ((-0.42, 0.10, -0.05), (0.72, 0.70, 0.66)), ((0.42, 0.02, 0.10), (0.66, 0.60, 0.62)), ((1.12, -0.25, 0.0), (0.60, 0.46, 0.50)), ((0.0, -0.30, 0.35), (0.8, 0.42, 0.55)), ((0.1, -0.2, -0.35), (0.8, 0.5, 0.5))])
-    n["Cloud2"] = build_cloud([((-1.05, -0.28, 0.0), (0.66, 0.44, 0.50)), ((-0.30, -0.08, 0.10), (0.60, 0.54, 0.58)), ((0.48, 0.12, -0.02), (0.76, 0.70, 0.68)), ((1.22, -0.26, 0.05), (0.50, 0.42, 0.46)), ((0.1, -0.32, 0.35), (0.85, 0.40, 0.52)), ((0.0, -0.25, -0.35), (0.85, 0.44, 0.5))])
+    n["Pet"] = build_pet()
+    n["Plus1"] = text("+1", 0.62, "FFB300", "FFF27A")
+    n["EggSign1"] = text("x2", 0.46, "FFB300", "FFF27A")
+    n["EggSign2"] = text("x10", 0.54, "FF4FA0", "FFC1E2")
+    n["Cloud1"] = build_cloud([((-1.05, -0.25, 0), (0.55, 0.30, 0.50)), ((-0.15, 0.0, 0.0), (0.72, 0.56, 0.66)), ((0.95, -0.18, 0.05), (0.62, 0.38, 0.54))])
+    n["Cloud2"] = build_cloud([((-0.95, -0.24, 0.05), (0.66, 0.32, 0.52)), ((0.30, -0.02, 0.0), (0.74, 0.54, 0.66)), ((1.25, -0.32, 0.0), (0.44, 0.24, 0.46))])
 
-    def at(name, pos):
-        return [Part(p.v + np.array(pos), p.f, n=p.n) for p in n[name] if p.mat not in ("Ink", "Water")]
-    scenery = sum([at(t, p) for t, p in TREES.items()], []) + at("BossPad", (-0.6, 0, -0.2))
-    isl = build_island(scenery)
+    scenery = sum([placed(n, t, p) for t, p in TREES.items()], []) + placed(n, "BossPad", (RING_C[0], 0, RING_C[1]))
+    ground, earth, extra, hull = build_island()
     for name, parts in n.items():
         if name.startswith("Tree"):
-            bake(parts, 1.3, 1.0, floor=0)
+            bake(parts, 1.0, 0.8, floor=0)
         elif name.startswith("Cloud"):
-            bake(parts, 0.9, 0.5, tint=(0.62, 0.74, 0.95))
+            bake(parts, 0.7, 0.4, tint=(0.62, 0.74, 0.95))
         elif name == "BossPad":
-            bake(parts, 1.0, 0.6, at("Boss", (0, 1.12, 0)), 0, tint=(0.45, 0.44, 0.55))
-        elif name == "Lamp":
-            bake(parts, 0.4, 0.7, floor=0)
-        else:
-            bake(parts, 0.45, 0.85)
-    ground, rest = isl[:2], isl[2:]
-    solid = [p for p in rest if p.mat in ("Paint", "Gold")]
-    bake(ground, 2.2, 0.95, scenery + solid, tint=(0.30, 0.52, 0.42), smooth=4)
-    bake(isl[2:3], 0.9, 0.9, scenery + ground, tint=(0.45, 0.32, 0.42), smooth=5)
-    bake(rest[1:], 0.9, 0.95, scenery + isl[:3])
-    n = {"Island": isl, **n}
-    if "draft" in ARGS:
-        print("ISLAND PARTS", [len(p.f) for p in isl])
-    write_glb(n, {"Lamp": {"LampBulb": ([ball((0, 0, 0), 0.22, 16, 9, mat="Bulb")], (0, 1.05, 0))}}, OUT)
-    return n
+            bake(parts, 1.0, 0.7, placed(n, "Boss", (0, BOSS_Y, 0)), 0)
+        elif name == "Boss":
+            bake(parts, 0.7, 0.75)
+            bake(arm, 0.7, 0.75)
+        elif any(p.mat == "Paint" for p in parts):  # floating text has no shade
+            bake(parts, 0.45, 0.8)
+    solid = [p for p in extra if p.mat in ("Paint", "Gold")]
+    bake(ground, 1.6, 0.95, scenery + solid, tint=(0.24, 0.50, 0.42))
+    bake(earth, 0.9, 0.9, ground, tint=(0.45, 0.32, 0.42))
+    bake(extra, 0.8, 0.9, scenery + ground)
+    n = {"Island": ground + earth + extra + hull, **n}
+    print("TRIS", {k: sum(len(p.f) for p in v) for k, v in dict(ground=ground, earth=earth, path=build_path(), spawn=build_spawn(), eggs=build_eggs(), board=build_board(), chest=build_chest(), gems=build_gems()).items()})
+    write_glb(n, {"Lamp": {"LampBulb": ([box((0, 0, 0), (0.15, 0.20, 0.15), 0.03, 1, mat="Bulb")], (0, 1.245, 0))}, "Boss": {"BossArm": (arm, (0.80, 1.28, 0.04))}}, OUT)
 
 
 def read_glb(path):
@@ -1048,39 +964,45 @@ def read_glb(path):
 def check():
     js, get, size = read_glb(OUT)
     total, bounds = 0, {}
+    mat = lambda p: js["materials"][p["material"]]["name"]
     for nd in js["nodes"]:
         ps = js["meshes"][nd["mesh"]]["primitives"]
-        v = np.vstack([get(p["attributes"]["POSITION"]) for p in ps]) + np.array(nd.get("translation", (0, 0, 0)))
-        solid = np.vstack([get(p["attributes"]["POSITION"]) for p in ps if js["materials"][p["material"]]["name"] != "Ink"]) + np.array(nd.get("translation", (0, 0, 0)))
+        solid = np.vstack([get(p["attributes"]["POSITION"]) for p in ps if mat(p) != "Ink"]) + np.array(nd.get("translation", (0, 0, 0)))
         t = sum(js["accessors"][p["indices"]]["count"] // 3 for p in ps)
         total += t
-        bounds[nd["name"]] = solid
+        bounds[nd["name"]] = solid.min(0), solid.max(0)
         print(f"NODE {nd['name']:9s} {t:6d} tris  min {np.round(solid.min(0), 2).tolist()} max {np.round(solid.max(0), 2).tolist()}")
         for p in ps:  # faces must look the way their normals do
-            if "NORMAL" in p["attributes"] and js["materials"][p["material"]]["name"] != "Water":
+            if "NORMAL" in p["attributes"] and mat(p) != "Glow":
                 pv, pn, pf = get(p["attributes"]["POSITION"]).astype(float), get(p["attributes"]["NORMAL"])[:, :3] / 127, get(p["indices"]).reshape(-1, 3)
                 fn = np.cross(pv[pf[:, 1]] - pv[pf[:, 0]], pv[pf[:, 2]] - pv[pf[:, 0]])
                 ar = np.linalg.norm(fn, axis=1)
                 bad = ((fn * pn[pf].mean(1)).sum(1) < -0.1 * ar) & (ar > 1e-5)
-                assert bad.mean() < 0.004, (nd["name"], js["materials"][p["material"]]["name"], int(bad.sum()))
+                assert bad.mean() < 0.004, (nd["name"], mat(p), int(bad.sum()))
     print(f"TOTAL {total} tris, {size / 1000:.0f} KB")
-    want = {"Island", "Tree1", "Tree2", "Tree3", "BossPad", "Boss", "Coin", "Pad1", "Pad2", "Pad3", "Pad4", "Lamp", "Cloud1", "Cloud2", "LampBulb"}
+    want = {"Island", "Tree1", "Tree2", "Tree3", "BossPad", "Boss", "BossArm", "BossBar", "Coin", "Pad1", "Pad2", "Pad3", "Pad4", "Lamp", "LampBulb", "Pet", "Plus1", "EggSign1", "EggSign2", "Cloud1", "Cloud2"}
     assert {x["name"] for x in js["nodes"]} == want
-    if 'draft' not in ARGS:
-        assert total < 70000 and size < 900_000, (total, size)
+    assert total < 90000 and size < 1_200_000, (total, size)
     v = np.vstack([get(p["attributes"]["POSITION"]) for p in js["meshes"][0]["primitives"]])
-    assert v[:, 1].min() >= -4.0, v[:, 1].min()
-    above = v[v[:, 1] > 0.02]
-    r = ringdist(above[:, 0], above[:, 2])
+    assert v[:, 1].min() >= -4.05, v[:, 1].min()
+    above = v[v[:, 1] > PATH_Y + 0.02]
+    r = np.hypot(above[:, 0] - RING_C[0], above[:, 2] - RING_C[1])
     assert not ((r > RING_IN) & (r < RING_OUT)).any(), above[(r > RING_IN) & (r < RING_OUT)][:5]
     for x, z in LAMPS:
         assert np.hypot(above[:, 0] - x, above[:, 2] - z).min() > 0.35, (x, z)
-    ring = v[(np.abs(ringdist(v[:, 0], v[:, 2]) - 2.9) < 0.7) & (v[:, 1] > -0.3)]
-    assert np.abs(ring[:, 1]).max() < 0.02
-    for t, (x, _, z) in TREES.items():
-        assert np.hypot(x, z) < R(np.arctan2(z, x)) - 0.42, t
-    b = bounds["Boss"]
-    assert b[:, 1].min() >= -0.83 and b[:, 1].max() <= 1.28, (b.min(0), b.max(0))
+    # nothing that stands on the island may reach into something else, or off the edge
+    boxes = {}
+    for name, ps in (("spawn", build_spawn()), ("eggs", build_eggs()), ("board", build_board()), ("chest", build_chest()), ("gems", build_gems())):
+        q = np.vstack([p.v for p in ps if p.mat in ("Paint", "Gold", "Neon")])
+        boxes[name] = q.min(0), q.max(0)
+    at = {**TREES, **{f"Pad{i + 1}": p for i, p in enumerate(PADS)}}
+    boxes.update({t: (bounds[t][0] + p, bounds[t][1] + p) for t, p in at.items()})
+    boxes.update({f"lamp{i}": (bounds["Lamp"][0] + [x, 0, z], bounds["Lamp"][1] + [x, 0, z]) for i, (x, z) in enumerate(LAMPS)})
+    k = list(boxes)
+    for i, a in enumerate(k):
+        assert np.abs(np.array(boxes[a])[:, [0, 2]]).max() < HALF + 0.3 * a.startswith("Tree") or a.startswith("Pad"), (a, boxes[a])
+        for b in k[i + 1:]:
+            assert (boxes[a][1] < boxes[b][0]).any() or (boxes[b][1] < boxes[a][0]).any(), ("touching", a, b)
     print("CHECK ok")
 
 
@@ -1092,14 +1014,23 @@ def render(only):
     bpy.ops.import_scene.gltf(filepath=OUT)
     src = {o.name: o for o in sc.objects}
     for m in bpy.data.materials:
-        if m.name in ("Paint", "Gold", "Water", "Cloud"):
+        if m.name in ("Paint", "Gold", "Cloud", "Neon", "Glow"):
             nt = m.node_tree
-            bs = next(x for x in nt.nodes if x.type == "BSDF_PRINCIPLED")
+            unlit = m.name in ("Neon", "Glow")
+            if unlit:
+                nt.nodes.clear()
+                bs, tr, mx, mo = [nt.nodes.new(x) for x in ("ShaderNodeEmission", "ShaderNodeBsdfTransparent", "ShaderNodeMixShader", "ShaderNodeOutputMaterial")]
+                nt.links.new(tr.outputs[0], mx.inputs[1])
+                nt.links.new(bs.outputs[0], mx.inputs[2])
+                nt.links.new(mx.outputs[0], mo.inputs[0])
+                mx.inputs[0].default_value = 1
+            else:
+                bs = next(x for x in nt.nodes if x.type == "BSDF_PRINCIPLED")
             at = nt.nodes.new("ShaderNodeVertexColor")
             at.layer_name = src["Island"].data.color_attributes[0].name
-            nt.links.new(at.outputs["Color"], bs.inputs["Base Color"])
-            if m.name == "Water":
-                nt.links.new(at.outputs["Alpha"], bs.inputs["Alpha"])
+            nt.links.new(at.outputs["Color"], bs.inputs["Color" if unlit else "Base Color"])
+            if m.name == "Glow":
+                nt.links.new(at.outputs["Alpha"], mx.inputs[0])
                 m.surface_render_method = "BLENDED"
 
     def place(name, pos, ry=0.0, s=1.0):
@@ -1115,13 +1046,16 @@ def render(only):
     for t, p in TREES.items():
         place(t, p)
     place("Island", (0, 0, 0))
-    place("BossPad", (-0.6, 0, -0.2))
-    place("Boss", (-0.6, 1.05, -0.2))
+    place("BossPad", (RING_C[0], 0, RING_C[1]))
+    place("Boss", (RING_C[0], BOSS_Y, RING_C[1]), 0.65)
+    walk = lambda a, y=0.0: (RING_C[0] + math.sin(a) * 2.9, y, RING_C[1] + math.cos(a) * 2.9)
     for i in range(7):
         a = i / 7 * 2 * math.pi + 0.5
-        place("Coin", (-0.6 + math.sin(a) * 2.9, 0.9, -0.2 + math.cos(a) * 2.9), i)
-    for i, p in enumerate(((5.9, 0.5, -1.2), (7, 1.2, -0.4), (8.1, 1.9, 0.4), (9.2, 2.6, 1.2))):
+        place("Coin", walk(a, 0.95), i)
+    place("Pet", walk(-0.5, PATH_Y), 0.65)
+    for i, p in enumerate(PADS):
         place(f"Pad{i + 1}", p)
+    signs = [place("BossBar", (RING_C[0], 3.55, RING_C[1])), place("EggSign1", (EGGS[0], 2.45, EGGS[1] + EGG_DZ)), place("EggSign2", (EGGS[0], 3.1, EGGS[1] - EGG_DZ)), place("Plus1", walk(0.5, 1.9))]
     lamps = [place("Lamp", (x, 0, z)) for x, z in LAMPS]
     clouds = [place(k, (0, 0, 0), s=s) for k, s in (("Cloud1", 1), ("Cloud2", 1.25), ("Cloud1", 0.8))]
     for o in src.values():
@@ -1134,7 +1068,7 @@ def render(only):
     for o in new:
         if o.parent is None:
             o.parent = e
-    e.scale, e.location, e.rotation_euler = (0.4,) * 3, y_up((-0.6, 0, 2.7)), (0, 0, 0.65)
+    e.scale, e.location, e.rotation_euler = (0.45,) * 3, y_up(walk(0, PATH_Y)), (0, 0, 0.65)
 
     w = bpy.data.worlds.new("w")
     sc.world = w
@@ -1182,6 +1116,9 @@ def render(only):
         p, l = y_up(pos), y_up(look)
         co.location, co.rotation_euler = p, (l - p).to_track_quat("-Z", "Y").to_euler()
         cd.angle_y = math.radians(fov)
+        for g in signs:  # glTF import turns +z into -y: a quarter turn stands the sign up in the picture
+            g.rotation_mode = "QUATERNION"
+            g.rotation_quaternion = co.rotation_euler.to_quaternion() @ Matrix.Rotation(math.radians(-90), 3, "X").to_quaternion()
         sc.render.resolution_x, sc.render.resolution_y = size
         sc.render.filepath = os.path.join(RENDERS, name + ".png")
         bpy.ops.render.render(write_still=True)
@@ -1189,33 +1126,24 @@ def render(only):
         for o in [l, *l.children]:
             o.hide_render = True  # the site shows them at night only
     A0 = math.atan2(9, 7)
-    shot("a_hero", (15, 11, 19), (-2.5, 0.5, 0))
-    shot("b_front", (17, 15, 21), (0, 0.5, 0))
     orb = lambda d: (23 * math.cos(A0 + math.radians(d)), 12, 23 * math.sin(A0 + math.radians(d)))
+    shot("a_hero", (15, 11, 19), (-2.5, 0.5, 0))
+    shot("b_scan", (17, 15, 21), (0, 0.5, 0))
     shot("c_orbit80", orb(80), (0, 1, 0))
-    for o in new:
-        o.hide_render = True
-    shot("d_boss", (1.1, 2.4, 4.6), (-0.6, 1.0, -0.2), 30, (1000, 900))
-    shot("d_boss_back", (-5.0, 2.6, -1.8), (-0.6, 1.0, -0.2), 30, (1000, 900))
-    for o in new:
-        o.hide_render = False
-    a = 0.5
-    c = np.array([-0.6 + math.sin(a) * 2.9, 0.9, -0.2 + math.cos(a) * 2.9])
-    shot("d_coin", tuple(c + [0.75, 0.35, 1.9]), tuple(c), 30, (900, 700))
-    shot("d_pads", (11.2, 5.6, 9.0), (7.5, 1.5, 0), 30, (1300, 900))
-    shot("d_chest", (7.6, 2.8, 4.2), (4.2, 0.45, 0.4), 28, (1000, 800))
-    shot("d_waterfall", (11.5, 3.6, 10.2), (4.3, -0.9, 4.3), 32, (1000, 900))
+    shot("d_boss", (2.6, 3.4, 6.2), (-0.6, 1.7, -0.2), 34, (1100, 900))
+    shot("d_eggs", (8.6, 4.2, 4.6), (3.9, 1.2, -0.9), 32, (1100, 900))
+    shot("d_pads", (13.2, 6.4, 8.4), (7.0, 1.6, -0.6), 34, (1100, 900))
+    shot("d_board", (3.4, 3.2, 1.8), (1.0, 1.3, -4.3), 34, (1000, 800))
+    shot("d_spawn", (7.6, 3.4, 8.4), (2.6, 0.4, 3.6), 32, (1100, 900))
+    shot("d_chest", (-0.2, 2.2, 8.2), (-1.0, 0.6, 4.1), 34, (1000, 800))
+    shot("d_tree3", (0.5, 3.4, 9.5), (-3.4, 1.4, 3.4), 34, (900, 900))
     shot("e_under", (13, -3.0, 16), (0, -0.5, 0), 35)
     shot("e_top", (0.01, 26, 0.02), (0, 0, 0), 30, (1000, 1000))
     shot("e_back", orb(200), (0, 0.5, 0))
-    for l in lamps:
-        for o in [l, *l.children]:
-            o.hide_render = False
-    shot("d_lamp_flag", (2.6, 2.6, 10.2), (-0.8, 0.8, 4.3), 26, (1000, 800))
 
 
 if "renderonly" not in ARGS:
     build()
     check()
 if "norender" not in ARGS:
-    render([a for a in ARGS if a not in ("renderonly", "draft")])
+    render([a for a in ARGS if a != "renderonly"])
