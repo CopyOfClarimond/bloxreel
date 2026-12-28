@@ -1,8 +1,9 @@
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
-import { HighlightSchema, SCAN_MAX_BYTES, ScanBodySchema } from "@bloxreel/shared";
+import { HighlightSchema, isPlanId, SCAN_MAX_BYTES, ScanBodySchema } from "@bloxreel/shared";
 import { isDemo } from "@/lib/env";
 import { desktopRoute, fail, killSwitch, unavailable } from "@/lib/server/guard";
+import { freshIdeasFor } from "@/lib/server/plan-input";
 import { runScan } from "@/lib/server/scan";
 import { UUID_RE } from "@/lib/server/uploads";
 import { createAdminSupabase } from "@/lib/supabase/admin";
@@ -47,7 +48,9 @@ export const POST = desktopRoute({
       // Nothing is stored: the desktop keeps the plans it has not filmed yet.
       const { data: recent } = await db.from("videos").select("recipe").eq("game_id", game.id).not("recipe", "is", null).order("created_at", { ascending: false }).limit(20);
       const premises = (recent ?? []).map((r) => (r.recipe as { hookText?: string } | null)?.hookText).filter((h): h is string => !!h);
-      const plans = await runScan("plan", { index: body.index, sources: body.sources, highlights: body.highlights.map((h) => HighlightSchema.parse(h)), count: body.count, avoid: [...body.avoid, ...premises] }, userId).catch(none);
+      const { data: sub } = await db.from("subscriptions").select("plan").eq("user_id", userId).in("status", ["active", "past_due"]).limit(1).maybeSingle();
+      const trends = await freshIdeasFor(db, isPlanId(sub?.plan) ? sub.plan : null);
+      const plans = await runScan("plan", { index: body.index, sources: body.sources, highlights: body.highlights.map((h) => HighlightSchema.parse(h)), count: body.count, avoid: [...body.avoid, ...premises], ...(trends.length && { trends }) }, userId).catch(none);
       return Response.json(plans ? { plans } : {});
     }
     const highlights = await runScan("highlights", { index: body.index, sources: body.sources }, userId).catch(none);

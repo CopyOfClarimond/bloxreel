@@ -393,7 +393,7 @@ export function filming({ videoIds, studio, gameId, signal, files, onProgress }:
           // a failed step comes back as a StepError, also when Studio is simply closed
           if (story.failed && storyState(filmed, plan.shots.length) === "bad") await studioGone(plan);
           const told: FilmedPlan = {
-            premise: plan.premise, goal: plan.goal, problem: plan.problem, result: plan.result, turn: plan.turn, facts: plan.facts.map((f) => f.text),
+            remake: plan.remake, premise: plan.premise, goal: plan.goal, problem: plan.problem, result: plan.result, turn: plan.turn, facts: plan.facts.map((f) => f.text),
             shots: plan.shots.map((s, i) => ({ what: `${s.title}: ${s.whatTheViewerSees}`.slice(0, 120), filmed: !!filmed[i] && !skipped.has(i) })),
           };
           if (storyState(filmed, plan.shots.length) === "good") keep(video, told, mine);

@@ -135,7 +135,7 @@ const BUDGET_MS = 240_000, MIN_CALL_MS = 25_000, MAX_DRAFTS = 3;
 
 /** Ideas -> one video in the look of a player's own post -> checks in code -> a bored viewer. Null when the footage carries nothing. */
 export async function planShort(cfg: BrainConfig, a: ShortInput, o: StoryOpts = {}): Promise<Recipe | null> {
-  const log = cfg.log ?? ((m: string) => console.warn(`[brain] ${m}`)), now = o.now ?? Date.now, deadline = now() + BUDGET_MS;
+  const log = cfg.log ?? ((m: string) => console.warn(`[brain] ${m}`)), now = o.now ?? Date.now, deadline = now() + (o.budgetMs ?? BUDGET_MS);
   const styles = a.styles?.length ? a.styles : SHORT_STYLES;
   const f = footage(a), ctx: CheckCtx = { evidence: f.evidence, moments: f.moments, times: f.times, recentPremises: usedBefore(a) };
   const messages: NonNullable<StoryOpts["thread"]> = o.thread ?? [];

@@ -184,8 +184,8 @@ export async function startServer(o: Options = {}) {
 
   /** The writer of the live service (web lib/server/hooks.ts), with the silent story when a talk does not work out. */
   async function plan(input: Parameters<ReturnType<typeof brain>["planTalk"]>[0]): Promise<Recipe | null> {
-    if (!canVoice()) return brain().planStory(input);
-    const talk = await brain().planTalk(input).catch((e: unknown) => {
+    if (!canVoice()) return brain().planVideo(input, false);
+    const talk = await brain().planVideo(input, true).catch((e: unknown) => {
       const msg = e instanceof Error ? e.message : String(e);
       if (isLoginError(msg) || isLimitError(msg)) throw e;
       log(`The talk did not work out: ${msg.slice(0, 300)}`);

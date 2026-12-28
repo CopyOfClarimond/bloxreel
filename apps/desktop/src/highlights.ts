@@ -74,7 +74,11 @@ export async function readSources(mcp: Mcp, paths: string[], index: ScanIndex): 
 const memory = new Map<string, string>();
 const store = { get: (k: string) => (typeof localStorage === "undefined" ? memory.get(k) ?? null : localStorage.getItem(k)), set: (k: string, v: string) => { if (typeof localStorage === "undefined") memory.set(k, v); else localStorage.setItem(k, v); } };
 export function loadCache(gameId: string): HighlightCache | null {
-  try { const p = HighlightCacheSchema.safeParse(JSON.parse(store.get(`highlights:${gameId}`) ?? "")); return p.success ? p.data : null; } catch { return null; }
+  try {
+    const p = HighlightCacheSchema.safeParse(JSON.parse(store.get(`highlights:${gameId}`) ?? ""));
+    // Stories planned before the remake pool (2026-12-28) are planned again.
+    return p.success ? { ...p.data, plans: p.data.plans.filter((x) => x.remake) } : null;
+  } catch { return null; }
 }
 export const saveCache = (gameId: string, c: HighlightCache) => store.set(`highlights:${gameId}`, JSON.stringify(c));
 

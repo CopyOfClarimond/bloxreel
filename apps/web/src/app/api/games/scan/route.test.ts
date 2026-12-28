@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ scan: vi.fn(), kill: "none", game: null as any, video: null as any, writes: [] as any[], messages: [] as string[] }));
+vi.mock("server-only", () => ({}));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn(), captureMessage: (m: string) => h.messages.push(m) }));
 vi.mock("@/lib/env", () => ({ isDemo: false, serverEnv: () => ({ KILL_SWITCH: "" }) }));
 vi.mock("@/lib/ratelimit", () => ({ limit: async () => ({ ok: true, retryAfterS: 0 }) }));
@@ -11,7 +12,7 @@ vi.mock("@/lib/server/scan", () => ({ runScan: h.scan }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminSupabase: () => ({
     from: (t: string) => {
-      const b: any = { select: () => b, eq: () => b, not: () => b, order: () => b, limit: () => b, update: (patch: any) => { h.writes.push({ t, patch }); return b; }, maybeSingle: async () => ({ data: t === "games" ? h.game : h.video }), then: (r: any) => Promise.resolve({ data: t === "videos" ? [{ recipe: { hookText: "Used premise" } }] : null }).then(r) };
+      const b: any = { select: () => b, eq: () => b, not: () => b, in: () => b, order: () => b, limit: () => b, update: (patch: any) => { h.writes.push({ t, patch }); return b; }, maybeSingle: async () => ({ data: t === "games" ? h.game : h.video }), then: (r: any) => Promise.resolve({ data: t === "videos" ? [{ recipe: { hookText: "Used premise" } }] : null }).then(r) };
       return b;
     },
   }),

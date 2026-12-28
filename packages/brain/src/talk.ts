@@ -3,6 +3,7 @@ import { badWords, BEAT_SLACK_S, FORMAT_IDS, LOOKS, RecipeSchema, sayable, SAY_M
 import { z } from "zod";
 import { call, DIRECTOR_MODEL, obj, str, strArr, WRITER_MODEL } from "./call";
 import { amount, bareId, numbersIn, saysAny, type CheckCtx } from "./check";
+import { cardOf } from "./prompts/pool";
 import { TALK_BANNED, TALK_CRITIC, TALK_EXAMPLES, TALK_SYSTEM } from "./prompts/talk";
 import { VERDICT_JSON, VerdictSchema } from "./short";
 import { asked, footage, NEXT_VERSION, owner, usedBefore, type StoryInput, type StoryOpts } from "./story";
@@ -115,7 +116,7 @@ const BUDGET_MS = 240_000, MIN_CALL_MS = 25_000, MAX_DRAFTS = 3;
 export async function planTalk(cfg: BrainConfig, a: TalkInput, o: StoryOpts = {}): Promise<Recipe | null> {
   // A talk ends on the game's name in the video's fonts (Latin, Cyrillic): without one such letter, a told story instead.
   if (!/[0-9A-Za-z\u00C0-\u017F\u0400-\u045F]/.test(a.game.name)) return planStory(cfg, a, o);
-  const log = cfg.log ?? ((m: string) => console.warn(`[brain] ${m}`)), now = o.now ?? Date.now, deadline = now() + BUDGET_MS;
+  const log = cfg.log ?? ((m: string) => console.warn(`[brain] ${m}`)), now = o.now ?? Date.now, deadline = now() + (o.budgetMs ?? BUDGET_MS);
   const looks = a.looks?.length ? a.looks : LOOKS;
   const f = footage(a), ctx: CheckCtx = { evidence: f.evidence, moments: f.moments, times: f.times, recentPremises: usedBefore(a) };
   const messages: NonNullable<StoryOpts["thread"]> = o.thread ?? [];
@@ -133,7 +134,7 @@ export async function planTalk(cfg: BrainConfig, a: TalkInput, o: StoryOpts = {}
     messages.push({ role: "assistant", content: JSON.stringify(raw) });
     if (raw.noVideo) { log(`no video: ${raw.missing}`); break; }
     const d = tidyTalk(raw, ctx);
-    let rejects = checkTalk(d, ctx, a.game.name, looks, a.previous ? undefined : a.recentShapes?.at(-1));
+    let rejects = checkTalk(d, ctx, a.game.name, looks, a.previous || cardOf(a.storyPlan?.remake) ? undefined : a.recentShapes?.at(-1)); // a planned card decides the shape
     if (!rejects.length) {
       const recipe = toRecipe(d, a, f.evidence);
       // One viewer round per script: a second one eats the money that the check of the finished video needs.

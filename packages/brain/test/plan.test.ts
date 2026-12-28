@@ -9,7 +9,7 @@ const index = { game: "G", scripts: [], remotes: [], hits: [] };
 const sources = [{ path: "A.Config", text: "local Price =\n  40 Big = 9.3e6" }];
 const shot = { id: "cook", title: "Cooking", gameName: "", whyExciting: "w", oneIn: 0, evidence: { script: "A.Config", line: 1, quote: "Price" }, whatTheViewerSees: "s", seconds: 8, camera: "game", group: "cook", normal: "",
   setupJson: "[]", stepsJson: '[{"do":"wait","seconds":1}]', cleanupJson: "[]", expect: "change" };
-const story = (over = {}) => ({ id: "stone", premise: "A 40 win stone", goal: "g", problem: "p", result: "r", from: "a pebble", to: "a giant rock", turn: "", facts: [{ text: "It costs 40", quote: "Price = 40" }, { text: "made up", quote: "Price = 99" }, { text: "It costs 50", quote: "Price = 40" }, { text: "The big one costs $9,300,000", quote: "Big = 9.3e6" }], shots: [shot, shot, shot], ...over });
+const story = (over = {}) => ({ id: "stone", remake: "most", premise: "A 40 win stone", goal: "g", problem: "p", result: "r", from: "a pebble", to: "a giant rock", turn: "", facts: [{ text: "It costs 40", quote: "Price = 40" }, { text: "made up", quote: "Price = 99" }, { text: "It costs 50", quote: "Price = 40" }, { text: "The big one costs $9,300,000", quote: "Big = 9.3e6" }], shots: [shot, shot, shot], ...over });
 const run = (f: ReturnType<typeof fake>) => findStories(f.cfg, { index, sources, highlights: [], count: 2, avoid: ["old one"] });
 
 describe("findStories", () => {
@@ -24,6 +24,18 @@ describe("findStories", () => {
     expect(code.cache_control).toEqual({ type: "ephemeral" });
     expect(ask.text).toContain('{"avoid":["old one"]}');
     expect(ask.text).toContain("Plan 2 stories.");
+  });
+  it("refuses a remake that is no card", async () => {
+    const f = fake({ stories: [story({ remake: "made-up" })] }, { stories: [] });
+    expect(await run(f)).toEqual([]);
+    expect(f.calls[1].messages[2].content).toContain("remake must be the id of a card");
+  });
+  it("trends reach the prompt only when given", async () => {
+    const f = fake({ stories: [story()] }, { stories: [story()] });
+    await run(f);
+    await findStories(f.cfg, { index, sources, highlights: [], count: 2, avoid: [], trends: [{ format: "rage", title: "t", angle: "a", skeleton: ["one"] }] });
+    expect(f.calls[0].messages[0].content[1].text).not.toContain("trends");
+    expect(f.calls[1].messages[0].content[1].text).toContain('"trends":[{"format":"rage"');
   });
   it("a fact quoted from a comment is thrown away", async () => {
     const f = fake({ stories: [story({ premise: "A stone", facts: [{ text: "10 million players", quote: "-- 10 million players" }, { text: "20 million players", quote: "20 million players" }, { text: "It costs 40", quote: "Price = 40 -- cheap" }] })] });

@@ -96,6 +96,8 @@ const line = z.string().trim().max(200);
 const arc = { from: line.default(""), to: line.default(""), turn: line.default("") };
 const premise = z.string().trim().min(1).max(60);
 export const StoryPlanSchema = z.object({
+  /** The proven video this is a remake of (brain prompts/pool.ts). */
+  remake: z.string().max(40).default(""),
   id: z.string().regex(/^[a-z0-9-]{1,40}$/), premise, goal: line, problem: line, result: line, ...arc,
   /** Facts proven by a line of the game's code. */
   facts: z.array(z.object({ text: z.string().trim().min(1).max(120), quote: z.string().min(1).max(240) })).max(6).default([]),
@@ -104,6 +106,8 @@ export const StoryPlanSchema = z.object({
 export type StoryPlan = z.infer<typeof StoryPlanSchema>;
 /** What the recipe call carries about the story that was filmed. */
 export const FilmedPlanSchema = z.object({
+  /** The proven video this is a remake of (brain prompts/pool.ts). */
+  remake: z.string().max(40).default(""),
   premise, goal: line, problem: line, result: line, turn: line.default(""), facts: z.array(z.string().max(120)).max(6),
   shots: z.array(z.object({ what: z.string().max(120), filmed: z.boolean() })).max(6),
 });

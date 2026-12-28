@@ -100,7 +100,7 @@ describe("stories", () => {
       if (b.step === "pick") return { scripts: ["A.Config"], searches: [] };
       if (b.step === "highlights") return { highlights: [] };
       bodies.push(b);
-      return { plans: n < 2 ? [{ id: `p${++n}`, premise: `P${n}`, goal: "", problem: "", result: "", shots: [shot, shot, shot] }, { id: "bad" }] : [] };
+      return { plans: n < 2 ? [{ id: `p${++n}`, remake: "catch", premise: `P${n}`, goal: "", problem: "", result: "", shots: [shot, shot, shot] }, { id: "bad" }] : [] };
     };
     await scanGame({ mcp, api, gameId: "s1", game: "G" });
     expect(loadCache("s1")!.scripts).toEqual(["A.Config"]);
@@ -237,7 +237,7 @@ it("a station whose view does not open is started once more, then given up", asy
 });
 
 describe("fromParts", () => {
-  const plan = (id: string, filmed: boolean[]) => ({ premise: id, goal: "g", problem: "p", result: "r", turn: "", facts: [1, 2, 3, 4, 5].map((n) => `${id}${n}`), shots: filmed.map((f, i) => ({ what: `${id}${i}`, filmed: f })) });
+  const plan = (id: string, filmed: boolean[]) => ({ remake: "", premise: id, goal: "g", problem: "p", result: "r", turn: "", facts: [1, 2, 3, 4, 5].map((n) => `${id}${n}`), shots: filmed.map((f, i) => ({ what: `${id}${i}`, filmed: f })) });
   it("joins the good shots, the fullest story first, and still says what is missing", () => {
     const r = fromParts([plan("a", [true, true, false]), plan("b", [true, true, true, false])])!;
     expect(r.premise).toBe("b");

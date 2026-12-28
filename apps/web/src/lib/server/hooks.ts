@@ -79,7 +79,7 @@ async function spending<T>(step: "plan" | "director" | "wish", userId: string, v
 export async function runBrain<K extends keyof Steps>(step: K, input: Steps[K]["input"], userId: string, videoId: string, onNoBudget?: () => void): Promise<Steps[K]["output"] | null> {
   return spending(step, userId, videoId, onNoBudget, async (cfg) => {
     const brain = createBrain(cfg);
-    return step === "plan" ? await (canSpeak() ? brain.planTalk : brain.planStory)(input as TalkInput) as Steps[K]["output"] | null : await brain.nextDirectorAction(input as DirectorInput) as Steps[K]["output"];
+    return step === "plan" ? await brain.planVideo(input as TalkInput, canSpeak()) as Steps[K]["output"] | null : await brain.nextDirectorAction(input as DirectorInput) as Steps[K]["output"];
   });
 }
 

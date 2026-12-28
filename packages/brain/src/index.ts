@@ -8,6 +8,7 @@ import { DIRECTOR_SYSTEM } from "./prompts/director";
 import { planShort, type ShortInput } from "./short";
 import { planTalk, type TalkInput } from "./talk";
 import { planStory, type StoryInput, type StoryOpts } from "./story";
+import { cardOf } from "./prompts/pool";
 import { unmark } from "./scan";
 
 export * from "./types";
@@ -135,7 +136,22 @@ export function createBrain(cfg: BrainConfig) {
     return { action, plan: (o.plan.trim() || plan).slice(0, 300) };
   }
 
-  return { planStory: (a: StoryInput, o?: StoryOpts) => planStory(cfg, a, o), planShort: (a: ShortInput, o?: StoryOpts) => planShort(cfg, a, o), planTalk: (a: TalkInput, o?: StoryOpts) => planTalk(cfg, a, o), writeCaptions, studyGame, nextDirectorAction };
+  /** The writer the planned card asks for. A clip that does not work out is told instead. */
+  async function planVideo(a: TalkInput, canSpeak: boolean): Promise<Recipe | null> {
+    const write = canSpeak ? planTalk : planStory;
+    // A look the owner asked for is a talk's look.
+    if (cardOf(a.storyPlan?.remake)?.as !== "clip" || a.looks?.length) return write(cfg, a);
+    const start = Date.now();
+    const clip = await planShort(cfg, { ...a, styles: ["clip"] }, { budgetMs: 130_000 }).catch((e: unknown) => {
+      if (e instanceof BrainError && e.kind === "budget") throw e;
+      (cfg.log ?? ((m: string) => console.warn(`[brain] ${m}`)))(`clip failed: ${String(e).slice(0, 120)}`);
+      return null;
+    });
+    // Both together: the route that waits stops at 300 s.
+    return clip ?? write(cfg, a, { budgetMs: 240_000 - (Date.now() - start) });
+  }
+
+  return { planVideo, planStory: (a: StoryInput, o?: StoryOpts) => planStory(cfg, a, o), planShort: (a: ShortInput, o?: StoryOpts) => planShort(cfg, a, o), planTalk: (a: TalkInput, o?: StoryOpts) => planTalk(cfg, a, o), writeCaptions, studyGame, nextDirectorAction };
 }
 export * from "./study";
 export * from "./scan";

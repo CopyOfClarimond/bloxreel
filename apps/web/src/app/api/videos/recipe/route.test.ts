@@ -100,7 +100,7 @@ describe("POST /api/videos/recipe", () => {
   it("passes a filmed plan on to the brain", async () => {
     const plan = { premise: "p", goal: "g", problem: "o", result: "r", turn: "t", facts: ["f"], shots: [{ what: "w", filmed: false }] };
     await POST(req({ videoId: V, plan }));
-    expect((h.brain.mock.calls.at(-1) as any[])[1].storyPlan).toEqual(plan);
+    expect((h.brain.mock.calls.at(-1) as any[])[1].storyPlan).toEqual({ ...plan, remake: "" });
   });
   it("a plan without a story: 422, nothing saved; without a plan the fallback stays", async () => {
     h.video = video({ is_trial: true });

@@ -170,7 +170,7 @@ describe("planStory", () => {
     expect(WRITER_SYSTEM).not.toContain("undefined");
   });
   it("with a plan: c facts are evidence, planned text is not, unfilmed shots are named", async () => {
-    const storyPlan = { premise: "Stone for 777 wins", goal: "g", problem: "p", result: "r", turn: "it sinks", facts: ["The stone costs 40"], shots: [{ what: "the throw", filmed: true }, { what: "the giant", filmed: false }] };
+    const storyPlan = { remake: "", premise: "Stone for 777 wins", goal: "g", problem: "p", result: "r", turn: "it sinks", facts: ["The stone costs 40"], shots: [{ what: "the throw", filmed: true }, { what: "the giant", filmed: false }] };
     const moments = input.moments.map((m, i) => (i === 1 ? { ...m, note: "0.0s PLANNED Throw: a 777 splash; 2.5s Wins: 0 -> 1" } : m));
     const d = { ...good, premise: { text: "40 for one stone", evidence: ["c1"] } };
     const f = fake(d, pass);
@@ -208,7 +208,7 @@ describe("planStory", () => {
   });
   it("a planned story whose end is not seen is never accepted", async () => {
     const no = (rule: number) => ({ ...pass, pass: false, rejects: [{ rule, line: good.premise.text, fix: "show the stone" }] });
-    const storyPlan = { premise: "p", goal: "g", problem: "p", result: "r", turn: "", facts: [], shots: [] };
+    const storyPlan = { remake: "", premise: "p", goal: "g", problem: "p", result: "r", turn: "", facts: [], shots: [] };
     const f = fake(good, no(6), good, no(6), good, no(6));
     expect(await planStory(f.cfg, { ...input, storyPlan })).toBeNull();
     expect(f.calls).toHaveLength(6);

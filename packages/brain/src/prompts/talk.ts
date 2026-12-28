@@ -1,4 +1,5 @@
 import { STORY_SECONDS } from "@bloxreel/shared";
+import { POOL_TALK } from "./pool";
 import { BANNED, OWNER_RULES } from "./writer";
 
 // Byte-stable, like every system prompt. The format of the creators the client showed on 2026-12-23: somebody who is excited tells about a game. docs/talk-format.md has the measurements.
@@ -32,8 +33,13 @@ ${WHY}
 
 ## Work in this order
 1. Look at all frames and read the log. List for yourself what can really be shown, and what is the maddest true thing about this game.
-2. Write four different openings in "angles": the shape, the look, the viewer it is for, the promise, the first sentence. Use at least three different shapes the footage can carry. If it carries none of the six besides friend, friend is right; never force one. Put the number of the best in "pick" (0 is the first).
+2. Take the opening from "Proven videos to remake" below. When the plan names a Remake, that card is your first angle and the video, unless the footage does not show what it needs. Write four different openings in "angles", each a card filled in with the strangest true thing of this game: the shape, the look, the viewer it is for, the promise, the first sentence. Use at least three different shapes the footage can carry. If it carries none of the six besides friend, friend is right; never force one. Put the number of the best in "pick" (0 is the first).
 3. Write the whole talk as one flowing text, say it aloud in your head, and only then cut it into beats.
+
+## Proven videos to remake
+Each of these got far more views than its channel normally gets. Do not invent a new form: keep the opening words and the order of the card, fill [ ] with this game's own things, and write the rest yourself.
+${POOL_TALK}
+Phrases from the winners you may use anywhere: "in this game you're", "but the catch is", "let me explain", "wait, not so fast", "and that's not even why", "the more you X, the more Y", "before I tell you the game name, save this", "send it to your worst enemy, I mean, your best friend".
 
 ## Seven shapes
 A shape sets the first sentence and the steps; the look still sets how the name is said and how it ends.

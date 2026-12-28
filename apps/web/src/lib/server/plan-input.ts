@@ -1,6 +1,6 @@
 import "server-only";
 import * as Sentry from "@sentry/nextjs";
-import { IdeaSchema, isPlanId, mergePrefs, PLANS, PrefsSchema, type Look, type Recipe, type Shape, type Tweaks, type Prefs } from "@bloxreel/shared";
+import { IdeaSchema, isPlanId, mergePrefs, PLANS, PrefsSchema, type Idea, type Look, type PlanId, type Recipe, type Shape, type Tweaks, type Prefs } from "@bloxreel/shared";
 import type { createAdminSupabase } from "@/lib/supabase/admin";
 import { putObject } from "./r2";
 import { fetchGameInfo, rankLessons } from "./recipe";
@@ -18,6 +18,13 @@ export async function saveFrames(userId: string, videoId: string, data: object):
   } catch (e) {
     Sentry.captureException(e); // the video itself is fine; only a later change of it would be planned without pictures
   }
+}
+
+/** This week's researched ideas; [] when the subscription does not have them. */
+export async function freshIdeasFor(db: Db, plan: PlanId | null): Promise<Omit<Idea, "sourceUrl">[]> {
+  if (!plan || !PLANS[plan].freshIdeas) return [];
+  const { data } = await db.from("ideas").select("format, title, angle, skeleton").order("created_at", { ascending: false }).limit(5);
+  return (data ?? []).flatMap((i: unknown) => IdeaSchema.omit({ sourceUrl: true }).safeParse(i).data ?? []);
 }
 
 /** `skipNote` = the video whose own note is passed separately as `wish`. */
@@ -45,11 +52,7 @@ export async function planContext(db: Db, userId: string, gameId: string, wish?:
   const own = plan && PLANS[plan].ownIdeas ? PrefsSchema.safeParse(content.ownIdeaPrefs).data : undefined;
   const past = ((notes ?? []) as { prefs: unknown; video_id: string | null }[]).filter((n) => !skipNote || n.video_id !== skipNote).map((n) => n.prefs);
 
-  let freshIdeas: object[] = [];
-  if (plan && PLANS[plan].freshIdeas) {
-    const { data } = await db.from("ideas").select("format, title, angle, skeleton").order("created_at", { ascending: false }).limit(5);
-    freshIdeas = (data ?? []).flatMap((i: unknown) => IdeaSchema.omit({ sourceUrl: true }).safeParse(i).data ?? []);
-  }
+  const freshIdeas = await freshIdeasFor(db, plan);
 
   const tweaks: Tweaks = mergePrefs([wish, own, ...past]).tweaks;
   const taste = mergePrefs(past).taste, ownerWishes = (wish ?? own)?.wishes ?? [];
@@ -67,7 +70,7 @@ export async function planContext(db: Db, userId: string, gameId: string, wish?:
       ...(tweaks.look && { looks: [tweaks.look] }),
       ...(ownerWishes.length && { ownerWishes }),
       ...(taste.length && { taste }),
-      ...(freshIdeas.length && { freshIdeas: freshIdeas as { format: string; title: string; angle: string; skeleton: string[] }[] }),
+      ...(freshIdeas.length && { freshIdeas }),
     },
   };
 }

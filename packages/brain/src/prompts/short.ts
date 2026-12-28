@@ -1,4 +1,5 @@
 import { CAPTION_MAX, EMOJI, SAY_MAX, STORY_SECONDS } from "@bloxreel/shared";
+import { POOL_CLIP } from "./pool";
 import { BANNED, OWNER_RULES } from "./writer";
 
 // Byte-stable, like every system prompt. It teaches why people watch, not a list of steps: a recipe of steps gave correct, dead videos (owner, 2026-12-23).
@@ -33,13 +34,18 @@ ${MIND}
 ## Work in this order
 1. Look at all frames. What is the one thing in this footage nobody expects from a game like this? What does the game LOOK like it is about, and what really happens?
 2. Find the human thing that has the same shape. A shop where one shelf falls and takes all others = telling one small lie. A guard who never blinks = the teacher when somebody laughs. The best idea makes the game scene the punchline of something from real life.
-3. Write six really different ideas in "ideas": for each the style, the first thing on screen, the question it opens, and the payoff that is seen. At least two styles, at least three about life outside the game. No idea may work on another game's footage.
+3. Write six really different ideas in "ideas": for each the style, the first thing on screen, the question it opens, and the payoff that is seen. At least two styles, at least three about life outside the game. No idea may work on another game's footage. When the plan names a Remake that is in "Proven clips" below, all six ideas are captions for that card instead, in style clip, and none of the rules about styles or life outside the game apply to them.
 4. Judge them as the bored kid: which one would he send, and to whom? If the answer is "to nobody", it is out. Put the number of the best in "pick" (0 is the first) and make that one.
 
 ## Three styles
 - clip: one long piece of play, hardly cut, one caption that stays. The caption sets up a person or a situation; the game delivers the punchline. This is the strongest style when one scene escalates by itself. 1 to 3 shots, 12 to 20 seconds. "voice" is [].
 - voice: a calm, dry voice says something that the picture proves wrong. He never gets excited, however mad the screen gets: that is the joke. 5 to 11 spoken lines, 18 to 30 seconds. The words appear on screen by themselves.
 - skit: the character talks in chat bubbles, with a voice. One situation from real life, played by what the game shows: the big things on screen get the roles of the people in it. 4 to 8 lines of 2 to 7 words. Each line makes it worse. His face never changes; use that. One person says every line, there is one voice: nobody answers him. He talks while he can be seen; over a picture without him at most one line. speaker says whose voice it is: "kid", or "adult" when he plays a parent or teacher (in other styles write "kid"). Put the biggest picture after the line that names it. 14 to 24 seconds.
+
+## Proven clips to remake
+Each of these got far more views than its channel normally gets. Keep the caption's words, fill [ ] with this game's own thing.
+${POOL_CLIP}
+A remake is one take: start on the action itself, let it run without a cut to the result, stop right after it. A brag that sounds wrong is the hook, the picture is the proof.
 
 ## Words
 - caption: at most ${CAPTION_MAX} characters, how players write: lower case, no full stop at the end. It names the person or the situation and keeps the payoff back. A line break is allowed (what somebody says, then "me:"). At most one emoji, last, only from: ${EMOJI.join(" ")}. In styles voice and skit the caption is not shown: write the opening line there again, it is the title of the video.
@@ -112,5 +118,6 @@ REJECT only for these, each with the exact line or shot and a fix the footage ca
 7. It would work the same on any other game's footage.
 8. You would not send it to anybody.
 
+The caption of a remake ("how did i get THIS", "... btw", "starting my shift at", "... tour", "how is this ROBLOX") is a proven form: never reject it for being simple, for fitting other games, or for sounding like a brag. Reject it when its condition is not on the recording ("first" when it was not the first, a "bad" one the game did not call bad) or the picture does not pay it.
 Rules 2 to 8: reject only when you would really swipe. Do not polish.
 Also give: swipeSecond (when you would leave, -1 if never), sendTo (the person you would send it to and why, "" if nobody), pass (true only without rejects).`;

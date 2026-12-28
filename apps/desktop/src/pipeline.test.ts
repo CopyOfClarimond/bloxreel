@@ -178,7 +178,7 @@ it("a highlight that throws does not fail the video", async () => {
 it("a planned story is filmed shot by shot and told to the recipe call", async () => {
   setScanAllowed(true);
   const shot = (id: string) => ({ id, title: id, whyExciting: "w", oneIn: null, evidence: { script: "A.B", line: 1, quote: "q" }, whatTheViewerSees: "s", seconds: 3, camera: "game", group: "g", steps: [{ do: "play", seconds: 2 }] });
-  const plan = StoryPlanSchema.parse({ id: "p", premise: "Can I?", goal: "g", problem: "p", result: "r", facts: [{ text: "true", quote: "q" }], shots: [shot("a"), shot("b"), shot("c")] });
+  const plan = StoryPlanSchema.parse({ id: "p", remake: "catch", premise: "Can I?", goal: "g", problem: "p", result: "r", facts: [{ text: "true", quote: "q" }], shots: [shot("a"), shot("b"), shot("c")] });
   saveCache(game.id, { fingerprint: "f", used: [], told: [], scripts: [], highlights: [], plans: [plan] });
   const bodies: any[] = [];
   const w = world({
@@ -202,7 +202,7 @@ const planShot = (id: string, over: { setup?: string; step?: string } = {}) => (
 /** A Studio where the tools "bad" and "never" are missing; the repair answers with `fix` after `ms`. */
 function storyWorld(shots: ReturnType<typeof planShot>[][], fix: (h: any) => object = (h) => h, ms = 0, over: Record<string, (a: any) => any> = {}, see: (b: any) => any = () => ({ shown: true, why: "" })) {
   setScanAllowed(true);
-  const plans = shots.map((s, i) => StoryPlanSchema.parse({ id: `p${i + 1}`, premise: `P${i + 1}`, goal: "g", problem: "p", result: "r", shots: s }));
+  const plans = shots.map((s, i) => StoryPlanSchema.parse({ id: `p${i + 1}`, remake: "catch", premise: `P${i + 1}`, goal: "g", problem: "p", result: "r", shots: s }));
   saveCache(game.id, { fingerprint: "f", used: [], told: [], scripts: [], highlights: [], plans });
   const tools: string[] = [], bodies: any[] = [], notes: string[] = [], holds: number[] = [], looks: any[] = [], fixes: any[] = [];
   let repairs = 0;
