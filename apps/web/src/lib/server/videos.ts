@@ -4,9 +4,11 @@ import type { createAdminSupabase } from "@/lib/supabase/admin";
 
 type Db = NonNullable<ReturnType<typeof createAdminSupabase>>;
 
+/** Shown as is by the desktop app. */
+const STILL_MAKING = "Your free video is still being made. Give it a few minutes, then try again.";
 export type ReserveResult =
   | { ok: true; videoId: string; isTrial: boolean }
-  | { ok: false; status: 402 | 403 | 404; reason: "no_videos_left" | "blocked" | "no_game" };
+  | { ok: false; status: 402 | 403 | 404 | 409; reason: "no_videos_left" | "blocked" | "no_game" | "revise_first" | typeof STILL_MAKING };
 
 // A failed free video gives its credit back, so without this someone could make us render and plan broken ones forever.
 // Counted: tries that reached a recipe, so a PC that failed to film costs nothing. All tries have an end too.
@@ -40,6 +42,9 @@ export async function reserveVideo(db: Db, userId: string, gameId: string): Prom
     await db.from("videos").delete().eq("id", videoId);
     if (error.message.includes("no_credits")) return { ok: false, status: 402, reason: "no_videos_left" };
     if (error.message.includes("blocked")) return { ok: false, status: 403, reason: "blocked" };
+    if (error.message.includes("still_making")) return { ok: false, status: 409, reason: STILL_MAKING };
+    // The free video that is there gets changed on the website; filming another would use up a change.
+    if (error.message.includes("revise_first")) return { ok: false, status: 409, reason: "revise_first" };
     throw new Error(`reserve_video: ${error.message}`);
   }
   if (bucket === "trial") {
@@ -58,7 +63,8 @@ type Watchable = { status: string; is_trial: boolean; master_key: string | null;
 /** The one file the owner may watch: a free video only has its watermarked preview, a paid one its master once it passed the checks. */
 export function watchKey(v: Watchable): string | null {
   if (!["ready", "awaiting_approval", "approved", "posted"].includes(v.status)) return null;
-  return v.is_trial ? v.preview_key : v.master_key;
+  // A free video moves past "ready" only once its owner paid: from then on it is the clean file.
+  return v.is_trial && v.status === "ready" ? v.preview_key : v.master_key;
 }
 
 /** videos.error is for us (file paths, ffmpeg output); the user gets a plain sentence. */

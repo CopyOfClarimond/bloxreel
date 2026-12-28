@@ -33,17 +33,17 @@ export default function AppHome() {
   const done = [downloaded || linked, linked, false, false];
   const steps = ["Download the app", "Link your PC", "Open your game in Studio", "Get your first free video"];
   return (
-    <div className="anim-in mx-auto max-w-xl rounded-[20px] border border-line bg-surface p-8 shadow-card">
+    <div className="anim-in mx-auto max-w-xl rounded-[20px] border border-line bg-surface p-8">
       <div aria-hidden className="mb-5 flex items-end gap-2">
-        <span className="bob size-9 rounded-[8px] border-[3px] border-black bg-sky-400" />
-        <span className="sway size-12 rounded-[10px] border-[3px] border-black bg-yellow-300" />
+        <span className="bob size-9 rounded-[8px] border-[3px] border-white bg-sky-400" />
+        <span className="sway size-12 rounded-[10px] border-[3px] border-white bg-yellow-300" />
       </div>
       <h2 className="font-display text-2xl font-black">Let&apos;s get your first video</h2>
-      {d.account.freeVideos > 0 && <p className="mt-1 text-sm text-muted">You have {d.account.freeVideos} free videos to watch and download. Posting needs a plan.</p>}
+      {d.account.freeVideos > 0 && <p className="mt-1 text-sm text-muted">You have {d.account.freeVideos} free videos to watch and download. Posting needs a plan or a video pack.</p>}
       <ol className="mt-5 flex flex-col gap-2">
         {steps.map((s, i) => (
           <li key={s} className="flex items-center gap-3 rounded-[12px] border border-line p-3 text-sm font-semibold">
-            <span className={`grid size-6 place-items-center rounded-full border-2 ${done[i] ? "border-emerald-400 bg-emerald-400 text-black" : "border-white/25"}`}>
+            <span className={`grid size-6 place-items-center rounded-full border-2 ${done[i] ? "border-emerald-400 bg-emerald-400 text-white" : "border-white/25"}`}>
               {done[i] && <><Check size={14} strokeWidth={4} aria-hidden /><span className="sr-only">Done: </span></>}
             </span>
             <span className={done[i] ? "text-muted line-through" : ""}>{s}</span>

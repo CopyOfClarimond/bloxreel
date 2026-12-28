@@ -28,7 +28,6 @@ Stack: Next.js/Vercel · Supabase (Postgres + Auth) · Trigger.dev · **Paddle**
 | 3 | **Instagram:** Business/Creator account. Reels are posted from a public `video_url`. Daily limit is read from `content_publishing_limit` (verify 50 vs 100). Token lasts 60 days. | Signed R2 URL valid 1 h. Daily token refresh. |
 | 4 | Vercel functions take ~4.5 MB request bodies max. | Video goes desktop → R2 directly via signed URLs. |
 | 5 | Supabase's built-in email: ~2 emails/hour. | Resend SMTP before launch. |
-| 6 | Higgsfield: prepaid, ~$0.07/s of output. Commercial use inside our product is allowed by their terms. | See [docs/HIGGSFIELD.md](docs/HIGGSFIELD.md). |
 | 7 | Paddle webhooks are signed HMAC-SHA256 over `timestamp:raw body` (`Paddle-Signature` header). Sandbox and live have different secrets. | Verify on the raw body, before any JSON parsing. |
 | 8 | Supabase Auth supports Cloudflare Turnstile CAPTCHA and per-IP rate limits (OTP default 30 or 360/h, verify). | Turn on Turnstile + tighten limits (section 11). |
 | 9 | Vercel Firewall: DDoS mitigation, IP blocks and custom rules are free. Managed bot ruleset is on Pro. WAF rate-limit rules are paid per request. BotID deep checks cost $1 / 1,000. | Edge layer of the security plan (section 11). |
@@ -48,7 +47,7 @@ Stack: Next.js/Vercel · Supabase (Postgres + Auth) · Trigger.dev · **Paddle**
 | PostHog | Funnels, retention | free tier |
 | Upstash Redis | Rate limits (`@upstash/ratelimit`) | free: 500K commands/mo |
 | Sentry | Errors in web, jobs, desktop | free: 5K errors/mo, 1 user |
-| Anthropic / Higgsfield | AI | per use |
+| Anthropic | AI | per use |
 | Google Cloud | OAuth client for sign-in (One Tap) | free |
 | Zernio | Posting API for TikTok, YouTube Shorts, Instagram Reels (holds the social tokens) | per connected account |
 | Azure Trusted Signing | Signing the Windows installer | ~$10/mo |
@@ -61,8 +60,8 @@ Stack: Next.js/Vercel · Supabase (Postgres + Auth) · Trigger.dev · **Paddle**
 
 ```
 Desktop (Tauri)                    apps/web (Vercel + Firewall)            jobs/ (Trigger.dev)
- device token ───────────────────> /api/desktop/*  ── Claude, Higgsfield    validate-video, generate-hook
- Studio MCP (allowlisted)          /api/webhooks/* (Paddle, Higgsfield)     publish-post, pull-stats
+ device token ───────────────────> /api/desktop/*  ── Claude                validate-video
+ Studio MCP (allowlisted)          /api/webhooks/* (Paddle)                 publish-post, pull-stats
  ffmpeg edit                       server actions (dashboard)                lifecycle, cleanup, spend-watch
  PUT parts ──> R2 (private, signed URLs only) <──────────────────────────── read for posting
                                    Supabase (Postgres + RLS + Auth) <──────> jobs
@@ -108,14 +107,13 @@ All tables have RLS on, owner-only `select`, and no client writes.
 | `game_post_settings` | game_id, platforms[], times[], per_day, timezone, autopilot, tiktok jsonb (privacy, comments, duet, stitch, commercial) | Settings for the schedule + autopilot |
 | `lessons` | game_id, text, evidence jsonb, confidence, retired_at | Learning loop |
 | `batches` | game_id, status, requested, made | Max 1 running batch per user |
-| `videos` | batch_id, game_id, type, recipe jsonb, status, master_key, preview_key, bytes, duration_s, is_trial, has_ai, error | `reserved → recording → uploading → validating → ready → awaiting_approval → approved → posted` (or `failed`, `refunded`, `rejected`) |
+| `videos` | batch_id, game_id, type, recipe jsonb, status, master_key, preview_key, bytes, duration_s, is_trial, error | `reserved → recording → uploading → validating → ready → awaiting_approval → approved → posted` (or `failed`, `refunded`, `rejected`) |
 | `posts` | video_id, social_account_id, platform, title, caption, hashtags, platform_opts jsonb, slot_at, status, platform_post_id, attempts, last_error, run_id | One per video × platform |
 | `social_accounts` | platform, platform_user_id, handle, zernio_account_id (unique), status | Tokens are held by Zernio, we store none. `zernio_account_id` is not readable by users (column-level grant). `profiles.zernio_profile_id` (unique) is the user's Zernio profile, own-row select only |
 | `post_stats` | post_id, checkpoint (`24h`/`72h`/`7d`), metrics jsonb | |
 | `ai_usage` | user_id, video_id, provider, model, tokens_in, tokens_out, seconds, cost_usd | Cost per video + spend caps |
 | `moments` | video_id, clip_key, start_s, end_s, signals jsonb, heuristic_score, ai_score, used | Viral-moment candidates (FORMATS §3) |
 | `hooks` | structure, template, needs, platforms, uses, wins | Server-side hook library + win stats (FORMATS §5) |
-| `ai_jobs` | video_id, provider, external_id, secret_hash, status, result_key | Higgsfield jobs |
 | `referrals` | code, referrer_id, referred_id, rewarded_at | 5 + 5 after the friend's first payment |
 | `email_log` | user_id, kind, ref, sent_at, unique (user_id, kind, ref) | No double emails |
 | `billing_events` | event_id pk, type, occurred_at, processed_at | Paddle webhook dedupe + ordering |
@@ -138,20 +136,17 @@ Desktop                                     Server
                                             user + global AI spend cap · kill switch
                                             reserve_video() × count (stops at 0)
                                             Claude plans recipes (profile + lessons, 80/20 explore)
-                                            (Pro AI intros are made after the upload, see below)
   <- {videos:[{id, recipe}]}
 2 POST /api/desktop/agent/step {video_id, tool_results[]}   (loop)
                                             server-built prompt + allowlisted tools only
                                             max steps + max $ per video; ai_usage logged
   <- {tool_calls[]} | {done, edit_plan}
 3 ffmpeg edit locally → master.mp4 (+ preview.mp4 watermarked, trial only)
-  Pro: the AI intro is joined on the server after validation, not on the PC
 4 upload (section 8)
 5 POST …/complete → validate-video      |   POST …/fail {reason} → refund_video()
 ```
 - **Allowlist on both sides:** the server only returns allowed tool names; the desktop refuses anything else. `save_place`, `insert_asset`, script edits can never run. The **only** `execute_luau` call allowed is injecting our own hash-checked **Director** script into a Play session (FORMATS.md §2). Claude never writes code that runs in Studio; it sends Director commands.
 - **Stale work:** `cleanup` refunds videos stuck in `reserved`/`recording` for 3 h.
-- **Higgsfield:** made on the server after the upload passed its checks (`make-intro`, polling, no webhook). Failed or refused → normal video. See [docs/HIGGSFIELD.md](docs/HIGGSFIELD.md).
 - **Free video (rendered on our server, not the PC):** for the trial only, the desktop uploads the raw clips + the edit plan, and the `render-trial` task (Trigger.dev, ffmpeg) renders both files. So the **clean master never exists on the user's PC** before they pay. Costs about 1–3¢ per trial. Paid videos are still edited on the PC.
 - **Preview protection** (honest limit: a phone camera pointed at the screen can't be stopped, so the goal is making copies worthless):
   - 540p only, with a semi-transparent "FREE PREVIEW · BloxReel" watermark across the middle that jumps position every 2 s (can't be cropped out), plus a tiny burned-in account code (traceable if leaked).
@@ -200,7 +195,7 @@ Desktop                                     Server
 |---|---|---|
 | `render-trial` | free video clips uploaded | Server ffmpeg render of preview + master (trial only) |
 | `validate-video` | upload complete | ffprobe checks → ready → captions → approve list |
-| `make-intro` | upload checks passed | Pro AI intro: make the clip, join it, move the video on |
+| `make-intro` | upload checks passed | Intro template: make the title, join it, move the video on |
 | `publish-post` | delayed to the slot | publish + schedule stats |
 | `pull-stats` | +24 h, +72 h, +7 d | stats → `post_stats` |
 | `study-game` | weekly + 72 h after a batch | Claude ranks winners/losers → `lessons` |
@@ -230,7 +225,7 @@ Platform apps, OAuth and token refresh are handled by Zernio. The scopes and tok
 
 - **Catalog:** `cheap` (Starter) $29, `pro` $49, `studio` $99 monthly (+ yearly for each at 10 months' price), credit packs as one-time prices. All numbers: `packages/shared/src/plans.ts`.
 - **Switching:** up = `prorated_immediately`, and the webhook calls `grant_upgrade_credits` (the extra videos for the days left, once per plan and month). Down = `do_not_bill`: at once, no charge, no money back.
-- **Limits per plan:** games in `add_game` (adding) and `mayFilm` (filming), social sets in `social_sets` / `approve_videos`, AI intros in `claim_ai_intro`, AI budget in `ai_left` / `ai_hold`. Migration `20261219000000_pricing.sql`.
+- **Limits per plan:** games in `add_game` (adding) and `mayFilm` (filming), social sets in `social_sets` / `approve_videos`, AI budget in `ai_left` / `ai_hold`. Migration `20261219000000_pricing.sql`.
 - **Checkout:** Paddle.js overlay opened from our paywall. Before it opens, our page shows the required **"I'm 18 or older" checkbox** (Paddle checkout can't add custom checkboxes). The server stores `adult_confirmed_at` and passes `customData: {user_id}` to the checkout.
 - **Webhook** `/api/webhooks/paddle`: verify `Paddle-Signature` on the raw body (5 s tolerance, live/sandbox secrets) → insert `billing_events` (skip duplicates) → handle:
   - `transaction.completed` + pack price → `grant(n,'pack', ref='txn:'+id)`
@@ -279,8 +274,8 @@ Platform apps, OAuth and token refresh are handled by Zernio. The scopes and tok
 - One claim of 3 free videos per email **and** PC install **and** Roblox game (`trial_claims`, kept after account deletion as hashes).
 - Disposable-email domains can sign up but don't get the free videos (list in `packages/shared`).
 - Soft cap: max 3 claims per IP /24 per day.
-- Every paid action reserves a credit first (`reserve_video`). No credit = no Claude call, no Higgsfield call, no upload URL.
-- Per-video caps: max agent steps, max tokens, max $. Per-user monthly AI $ cap. Global daily $ cap. **`spend-watch` cron** emails the owners when daily AI spend passes the alert line. Org spend limits are also set in the Anthropic + Higgsfield consoles.
+- Every paid action reserves a credit first (`reserve_video`). No credit = no Claude call, no upload URL.
+- Per-video caps: max agent steps, max tokens, max $. Per-user monthly AI $ cap. Global daily $ cap. **`spend-watch` cron** emails the owners when daily AI spend passes the alert line. Org spend limits are also set in the Anthropic console.
 
 ### 11.4 Storage abuse ("free file hosting")
 - **No upload without a reserved video**, so every byte stored costs the user a credit.
@@ -301,7 +296,6 @@ Platform apps, OAuth and token refresh are handled by Zernio. The scopes and tok
 
 ### 11.6 Webhooks and outbound calls
 - Paddle: signature on the raw body + timestamp tolerance + dedupe table.
-- Higgsfield: no webhook; the job polls with our key and takes each job once.
 - Result files: https only, no private addresses, no redirects, 100 MB cap. We never fetch user-supplied URLs.
 
 ### 11.7 Web app
@@ -363,7 +357,7 @@ Dashboards: **Acquisition** (visits → sign-ups → app linked), **Activation**
 ```
 # server only (web + jobs)
 SUPABASE_SERVICE_ROLE_KEY  R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET
-ANTHROPIC_API_KEY  HIGGSFIELD_KEY HIGGSFIELD_SECRET
+ANTHROPIC_API_KEY 
 PADDLE_API_KEY  PADDLE_WEBHOOK_SECRET  PADDLE_ENV
 UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN  SENTRY_AUTH_TOKEN
 ZERNIO_API_KEY  ZERNIO_WEBHOOK_SECRET  TURNSTILE_SECRET  RESEND_API_KEY  TRIGGER_SECRET_KEY
@@ -397,5 +391,4 @@ The desktop app holds none of these, only its device token.
 - Paddle: [Webhook signature verification](https://developer.paddle.com/webhooks/signature-verification)
 - Vercel: [WAF rate limiting](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting) · [WAF pricing](https://vercel.com/docs/vercel-firewall/vercel-waf/usage-and-pricing)
 - Cloudflare: [R2 presigned URLs](https://developers.cloudflare.com/r2/api/s3/presigned-urls/) · [R2 pricing](https://developers.cloudflare.com/r2/pricing/)
-- Higgsfield: [Webhooks](https://docs.higgsfield.ai/how-to/webhooks) · [API vs subscription (3rd party)](https://aliteq.com/higgsfield-api-vs-subscription)
 - Trigger.dev: [Limits](https://trigger.dev/docs/limits)

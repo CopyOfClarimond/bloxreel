@@ -13,11 +13,12 @@ export type TiktokOpts = {
 export type ContentSettings = {
   music: "hype" | "chill" | "funny" | "epic";
   captionStyle: "bold" | "clean";
-  allowAi: boolean;
-  /** a short animated title, made without AI, in front of videos that get no AI intro. Off unless switched on. */
+  /** a short animated title in front of videos (paid plans). Off unless switched on. */
   introTemplate: boolean;
   /** topics the edit must not touch, max 300 chars */
   avoid: string;
+  /** Studio: "tell it what to make next", max 300 chars. The server keeps what the AI read from it beside this. */
+  ownIdea?: string;
 };
 
 export type PostingSettings = {
@@ -57,11 +58,12 @@ export type Video = {
   format: FormatId;
   createdAt: number;
   durationS: number;
-  hasAi: boolean;
   captions: Captions;
   hashtags: string[];
   /** a free video: only its watermarked preview can be watched and downloaded */
   isTrial: boolean;
+  /** the version this one replaces ("make it again, but...") */
+  parentId?: string;
   /** getPreviewUrlAction(id) has something to play */
   hasPreview: boolean;
   tiktok?: TiktokOpts;
@@ -130,7 +132,11 @@ export type Account = {
 
 export type Device = { id: string; name: string; lastSeenAt: number; studioConnected: boolean };
 
+/** What the user asked to change, remembered for the next videos. */
+export type TasteNote = { id: string; text: string };
+
 export type DashboardData = {
+  notes?: TasteNote[];
   games: Game[];
   videos: Video[];
   posts: Post[];

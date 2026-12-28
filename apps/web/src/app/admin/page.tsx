@@ -32,13 +32,13 @@ function SpendChart({ data }: { data: number[] }) {
 
 export default async function Overview() {
   await requireAdmin();
-  const { users, failed, spendByHour, videosToday, spendAlert: SPEND_ALERT, kill, killBySpend, introFails } = await getOverview();
+  const { users, failed, spendByHour, videosToday, spendAlert: SPEND_ALERT, kill, killBySpend } = await getOverview();
   const spend = spendByHour.reduce((a, b) => a + b, 0);
   const ratio = spend / SPEND_ALERT;
   const paying = users.filter((u) => u.plan !== "none" && u.status !== "blocked");
   const mrr = Math.round(paying.reduce((a, u) => a + u.mrr, 0));
   const tone = ratio > 1 ? "border-red-400/50 bg-red-500/10" : ratio > 0.8 ? "border-amber-400/50 bg-amber-500/10" : "border-line bg-surface";
-  const tile = "rounded-[20px] border p-5 shadow-card";
+  const tile = "rounded-[20px] border p-5";
   const stats: [string, string][] = [["Users", String(users.length)], ["Paying", String(paying.length)], ["MRR", `$${mrr}`], ["Videos today", String(videosToday)]];
 
   return (
@@ -76,12 +76,6 @@ export default async function Overview() {
             {!failed.length && <li className="py-2 text-muted">No failed posts.</li>}
           </ul>
         </Card>
-        {introFails.length > 0 && <Card>
-          <h2 className="mb-3 text-balance text-lg font-semibold">Failed AI intros, last 7 days</h2>
-          <ul className="divide-y divide-line text-sm">
-            {introFails.map((j) => <li key={j.id} className="py-2 text-muted">{j.error} · <span className="tabular-nums">{fmtTime(j.time)}</span></li>)}
-          </ul>
-        </Card>}
         {isDemo && <Card>
           <h2 className="mb-3 text-balance text-lg font-semibold">Platform reviews</h2>
           <ul className="divide-y divide-line text-sm">

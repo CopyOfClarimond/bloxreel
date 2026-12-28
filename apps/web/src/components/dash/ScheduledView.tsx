@@ -78,7 +78,7 @@ export default function ScheduledView() {
                 const post = s.posts[0];
                 const failed = s.posts.some((p) => p.status === "failed");
                 return (
-                  <li key={s.video.id} data-flip={s.video.id} className="flex flex-wrap items-center gap-3 rounded-[20px] border border-line bg-surface p-2 shadow-card">
+                  <li key={s.video.id} data-flip={s.video.id} className="flex flex-wrap items-center gap-3 rounded-[20px] border border-line bg-surface p-2">
                     <span className="w-10 shrink-0 overflow-hidden rounded-[12px]"><VideoThumb id={s.video.id} hookText={s.video.hookText} /></span>
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold">{s.video.hookText}</span>
                     <span className="hidden items-center gap-1.5 text-muted sm:flex">

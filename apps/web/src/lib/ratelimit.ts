@@ -1,5 +1,6 @@
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
+import { LIMITS } from "@bloxreel/shared";
 import { features, serverEnv } from "@/lib/env";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 
@@ -18,6 +19,8 @@ const RULES = {
   downloadLink: { max: 3, windowS: 86400 },
   billing: { max: 10, windowS: 3600 },
   api: { max: 300, windowS: 60 }, // per IP
+  wishDay: { max: LIMITS.wishesPerDay, windowS: 86400, failClosed: true }, // per user; each text read costs an AI call
+  wishMinute: { max: 3, windowS: 60 },
 } satisfies Record<string, Rule>;
 
 export type LimitName = keyof typeof RULES;

@@ -21,7 +21,7 @@ const STEPS = [
   { title: "Connect your game", desc: "Open Studio once. We scan your game and find the moments players love." },
   { title: "We film a week of shorts", desc: "Real gameplay, cut, captioned and set to music. Seven videos in one click." },
   { title: "Then forget about it", desc: "Autopilot posts one every day to TikTok, YouTube Shorts and Reels." },
-  { title: "It learns what works", desc: "When a video does well, we work out why, and the next batch does more of it." },
+  { title: "It learns what works", desc: "On Pro and Studio: when a video does well, we work out why, and the next batch does more of it." },
 ];
 
 const ROW = [
@@ -50,7 +50,7 @@ const ROW = [
     platform: "reels",
     caption: "IT STARTED WITH ONE DROPPER",
     clip: "Clip 3/7",
-    label: "Demo short: tycoon cinematic",
+    label: "Demo short: tycoon",
   },
 ] as const;
 
@@ -68,26 +68,13 @@ const THUMBS = [
 const pill =
   "inline-flex items-center gap-2 rounded-full border border-line bg-surface px-[14px] py-2 text-[13px] font-semibold text-white";
 const chip =
-  "flex items-center gap-2 rounded-xl border border-white/[.12] bg-[rgba(14,14,18,.8)] px-3 py-2 text-[13px] font-bold text-white";
+  "flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-[13px] font-bold text-white";
 
-function words(text: string, grad = false) {
+function words(text: string) {
   return text.split(" ").map((w, i, a) => (
     <span key={i}>
-      <span className="inline-block overflow-hidden align-bottom pb-[0.12em] -mb-[0.12em]">
-        <span
-          data-word
-          className="inline-block"
-          style={
-            grad
-              ? {
-                  background: "linear-gradient(180deg,var(--color-white),var(--grad-end,#9CA3AF))",
-                  WebkitBackgroundClip: "text",
-                  backgroundClip: "text",
-                  color: "transparent",
-                }
-              : undefined
-          }
-        >
+      <span className="inline-block overflow-hidden align-bottom pb-[0.25em] -mb-[0.25em]">
+        <span data-word className="inline-block">
           {w}
         </span>
       </span>
@@ -130,7 +117,6 @@ export default function Hero() {
           const { wide, mobile, reduce } = ctx.conditions as { wide: boolean; mobile: boolean; reduce: boolean };
 
           gsap.set("[data-row]", { xPercent: -50, yPercent: -50 });
-          gsap.set("[data-hero-phone]", { rotation: wide ? -6 : 0 });
           gsap.set("[data-hero-inner]", { transformPerspective: 800 });
 
           if (reduce) return;
@@ -192,7 +178,8 @@ export default function Hero() {
             scrollTrigger: {
               trigger: section,
               start: "top top",
-              end: mobile ? "+=4800" : "+=7200",
+              // a thumb flick covers far more than a wheel notch: about two screens a step
+              end: mobile ? "+=8800" : "+=7200",
               pin: true,
               scrub: 1,
               anticipatePin: 1,
@@ -213,14 +200,14 @@ export default function Hero() {
           tl.to("[data-hero-text]", wide ? { x: -100, opacity: 0, duration: 1.2 } : { y: -80, opacity: 0, duration: 1.2 }, 0)
             .to(
               "[data-hero-phone]",
-              wide ? { x: 220, y: 200, rotation: 12, opacity: 0, duration: 1.2 } : { y: 160, opacity: 0, duration: 1.2 },
+              wide ? { x: 220, y: 200, rotation: 18, opacity: 0, duration: 1.2 } : { y: 160, opacity: 0, duration: 1.2 },
               0,
             )
             .to("[data-hero-chip]", { x: (i: number) => (i ? 60 : -60), opacity: 0, duration: 1, stagger: 0.1 }, 0)
             .fromTo("[data-steps-head]", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.4 }, 1.0);
 
           // stacked layouts: island starts below the hero text, rises to the middle for the steps
-          if (!wide) tl.to("[data-world]", { yPercent: mobile ? -70 : -34, duration: 1.2 }, 0);
+          if (!wide) tl.to("[data-world]", { yPercent: mobile ? -52 : -34, duration: 1.2 }, 0);
 
           // step 0: connect
           tl.to("[data-seg-fill='0']", { scaleX: 1, duration: 0.6, ease: "none" }, 1.4)
@@ -277,8 +264,7 @@ export default function Hero() {
               { opacity: sideOp, scale: () => base() * 0.7, x: 380, duration: 0.8 },
               8.4,
             )
-            .to("[data-row-phone='center']", { x: 0, y: () => (mobile ? -60 + Math.max(0, 812 - window.innerHeight) * 0.24 : 40), scale: () => base() * (mobile ? 0.7 : 0.98), duration: 0.8 }, 8.4)
-            .fromTo("[data-viral-glow]", { opacity: 0 }, { opacity: 1, duration: 0.7 }, 8.6)
+            .to("[data-row-phone='center']", { x: 0, y: mobile ? -80 : 40, scale: () => base() * (mobile ? (window.innerHeight < 740 ? 0.74 : 0.92) : 0.98), duration: 0.8 }, 8.4)
             .fromTo(
               "[data-viral-badge]",
               { opacity: 0, scale: 0.6 },
@@ -305,42 +291,29 @@ export default function Hero() {
   );
 
   return (
-    <section ref={root} id="how" className="relative h-[100svh] min-h-[600px] overflow-hidden">
-      <div
-        aria-hidden
-        data-hero-tint
-        className="pointer-events-none absolute inset-0 z-0"
-        style={{ background: "radial-gradient(60% 50% at 20% 10%, rgba(255,255,255,.06), transparent)" }}
-      />
-
+    <section ref={root} id="how" className="relative h-[100svh] min-h-[600px] overflow-hidden bg-[linear-gradient(#86ccff_0%,#c4e8ff_62%,#fff_100%)]">
       {/* text column */}
-      <div data-hero-body className="w-full px-6 md:px-10 xl:px-[clamp(40px,5vw,96px)] pb-8 pt-[110px] max-md:[@media(max-height:740px)]:pt-[84px] md:pt-[88px] lg:flex lg:h-full lg:items-center lg:pb-0 lg:pt-[68px]">
+      <div data-hero-body className="w-full px-6 md:px-10 xl:px-[clamp(40px,5vw,96px)] pb-8 pt-[110px] max-md:[@media(max-height:740px)]:pt-[84px] md:pt-[88px] lg:flex lg:h-full lg:items-start lg:pb-0 lg:pt-[clamp(96px,12vh,128px)]">
         <div
           data-hero-text
           // scrolled past, this block is invisible: a keyboard user who tabs back to it goes back up to it
           onFocus={(e) => e.target.matches(":focus-visible") && window.scrollY > 200 && window.scrollTo(0, 0)}
-          className="relative z-10 flex flex-col items-center text-center lg:w-1/2 lg:items-start lg:text-left"
+          className="relative z-10 flex flex-col items-center text-center lg:w-full"
         >
-          <div
-            data-fade
-            data-eyebrow
-            className="inline-flex items-center gap-2 rounded-full border border-line bg-white/[.06] px-3 py-1.5 text-[13px] font-semibold text-white/80"
-          >
-            <span className="size-1.5 rounded-full bg-white" />
+          <div data-fade className="text-[15px] font-bold text-white">
             For Roblox developers
           </div>
           <h1
-            className="mt-5 font-display font-black leading-[.95] tracking-[-0.035em] text-white"
-            style={{ fontSize: "clamp(42px, 3.4vw, 68px)" }}
+            className="mt-5 max-md:[@media(max-height:740px)]:mt-2 font-display text-[clamp(42px,3.4vw,68px)] max-md:[@media(max-height:740px)]:text-[34px] font-black leading-[.95] tracking-[-0.02em] text-white lg:text-[clamp(48px,5.2vw,86px)] lg:leading-none"
           >
             <span className="block">{words("Connect your game.")}</span>
-            <span className="block">{words("Shorts on autopilot.", true)}</span>
+            <span className="block">{words("Shorts on autopilot.")}</span>
           </h1>
-          <p data-fade className="mt-5 max-w-[520px] text-[18px] lg:max-w-[min(520px,36vw)] leading-[1.55] text-muted">
+          <p data-fade className="mt-5 max-w-[520px] text-[18px] max-md:[@media(max-height:740px)]:mt-3 max-md:[@media(max-height:740px)]:text-[15px] lg:max-w-[640px] leading-[1.55] text-muted">
             We film your Roblox game, edit it into shorts and post one every day to TikTok, YouTube Shorts and Reels.
             You just keep building.
           </p>
-          <div data-fade className="mt-8 flex flex-wrap justify-center gap-3 lg:justify-start">
+          <div data-fade className="mt-8 max-md:[@media(max-height:740px)]:mt-5 flex flex-wrap justify-center gap-3">
             <CtaButton href={SIGNUP_HREF} size="lg">
               Get your free video
             </CtaButton>
@@ -351,28 +324,22 @@ export default function Hero() {
             </CtaButton>
           </div>
           <p data-fade className="mt-3 text-[13px] text-muted">
-            3 free videos, no card · Posting needs a plan
+            1 free video + 2 better versions, no card · Posting needs a plan or a video pack.
           </p>
         </div>
       </div>
 
       {/* 3D world: below the hero text until lg, full-bleed behind it from lg */}
-      <div data-world className="absolute inset-x-0 -bottom-[6%] top-[66%] z-0 max-md:[@media(max-height:740px)]:top-[72%] [mask-image:linear-gradient(to_bottom,transparent,#000_20%)] md:-bottom-[15%] md:top-[45%] lg:inset-0 lg:[mask-image:none]">
+      <div data-world className="absolute inset-x-0 top-[56%] h-[62%] max-md:[@media(max-height:740px)]:top-[60%] z-0 md:h-auto [mask-image:linear-gradient(to_bottom,transparent,#000_20%)] md:-bottom-[15%] md:top-[45%] lg:inset-x-0 lg:-bottom-[28%] lg:top-[28%] lg:[mask-image:linear-gradient(to_bottom,transparent_22%,#000_26%)]">
         <div className="absolute inset-0">
           <IslandScene progress={progressRef} layout={layout} />
         </div>
-        <div
-          aria-hidden
-          data-world-fade
-          className="pointer-events-none absolute inset-0"
-          style={{ background: "radial-gradient(70% 60% at 50% 50%, transparent, var(--bg))" }}
-        />
       </div>
 
       {/* hero phone (lg+, narrower screens have no free room next to the text) */}
       <div
         data-hero-phone
-        className="absolute bottom-[-8%] right-[clamp(70px,6.5vw,150px)] z-10 hidden w-[clamp(240px,16.5vw,340px)] lg:block"
+        className="absolute inset-x-0 bottom-[-24%] z-10 mx-auto hidden w-[clamp(240px,16.5vw,340px)] lg:block"
       >
         <div aria-hidden className="pointer-events-none absolute inset-0 z-0 hidden lg:block">
           <div data-hero-enter className="absolute left-0 top-0 w-full">
@@ -385,7 +352,7 @@ export default function Hero() {
           <div data-hero-enter className="absolute left-0 top-0 w-full">
             <div style={{ transform: "translate(44%, 10%) rotate(8deg) scale(.84)" }}>
               <div style={{ filter: "brightness(.55)" }}>
-                <Phone scene="tycoon" platform="reels" cinematicIntro caption="IT STARTED WITH ONE DROPPER" handle="@yourgame" className="w-full" label="Demo short: tycoon" />
+                <Phone scene="tycoon" platform="reels" caption="IT STARTED WITH ONE DROPPER" handle="@yourgame" className="w-full" label="Demo short: tycoon" />
               </div>
             </div>
           </div>
@@ -402,14 +369,14 @@ export default function Hero() {
             />
           </div>
         </div>
-        <div data-hero-chip className="absolute z-20 hidden lg:block" style={{ left: -40, top: 40 }}>
+        <div data-hero-chip className="absolute z-20 hidden lg:block" style={{ left: "-62%", top: 60 }}>
           <div data-hero-enter>
             <div data-chip-float className={chip}>
               <Film size={14} aria-hidden /> Cut and captioned
             </div>
           </div>
         </div>
-        <div data-hero-chip className="absolute z-20 hidden lg:block" style={{ left: -190, top: 300 }}>
+        <div data-hero-chip className="absolute z-20 hidden lg:block" style={{ left: "118%", top: 60 }}>
           <div data-hero-enter>
             <div data-chip-float className={`${chip} whitespace-nowrap`}>
               <CalendarCheck size={14} aria-hidden /> Scheduled · 6:00 PM
@@ -433,8 +400,8 @@ export default function Hero() {
             {STEPS.map((s, i) => (
               <div key={s.title} data-step={i} className="absolute inset-x-0 top-0 opacity-0">
                 <div className="text-[13px] font-bold tracking-[0.2em] text-muted">0{i + 1}</div>
-                <h3 className="mt-1 font-display text-[28px] font-black leading-tight text-white md:text-[40px]">{s.title}</h3>
-                <p className="mt-1 text-[14px] text-muted md:text-[16px]">{s.desc}</p>
+                <h3 className="mt-1 font-display text-[28px] max-md:[@media(max-height:740px)]:text-[24px] font-black leading-tight text-white md:text-[40px]">{s.title}</h3>
+                <p className="mt-1 text-[14px] max-md:[@media(max-height:740px)]:text-[13px] text-muted md:text-[16px]">{s.desc}</p>
               </div>
             ))}
           </div>
@@ -444,7 +411,7 @@ export default function Hero() {
       {/* pinned phone row */}
       <div
         data-row
-        className="pinned-only pointer-events-none absolute left-1/2 top-[56%] z-[15]"
+        className="pinned-only pointer-events-none absolute left-1/2 top-[56%] max-md:[@media(max-height:740px)]:top-[61%] z-[15]"
         style={{ perspective: 1200 }}
       >
         <div data-row-tilt className="grid place-items-center">
@@ -452,13 +419,6 @@ export default function Hero() {
             <div key={p.key} data-row-phone={p.key} className="relative col-start-1 row-start-1 opacity-0">
               {p.key === "center" && (
                 <>
-                  <div aria-hidden className="absolute inset-0 -z-10 grid place-items-center">
-                    <div
-                      data-viral-glow
-                      className="size-[420px] shrink-0 rounded-full opacity-0"
-                      style={{ background: "radial-gradient(circle, rgba(255,255,255,.18), transparent 65%)" }}
-                    />
-                  </div>
                   <div className="absolute inset-x-0 top-0 z-10 flex -translate-y-[120%] justify-center">
                     <div data-viral-badge className="opacity-0">
                       <div
@@ -473,7 +433,6 @@ export default function Hero() {
               )}
               <Phone
                 scene={p.scene}
-                cinematicIntro={p.scene === "tycoon"}
                 platform={p.platform}
                 caption={p.caption}
                 handle="@yourgame"

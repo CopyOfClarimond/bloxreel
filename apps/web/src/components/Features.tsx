@@ -84,7 +84,7 @@ const CARDS: { Icon: LucideIcon; title: string; text: string; Vis: () => React.R
   { Icon: Scissors, title: "Edits like a pro", text: "Cuts, zooms, captions and music, with a clear first line.", Vis: VisTimeline },
   { Icon: Share2, title: "Posts everywhere", text: "TikTok, YouTube Shorts and Reels. Captions written for each.", Vis: VisPlatforms },
   { Icon: Power, title: "Autopilot or approve", text: "Check every video, or let it post on its own.", Vis: VisToggle },
-  { Icon: TrendingUp, title: "Learns what works", text: "It studies how every video did and plans the next batch around it.", Vis: VisBars },
+  { Icon: TrendingUp, title: "Learns what works", text: "On Pro and Studio it studies how every video did and plans the next batch around it.", Vis: VisBars },
 ];
 
 function Card({ Icon, title, text, Vis }: (typeof CARDS)[number]) {
@@ -98,8 +98,6 @@ function Card({ Icon, title, text, Vis }: (typeof CARDS)[number]) {
     const r = el.getBoundingClientRect();
     const px = (e.clientX - r.left) / r.width;
     const py = (e.clientY - r.top) / r.height;
-    el.style.setProperty("--mx", `${e.clientX - r.left}px`);
-    el.style.setProperty("--my", `${e.clientY - r.top}px`);
     q.current ??= {
       rx: gsap.quickTo(el, "rotationX", { duration: 0.5, ease: "power3" }),
       ry: gsap.quickTo(el, "rotationY", { duration: 0.5, ease: "power3" }),
@@ -119,14 +117,9 @@ function Card({ Icon, title, text, Vis }: (typeof CARDS)[number]) {
           ref={ref}
           onPointerMove={move}
           onPointerLeave={leave}
-          className="group relative flex h-full min-h-[240px] flex-col overflow-hidden rounded-[22px] border border-line bg-surface p-6 shadow-card"
+          className="relative flex h-full min-h-[240px] flex-col overflow-hidden rounded-[28px] bg-[#e6f4ff] p-6"
           style={{ transformStyle: "preserve-3d" }}
         >
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
-            style={{ background: "radial-gradient(240px circle at var(--mx,50%) var(--my,50%), rgba(255,255,255,.06), transparent)" }}
-          />
           <span className="relative flex h-10 w-10 items-center justify-center rounded-[12px] bg-white/[.06]">
             <Icon size={20} className="text-white" />
           </span>
@@ -211,7 +204,7 @@ export default function Features() {
             gsap.set(one(".feat-knob"), { x: 18 });
             gsap
               .timeline({ scrollTrigger: st })
-              .fromTo(one(".feat-track"), { backgroundColor: "rgba(255,255,255,.2)" }, { backgroundColor: "var(--color-white)", duration: 0.3 }, 0.3)
+              .fromTo(one(".feat-track"), { backgroundColor: "rgba(11,37,64,.2)" }, { backgroundColor: "var(--color-white)", duration: 0.3 }, 0.3)
               .fromTo(one(".feat-knob"), { x: 0, backgroundColor: "var(--color-white)" }, { x: 18, backgroundColor: "var(--color-black)", duration: 0.3, ease: "back.out(1.5)" }, 0.3);
           } else {
             gsap

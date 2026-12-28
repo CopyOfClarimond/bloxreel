@@ -284,14 +284,14 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
       {signup && plan && (
         <p className="mt-4 inline-flex items-center gap-2 rounded-full border border-line px-3 py-1.5 text-[13px] text-white">
           <Gift size={14} aria-hidden />
-          You picked {plan}. Your first 3 videos are still free.
+          You picked {plan}. Your first video is still free, with 2 better versions of it.
         </p>
       )}
 
       <button
         type="button"
         onClick={() => void google()}
-        className="mt-6 flex h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-white text-[15px] font-bold text-black transition-transform duration-150 active:scale-[.97]"
+        className="mt-6 flex h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-white/35 bg-surface text-[15px] font-bold text-white transition-transform duration-150 active:scale-[.97]"
       >
         <GoogleG />
         Continue with Google
@@ -320,9 +320,9 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
           aria-invalid={!!error}
           aria-describedby={`${mode}-email-err`}
           onAnimationEnd={() => setShake(false)}
-          className={`mt-2 h-12 w-full rounded-xl border border-white/35 bg-black/40 px-4 text-[15px] text-white outline-none placeholder:text-[#8A8A93] focus:ring-2 focus:ring-white ${shake ? "auth-shake" : ""}`}
+          className={`mt-2 h-12 w-full rounded-xl border border-white/55 bg-surface px-4 text-[15px] text-white outline-none placeholder:text-muted focus:ring-2 focus:ring-white ${shake ? "auth-shake" : ""}`}
         />
-        <p id={`${mode}-email-err`} aria-live="polite" className="mt-1.5 min-h-[20px] text-[13px] text-[#FCA5A5]">
+        <p id={`${mode}-email-err`} aria-live="polite" className="mt-1.5 min-h-[20px] text-[13px] text-red-700">
           {error}
         </p>
         <button type="submit" disabled={busy} className="cta cta-lg cta-primary mt-3 w-full disabled:opacity-70">
@@ -356,11 +356,11 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
                 onChange={(e) => onDigit(i, e.target.value)}
                 onKeyDown={(e) => onKey(i, e)}
                 aria-invalid={!!codeErr}
-                className="h-14 w-12 min-w-0 rounded-xl border border-white/35 bg-black/40 text-center font-display text-[24px] font-black text-white tabular-nums outline-none focus:ring-2 focus:ring-white"
+                className="h-14 w-12 min-w-0 rounded-xl border border-white/55 bg-surface text-center font-display text-[24px] font-black text-white tabular-nums outline-none focus:ring-2 focus:ring-white"
               />
             ))}
           </div>
-          <p id="code-msg" aria-live="polite" className={`mt-3 min-h-[20px] text-[13px] ${codeErr ? "text-[#FCA5A5]" : "text-muted"}`}>
+          <p id="code-msg" aria-live="polite" className={`mt-3 min-h-[20px] text-[13px] ${codeErr ? "text-red-700" : "text-muted"}`}>
             {checking ? "Checking..." : codeErr}
             {!checking && digits.every(Boolean) && codeErr && (
               <button type="button" onClick={() => void verify(digits.join(""))} className="ml-2 font-semibold text-white underline">
@@ -396,7 +396,7 @@ export default function AuthCard({ mode }: { mode: "signup" | "login" }) {
         </p>
       )}
       {sendErr && (
-        <p role="alert" className="mt-4 flex items-start gap-2.5 rounded-xl border border-line p-3 text-[14px] text-[#FCA5A5]">
+        <p role="alert" className="mt-4 flex items-start gap-2.5 rounded-xl border border-line p-3 text-[14px] text-red-700">
           <Info size={16} aria-hidden className="mt-0.5 shrink-0" />
           <span>
             {sendErr.text}

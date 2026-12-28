@@ -61,11 +61,11 @@ Only rules that apply here. Marketing, sales tooling and mobile-native rules wer
 
 ## 6. Security (non-negotiable)
 **Secrets**
-- Anthropic, Higgsfield, Paddle and social app secrets live **only** on the server. Never in the desktop app, never in the browser bundle.
+- Anthropic, Paddle and social app secrets live **only** on the server. Never in the desktop app, never in the browser bundle.
 - Social OAuth refresh tokens encrypted at rest (envelope encryption, key outside the DB). Request the smallest scopes that work.
 - Supabase row-level security on every table; service-role key server-only.
 
-**Our AI proxy (desktop app → server → Claude/Higgsfield)**
+**Our AI proxy (desktop app → server → Claude)**
 - The server builds the prompts and tool list. The client never sends raw prompts, so the proxy cannot be used as free Claude.
 - Per-user quota checked and decremented atomically **before** calling a paid API; refunded on failure.
 - Rate limits per user and per IP. Hard monthly spend cap per account and global kill switch.
@@ -91,9 +91,9 @@ Only rules that apply here. Marketing, sales tooling and mobile-native rules wer
 - [ ] 18+: a required "I'm 18 or older" checkbox at checkout (stored with a timestamp), plus the same rule in the Terms. No ID checks.
 - [ ] Business details shown (registered company name, address, contact).
 - [ ] Collect only what's needed. Clear "delete my data" option that also revokes social tokens.
-- [ ] Every third-party service listed in the Privacy Policy (Supabase, Paddle, Cloudflare, PostHog, Anthropic, Higgsfield, Vercel, Trigger.dev, Resend, Google, TikTok, Meta).
+- [ ] Every third-party service listed in the Privacy Policy (Supabase, Paddle, Cloudflare, PostHog, Anthropic, Vercel, Trigger.dev, Resend, Google, TikTok, Meta).
 - [ ] Platform rules: YouTube API Services Terms, TikTok Content Posting guidelines, Meta Platform Terms. Their app reviews need the privacy policy URL + a demo video.
-- [ ] AI disclosure: label AI-generated (Higgsfield) clips the way each platform requires.
+- [ ] AI disclosure: label AI-generated content (the made voice) the way each platform requires.
 - [ ] Users confirm they own or may promote the game they connect.
 - [ ] No dark patterns: easy cancel, no hidden fees, no fake reviews or made-up stats ("10,000 devs trust us").
 - [ ] Marketing emails have unsubscribe; transactional emails are separate.

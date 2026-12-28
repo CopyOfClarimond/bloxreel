@@ -77,7 +77,7 @@ export default function AccountClient() {
           </button>
         )}
       </section>
-      {err && <p role="alert" className="mt-4 text-[14px] text-red-300">{err}</p>}
+      {err && <p role="alert" className="mt-4 text-[14px] text-red-700">{err}</p>}
     </div>
   );
 }

@@ -21,7 +21,6 @@ What the product does and how it's organized. Decisions from 2026-12-06.
 |---|---|---|
 | Gameplay highlight | All | Fast cuts of the core loop + hook caption. Main format |
 | Satisfying / progression | All | Number-go-up: upgrades, rebirths, big rewards |
-| AI cinematic hook | Pro, Studio | 3 s Higgsfield clip made from a still of the user's own game, joined on the server, then real gameplay. 3 videos a month on Pro, 6 on Studio, at most 1 in 10 videos; the rest are normal |
 | Intro template | Starter, Pro, Studio | 1.4 s title with the game's name and a hit sound, ffmpeg only. Per game, off by default |
 - "Update showcase" was left out of launch; it's the first post-launch type.
 - All: 9:16, 15–45 s, hook in the first 2 s, big bold captions, licensed music + SFX, **no voiceover**.
@@ -93,11 +92,14 @@ Note: analytics need extra read scopes (YouTube Analytics, TikTok video list, IG
 | Videos, shared by all games | 3 in total | 30 a month | 60 a month | 120 a month |
 | Games | 1 | 2 | 3 | unlimited |
 | Posting | download only, watermark | 1 set: TikTok, YouTube, Instagram | 1 set | 2 sets (6 accounts), each game picks one |
-| AI intros a month | 0 | 0 (intro template) | 3 | 6 |
+| Changes per video | 2 on the one free video | 1 | 3 | 5 |
+| Posts a day per game | none | 1 | 2 | 3 |
+| Learns from stats, weekly ideas | no | no | yes | yes |
+| Own idea per game | no | no | no | yes |
 | AI budget a month (in code) | $2 | $3 | $8 | $16 |
 
 - After a downgrade the games added first keep filming. The others stay visible with a message and an upgrade link. A game on set 2 without Studio does not post until it is moved to set 1.
-- Free videos: one claim per person, PC and game, 3 claims per network a day; that claim gives all 3 videos.
+- Free videos: one claim per person, PC and game, 3 claims per network a day; that claim gives the free video and its 2 new versions.
 - Default frequency: **1 post/day per game**. Changeable per game in **Settings → Posting** (e.g. 3/week up to 3/day).
 - One video is cross-posted to all connected platforms (captions per platform) and counts as **1 video**. 30 videos a month = 1 a day.
 - **Video credit packs**: buy extra videos separately from the plan (e.g. 3 games at 1 post a day need about 90 a month on Pro's 60). One-time Paddle payments; plan videos are used first, then credits. Credits don't expire while subscribed. Pack sizes/prices set after the M0 cost test.

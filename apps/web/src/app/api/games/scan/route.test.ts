@@ -39,15 +39,14 @@ describe("POST /api/games/scan", () => {
     expect(h.messages.join()).not.toContain("privateCode");
     expect(h.writes).toEqual([]);
   });
-  it("needs the user's game, a reserved video, AI allowed and no kill switch", async () => {
+  it("needs the user's game, a reserved video and no kill switch", async () => {
     h.video = { id: V, status: "ready" };
     expect((await post({ step: "pick", index })).status).toBe(409);
     h.video = null;
     expect((await post({ step: "pick", index })).status).toBe(409);
     h.game = null;
     expect((await post({ step: "pick", index })).status).toBe(404);
-    h.game = { id: G, profile: { contentSettings: { allowAi: false } } }; h.video = { id: V, status: "reserved" };
-    expect(await post({ step: "pick", index })).toEqual({ status: 200, json: {} });
+    h.game = { id: G, profile: {} }; h.video = { id: V, status: "reserved" };
     h.kill = "batches";
     expect((await post({ step: "pick", index })).status).toBe(503);
     expect(h.scan).not.toHaveBeenCalled();

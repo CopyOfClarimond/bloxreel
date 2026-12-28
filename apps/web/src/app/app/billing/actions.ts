@@ -4,8 +4,7 @@ import { isPlanId, PLAN_IDS, PLANS } from "@bloxreel/shared";
 import { z } from "zod";
 import { isDemo } from "@/lib/env";
 import { limit } from "@/lib/ratelimit";
-import { addMonth, paddleClient, priceFor } from "@/lib/server/paddle";
-import { planBlocked, PRO_REFUSED } from "@/lib/server/pro";
+import { addMonth, paddleClient, priceFor, yearlyLocked } from "@/lib/server/paddle";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import { createServerSupabase } from "@/lib/supabase/server";
 
@@ -33,21 +32,21 @@ async function mine() {
   const paddle = paddleClient();
   if (!sb || !data.user || !db || !paddle) return null;
   const { data: subs, error } = await db
-    .from("subscriptions").select("paddle_subscription_id,plan,billing_interval,status,current_period_end,resumes_at,cancel_at_period_end")
+    .from("subscriptions").select("paddle_subscription_id,plan,billing_interval,status,current_period_start,current_period_end,resumes_at,cancel_at_period_end")
     .eq("user_id", data.user.id).in("status", LIVE).order("cancel_at_period_end").order("updated_at", { ascending: false }); // one that still charges first
   if (error) return null;
   return { id: data.user.id, db, paddle, subs: subs ?? [], sub: subs?.[0] ?? null };
 }
 
 // Runs a Paddle call for the user's subscription; rate limited, and no Paddle error text reaches the client.
-async function withSub(work: (c: NonNullable<Awaited<ReturnType<typeof mine>>>, subId: string, plan: string, interval: string) => Promise<void>): Promise<Result> {
+async function withSub(work: (c: NonNullable<Awaited<ReturnType<typeof mine>>>, subId: string, plan: string, interval: string) => Promise<void | string>): Promise<Result> {
   const c = await mine();
   if (!c) return down;
   if (!(await limit("billing", c.id)).ok) return { ok: false, error: "Too many requests. Try again later." };
   if (!c.sub) return { ok: false, error: "No active plan" };
   try {
-    await work(c, c.sub.paddle_subscription_id, c.sub.plan ?? "", c.sub.billing_interval ?? "month");
-    return { ok: true };
+    const refused = await work(c, c.sub.paddle_subscription_id, c.sub.plan ?? "", c.sub.billing_interval ?? "month");
+    return refused ? { ok: false, error: refused } : { ok: true };
   } catch (e) {
     // Paddle's own error code (developer.paddle.com/errors/subscriptions/subscription_payment_declined).
     if ((e as { code?: string }).code === "subscription_payment_declined") return { ok: false, error: "Your card was declined. Update your card, then try again.", card: true };
@@ -108,15 +107,38 @@ export async function changePlan(input: unknown): Promise<Result> {
   const p = planSchema.safeParse(input);
   if (!p.success) return bad;
   if (isDemo) return { ok: true };
-  if (planBlocked(p.data.plan)) return { ok: false, error: PRO_REFUSED };
   return withSub(async (c, subId, plan, interval) => {
-    const priceId = priceFor(p.data.plan, interval === "year" ? "yearly" : "monthly");
-    if (!priceId) throw new Error("price not configured");
+    const usd = (id: unknown) => (isPlanId(id) ? PLANS[id].priceMonthlyUsd : 0);
+    const to = p.data.plan;
+    const end = c.sub!.current_period_end;
+    // The renewal is on its way: until its webhook lands, the old period's plans would still look paid.
+    if (end && Date.parse(end) <= Date.now()) return "Your plan is renewing right now. Try again in a few minutes.";
+    // A year is paid for: the smaller plan waits for its last month.
+    if (interval === "year" && isPlanId(plan) && usd(to) < usd(plan) && yearlyLocked(end)) {
+      const until = end ? ` until ${new Date(end).toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" })}` : "";
+      return `You paid for ${PLANS[plan].label}${until}. You can switch to a smaller plan in the last month.`;
+    }
+    const send = async (id: typeof to, mode: "prorated_immediately" | "do_not_bill") => {
+      const priceId = priceFor(id, interval === "year" ? "yearly" : "monthly");
+      if (!priceId) throw new Error("price not configured");
+      await c.paddle.subscriptions.update(subId, { items: [{ priceId, quantity: 1 }], prorationBillingMode: mode });
+    };
+    // The biggest plan already paid for in this period: going back up to it is free, or it would be charged twice.
+    const { data: rows, error } = await c.db.from("audit_log").select("meta").eq("user_id", c.id).eq("action", "billing.change_plan").gte("at", c.sub!.current_period_start ?? new Date(0).toISOString());
+    if (error || !rows) throw new Error("audit read failed"); // unknown history: charge nothing, change nothing
+    let paid = plan;
+    for (const r of rows) {
+      const from = (r.meta as { from?: unknown } | null)?.from;
+      if (isPlanId(from) && usd(from) > usd(paid)) paid = from;
+    }
     // Bigger: pay the difference for the days left now, the webhook adds the extra videos. Smaller: nothing is charged or paid back, this
     // month's videos stay. With money back, someone could use a big plan's videos and switch down the same day.
-    const up = !isPlanId(plan) || PLANS[p.data.plan].priceMonthlyUsd > PLANS[plan].priceMonthlyUsd;
-    await c.paddle.subscriptions.update(subId, { items: [{ priceId, quantity: 1 }], prorationBillingMode: up ? "prorated_immediately" : "do_not_bill" });
-    await c.db.from("audit_log").insert({ user_id: c.id, action: "billing.change_plan", meta: p.data });
+    const up = usd(to) > usd(paid);
+    // Written first: without this row a later way back up would be charged again. `from` is true even if the switch then fails.
+    const { error: noted } = await c.db.from("audit_log").insert({ user_id: c.id, action: "billing.change_plan", meta: { plan: to, from: plan } });
+    if (noted) throw new Error("audit write failed");
+    if (up && isPlanId(paid) && usd(paid) > usd(plan)) await send(paid, "do_not_bill"); // only the step above it is charged
+    await send(to, up ? "prorated_immediately" : "do_not_bill");
   });
 }
 
@@ -158,16 +180,18 @@ export async function portalLink(): Promise<{ ok: true; url: string } | { ok: fa
 }
 
 /** Stores the 18+ confirmation (with a timestamp) right before checkout opens. */
-export async function confirmAdult(): Promise<Result> {
+export async function confirmAdult(pack?: boolean): Promise<Result> {
   if (isDemo) return { ok: true };
   const sb = await createServerSupabase();
   const { data } = (await sb?.auth.getUser()) ?? { data: { user: null } };
   const db = createAdminSupabase();
   if (!data.user || !db) return down;
-  // A second checkout would start a second subscription. Packs do not come through here.
-  const { data: live, error: liveError } = await db.from("subscriptions").select("id").eq("user_id", data.user.id).in("status", LIVE).limit(1);
-  if (liveError) return down;
-  if (live.length) return { ok: false, error: "You already have a plan. Change it on the Billing page." };
+  // A second checkout would start a second subscription. A pack is bought next to a plan.
+  if (pack !== true) {
+    const { data: live, error: liveError } = await db.from("subscriptions").select("id").eq("user_id", data.user.id).in("status", LIVE).limit(1);
+    if (liveError) return down;
+    if (live.length) return { ok: false, error: "You already have a plan. Change it on the Billing page." };
+  }
   const { error } = await db.from("profiles").update({ adult_confirmed_at: new Date().toISOString() }).eq("id", data.user.id).is("adult_confirmed_at", null);
   return error ? down : { ok: true };
 }

@@ -1,3 +1,4 @@
+import { postsPerDay } from "@bloxreel/shared";
 import { z } from "zod";
 import { isDemo } from "@/lib/env";
 import { desktopRoute, unavailable } from "@/lib/server/guard";
@@ -35,7 +36,7 @@ export const POST = desktopRoute({
       // Before the first filming the free videos are not in the balance yet.
       credits: buckets.reduce((n, r) => n + Math.max(0, r.remaining), 0) + (trialUsedAt ? 0 : freeVideos),
       freeVideos,
-      games: (games.data ?? []).map((g) => ({ id: g.id, name: g.name, placeId: g.place_id === null ? null : Number(g.place_id), universeId: Number(g.universe_id), perDay: set.get(g.id)?.per_day ?? 1, times: set.get(g.id)?.times ?? ["18:00"] })),
+      games: (games.data ?? []).map((g) => ({ id: g.id, name: g.name, placeId: g.place_id === null ? null : Number(g.place_id), universeId: Number(g.universe_id), perDay: Math.min(set.get(g.id)?.per_day ?? 1, postsPerDay(plan)), times: set.get(g.id)?.times ?? ["18:00"] })),
     });
   },
 });

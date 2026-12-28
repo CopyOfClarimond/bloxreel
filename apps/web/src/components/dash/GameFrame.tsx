@@ -69,7 +69,7 @@ export default function GameFrame({ children }: { children: ReactNode }) {
   if (!game && d.status === "error") return <ErrorState onRetry={d.reload} what="this game" />;
   if (!game)
     return (
-      <div className="rounded-[20px] border border-line bg-surface p-10 text-center shadow-card">
+      <div className="rounded-[20px] border border-line bg-surface p-10 text-center">
         <p className="font-display text-lg font-extrabold">Game not found</p>
         <Link href="/app" className="btn btn-quiet mt-4">Back to dashboard</Link>
       </div>
@@ -101,7 +101,7 @@ export default function GameFrame({ children }: { children: ReactNode }) {
         <button
           type="button" role="switch" aria-checked={game.autopilot} aria-describedby="autopilot-help" disabled={busy}
           onClick={toggleAutopilot}
-          className={`btn btn-quiet !h-8 gap-2 !px-3 text-xs max-sm:ml-auto ${game.autopilot ? "!border-emerald-400/40 !text-emerald-300" : "text-muted"}`}
+          className={`btn btn-quiet !h-8 gap-2 !px-3 text-xs max-sm:ml-auto ${game.autopilot ? "!border-emerald-400/40 !text-emerald-800" : "text-muted"}`}
         >
           <span className={`size-2 rounded-full ${game.autopilot ? "bg-emerald-400" : "bg-zinc-500"}`} />
           Autopilot {game.autopilot ? "on" : "off"}
@@ -124,7 +124,7 @@ export default function GameFrame({ children }: { children: ReactNode }) {
         <span ref={ind} aria-hidden className="absolute bottom-0 left-0 h-0.5 w-px origin-left bg-white opacity-0 transition-transform duration-200 ease-out" />
       </nav>
       {locked(d, game.id) && (
-        <div role="status" className="mt-6 flex flex-wrap items-center gap-3 rounded-[16px] border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm text-amber-200">
+        <div role="status" className="mt-6 flex flex-wrap items-center gap-3 rounded-[16px] border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm text-amber-800">
           <span className="min-w-0 flex-1 basis-[260px]"><strong>This game can&apos;t film new videos.</strong> {gameLimitText(d.account.plan, d.games.length)} The games you added first keep filming. Everything here stays, and scheduled posts still go out.</span>
           <Link href={upgradeHref(d.account.plan)} className="btn btn-quiet">Upgrade</Link>
         </div>

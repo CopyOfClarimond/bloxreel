@@ -4,11 +4,12 @@ import { z } from "zod";
 import { isDemo } from "@/lib/env";
 import { desktopRoute, fail, killSwitch, unavailable } from "@/lib/server/guard";
 import { enqueue, runBrain } from "@/lib/server/hooks";
-import { fallbackRecipe, fetchGameInfo, pickTrack, rankLessons, type MomentRow } from "@/lib/server/recipe";
+import { planContext, saveFrames, withTweaks } from "@/lib/server/plan-input";
+import { fallbackRecipe, pickTrack, type MomentRow } from "@/lib/server/recipe";
 import { UUID_RE } from "@/lib/server/uploads";
 import { speak, voiceFor } from "@/lib/server/voice";
 import { createAdminSupabase } from "@/lib/supabase/admin";
-import { AI_CAPS_USD, FilmedPlanSchema, isPlanId, type Look, type MomentSignal, type Recipe } from "@bloxreel/shared";
+import { AI_CAPS_USD, FilmedPlanSchema, type MomentSignal, type Recipe } from "@bloxreel/shared";
 
 async function outOfAi(db: NonNullable<ReturnType<typeof createAdminSupabase>>, userId: string): Promise<boolean> {
   const { data, error } = await db.rpc("ai_left", { p_user: userId, p_caps: AI_CAPS_USD });
@@ -56,7 +57,7 @@ export const POST = desktopRoute({
     const db = createAdminSupabase();
     if (!db) return unavailable();
 
-    const { data: v } = await db.from("videos").select("id, status, recipe, is_trial, has_ai, game_id, type").eq("id", body.videoId).eq("user_id", userId).maybeSingle();
+    const { data: v } = await db.from("videos").select("id, status, recipe, is_trial, game_id, type").eq("id", body.videoId).eq("user_id", userId).maybeSingle();
     if (!v) return fail(404, "Video not found");
     // The PC of a free video renders nothing, so it gets no sound either.
     const answer = async (recipe: unknown, isTrial: boolean) => Response.json({ recipe, isTrial, ...(!isTrial && { voice: await voiceFor(recipe as Recipe, userId, v.id) }) });
@@ -73,34 +74,14 @@ export const POST = desktopRoute({
     const order = new Map(frames.map((f, i) => [f.momentId, i]));
     if (moments.every((m) => order.has(m.id))) moments.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
 
-    const [{ data: game }, { data: lessons }, { data: recent }, { data: sub }] = await Promise.all([
-      db.from("games").select("name, profile, universe_id").eq("id", v.game_id).maybeSingle(),
-      db.from("lessons").select("text, evidence, confidence, weight").eq("game_id", v.game_id).is("retired_at", null).order("confidence", { ascending: false }).limit(50),
-      db.from("videos").select("recipe").eq("game_id", v.game_id).not("recipe", "is", null).order("created_at", { ascending: false }).limit(20),
-      db.from("subscriptions").select("plan").eq("user_id", userId).in("status", ["active", "past_due"]).limit(1).maybeSingle(),
-    ]);
-    const gameName = game?.name ?? "Your game";
-    let profile = (game?.profile ?? {}) as Record<string, unknown>;
-    if (game?.universe_id && !profile.description && !profile.genre) {
-      const info = await fetchGameInfo(game.universe_id);
-      if (info) {
-        profile = { ...profile, description: info.description, genre: info.genre, robloxName: info.name };
-        await db.from("games").update({ profile }).eq("id", v.game_id);
-      }
-    }
-    const text = (k: string) => (typeof profile[k] === "string" ? (profile[k] as string).slice(0, 1000) : "");
-    const list = (k: string) => (Array.isArray(profile[k]) ? (profile[k] as unknown[]).filter((x): x is string => typeof x === "string").slice(0, 20) : []);
+    const { gameName, music, tweaks, input } = await planContext(db, userId, v.game_id);
     const videoType = v.type as "gameplay_highlight" | "progression" | "ai_hook";
     const stats = (body.facts?.stats ?? []).slice(0, 20);
+    const { recentPremises } = input;
 
-    const recentPremises = (recent ?? []).map((r) => (r.recipe as { hookText?: string } | null)?.hookText).filter((h): h is string => !!h);
     let noBudget = false;
     const planned = await runBrain("plan", {
-      game: { name: gameName, genre: text("genre"), description: text("description"), mechanics: list("mechanics"), currencies: list("currencies"), rarityWords: list("rarityWords") },
-      lessons: rankLessons(lessons ?? []),
-      recentPremises,
-      recentLooks: (recent ?? []).map((r) => (r.recipe as { look?: Look } | null)?.look).filter((l): l is Look => !!l).reverse(),
-      plan: isPlanId(sub?.plan) ? sub.plan : "cheap",
+      ...input,
       videoType,
       moments: moments.map((m) => ({ id: m.id, clipId: m.id, startS: m.start_s, endS: m.end_s, signals: (m.signals ?? []) as MomentSignal[], score: m.heuristic_score ?? undefined, note: m.note ?? undefined })),
       facts: body.facts && { stats, seconds: body.facts.seconds },
@@ -116,8 +97,9 @@ export const POST = desktopRoute({
     if (!planned && body.plan && !(noBudget && (await outOfAi(db, userId)))) return fail(422, "We could not make a good story from this recording. Your video credit is back, so please try again.");
     const recipe = planned ?? fallbackRecipe(moments, gameName, videoType, stats, recentPremises);
     // The server picks the track from the game's music vibe; the brain always says "auto".
-    if (recipe.style === "talk") Object.assign(recipe, await speak(recipe, userId, v.id));
-    recipe.music.trackId = pickTrack((profile.contentSettings as { music?: string } | undefined)?.music);
+    withTweaks(recipe, tweaks);
+    if (recipe.style === "talk" && tweaks.voice !== "none") Object.assign(recipe, await speak(recipe, userId, v.id));
+    recipe.music.trackId = pickTrack(music);
 
     // Only the first writer wins; a racing call returns what was saved. Recipe and status go in one write, only while
     // the video is still open: a refund during the AI step must win.
@@ -130,6 +112,7 @@ export const POST = desktopRoute({
       if (!cur?.recipe) return fail(409, "Video is not recording");
       return answer(cur.recipe, cur.is_trial);
     }
+    if (frames.length) await saveFrames(userId, v.id, { frames, facts: body.facts, plan: body.plan });
     if (v.is_trial) {
       try {
         await enqueue("render-trial", { videoId: v.id });

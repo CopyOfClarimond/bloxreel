@@ -1,8 +1,10 @@
 "use server";
 
 import { z } from "zod";
-import { isPlanId, LIMITS, maxGames, PLATFORMS, socialSets, TIKTOK_PRIVACY, type FormatId, type Platform, type SocialSet } from "@bloxreel/shared";
+import { cleanWish, isPlanId, isWish, PLANS, LIMITS, maxGames, PLATFORMS, socialSets, TIKTOK_PRIVACY, type FormatId, type Platform, type SocialSet, learns, postsPerDay } from "@bloxreel/shared";
 import { mergeMetrics, type Metrics } from "@bloxreel/platforms";
+import { runReadWish } from "@/lib/server/hooks";
+import type { Content } from "@/lib/server/plan-input";
 import { signedGetUrl } from "@/lib/server/r2";
 import { limit } from "@/lib/ratelimit";
 import { currentPlan, freeVideosLeft } from "@/lib/server/plan";
@@ -17,6 +19,7 @@ import type { Captions, DashboardData, Game, Lesson, Post, Stats, Video } from "
 // Real-mode data layer. Reads use the signed-in user's session (RLS). Writes use the service role
 // because `authenticated` has no write grants; every write is scoped by the verified user id.
 
+type Db = NonNullable<ReturnType<typeof createAdminSupabase>>;
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) : 0);
 const iso = (t: number) => new Date(t).toISOString();
@@ -34,7 +37,7 @@ export async function fetchDashboard(): Promise<DashboardData | null> {
   const c = await who();
   if (!c) return null;
   const { sb, db, id } = c;
-  const [games, settings, lessons, videos, profile, subs, devices, socials, bal] = await Promise.all([
+  const [games, settings, lessons, videos, profile, subs, devices, socials, bal, notes] = await Promise.all([
     sb.from("games").select("*").order("created_at").order("id"),
     sb.from("game_post_settings").select("*"),
     sb.from("lessons").select("*").is("retired_at", null).order("created_at", { ascending: false }).limit(100),
@@ -45,10 +48,15 @@ export async function fetchDashboard(): Promise<DashboardData | null> {
     sb.from("devices").select("id,name,last_seen_at").is("revoked_at", null),
     sb.from("social_accounts").select("platform,handle,status,set_no"),
     db.rpc("credit_balance", { p_user: id }),
+    sb.from("taste_notes").select("id, text").is("retired_at", null).order("created_at", { ascending: false }).limit(20),
   ]);
   const err = [games, settings, lessons, videos, profile, subs, devices, socials, bal].find((r) => r.error);
   if (err) throw new Error(err.error!.message);
 
+  const sub = subs.data?.[0] as Row | undefined;
+  const plan = isPlanId(sub?.plan) ? sub.plan : null;
+  // As plan_now in the database: a paused plan studies nothing.
+  const learning = learns(sub?.status === "paused" ? null : plan);
   const setOf = new Map<string, Row>((settings.data ?? []).map((s: Row) => [s.game_id, s]));
   const gameList: Game[] = (games.data ?? []).map((g: Row) => {
     const s = setOf.get(g.id) ?? {};
@@ -59,7 +67,7 @@ export async function fetchDashboard(): Promise<DashboardData | null> {
       autopilot: !!s.autopilot,
       platforms: (s.platforms ?? PLATFORMS) as Platform[],
       settings: {
-        times: s.times ?? ["18:00"], perDay: s.per_day ?? 1, timezone: s.timezone ?? "UTC", tiktok: s.tiktok ?? null, socialSet: (s.social_set ?? 1) as SocialSet,
+        times: s.times ?? ["18:00"], perDay: Math.min(s.per_day ?? 1, postsPerDay(plan)), timezone: s.timezone ?? "UTC", tiktok: s.tiktok ?? null, socialSet: (s.social_set ?? 1) as SocialSet,
         content: g.profile?.contentSettings,
       },
     };
@@ -82,8 +90,8 @@ export async function fetchDashboard(): Promise<DashboardData | null> {
     return {
       id: v.id, gameId: v.game_id, type: v.type, status: v.status, hookText: hook,
       format: (v.recipe?.format ?? "payoff-first") as FormatId,
-      createdAt: ms(v.created_at), durationS: v.duration_s ?? 0, hasAi: !!v.has_ai, captions,
-      hashtags: mine[0]?.hashtags ?? [], isTrial: !!v.is_trial, hasPreview: !!watchKey(v as never), tiktok: tt && Object.keys(tt).length ? tt : undefined,
+      createdAt: ms(v.created_at), durationS: v.duration_s ?? 0, captions,
+      hashtags: mine[0]?.hashtags ?? [], isTrial: !!v.is_trial, parentId: v.parent_id ?? undefined, hasPreview: !!watchKey(v as never), tiktok: tt && Object.keys(tt).length ? tt : undefined,
     };
   });
 
@@ -105,13 +113,13 @@ export async function fetchDashboard(): Promise<DashboardData | null> {
     const m = rows.reduce<Partial<Metrics>>((old, s) => mergeMetrics(old as Metrics, s.metrics ?? {}), {});
     st.perPlatform[p.platform as Platform] = {
       views: m.views ?? 0, likes: m.likes ?? 0, comments: m.comments ?? 0, shares: m.shares ?? 0, avgViewDurationS: m.avgViewDurationS ?? 0,
-      retention: m.retention && thinCurve(m.retention), drops: p.drops ?? undefined,
+      retention: m.retention && thinCurve(m.retention), drops: (learning && p.drops) || undefined,
     };
   }
 
   for (const [videoId, posts] of Object.entries(viewsByVideo)) statByVideo[videoId]!.series = viewSeries(posts);
 
-  const lessonList: Lesson[] = (lessons.data ?? []).map((l: Row) => {
+  const lessonList: Lesson[] = (learning ? (lessons.data ?? []) : []).map((l: Row) => {
     const ev = Array.isArray(l.evidence) ? l.evidence : [];
     return {
       id: l.id, gameId: l.game_id, title: l.text, detail: `Based on ${ev.length} videos.`, trend: "flat", videos: ev.length,
@@ -121,8 +129,6 @@ export async function fetchDashboard(): Promise<DashboardData | null> {
 
   const buckets = (bal.data ?? []) as { bucket: string; remaining: number }[];
   const sum = (f: (b: string) => boolean) => buckets.filter((b) => f(b.bucket)).reduce((n, b) => n + b.remaining, 0);
-  const sub = subs.data?.[0] as Row | undefined;
-  const plan = isPlanId(sub?.plan) ? sub.plan : null;
   const email = profile.data?.email ?? "";
   const trialUsedAt = profile.data?.trial_used_at ?? null;
   const freeVideos = freeVideosLeft({ plan, email, trialUsedAt, buckets });
@@ -146,16 +152,27 @@ export async function fetchDashboard(): Promise<DashboardData | null> {
         return { platform, set, connected: s?.status === "active", handle: s?.handle ?? undefined };
       })),
     },
+    notes: (notes.data ?? []) as { id: string; text: string }[],
     devices: (devices.data ?? []).map((d: Row) => ({ id: d.id, name: d.name, lastSeenAt: ms(d.last_seen_at), studioConnected: false })),
   };
 }
 
-type Out = { ok: true } | { ok: false; error: string };
+type Out = { ok: true; notice?: string } | { ok: false; error: string };
 const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
 const uuid = z.string().uuid();
 const platform = z.enum(PLATFORMS);
 
 const TOO_FAST = "Too many changes at once. Wait a minute and try again.";
+const IDEA_UNCLEAR = "Tell it what to make in a few plain words, like the idea, the captions or what to show.";
+
+/** Forget one remembered note. */
+export async function removeNoteAction(noteId: string): Promise<Out> {
+  if (!uuid.safeParse(noteId).success) return fail("Invalid request");
+  return act(async ({ db, id }) => {
+    must(await db.from("taste_notes").delete().eq("id", noteId).eq("user_id", id));
+    return null;
+  });
+}
 
 // Throws inside `step` become a generic error so no DB text reaches the client; a returned string is shown to the user.
 async function act(step: (c: NonNullable<Awaited<ReturnType<typeof who>>>) => Promise<string | null>): Promise<Out> {
@@ -177,6 +194,7 @@ const must = (r: { error: { message: string } | null }) => {
 // What the SQL functions (migration 20261216000000) raise, in the user's words. Each of them changes everything or nothing.
 const REFUSED: Record<string, string> = {
   not_waiting: "This video isn't waiting for approval anymore.",
+  new_version: "A new version of this video is being made.",
   no_accounts: "Connect a social account for this game first.",
   set_locked: "This game posts to account set 2, which needs Studio. Pick set 1 in the game's settings, or upgrade.",
   tiktok_privacy: "TikTok posts can only go to Everyone. Pick that for TikTok first.",
@@ -198,6 +216,8 @@ const tiktokOpts = z.object({
   commercial: z.object({ on: z.boolean(), yourBrand: z.boolean(), branded: z.boolean() }),
 });
 
+const LIVE_VERSION = ["reserved", "recording", "uploading", "validating", "ready", "awaiting_approval", "approved", "posted"] as const;
+
 /** Slots are picked here, not in the browser: a stale tab would send past or taken times. */
 export async function approveVideosAction(input: unknown): Promise<Out> {
   const p = z.object({ videoIds: z.array(uuid).min(1).max(14), tiktok: tiktokOpts.nullable() }).safeParse(input);
@@ -208,8 +228,14 @@ export async function approveVideosAction(input: unknown): Promise<Out> {
     must(r);
     const rows = r.data ?? [];
     if (rows.length !== ids.length || new Set(rows.map((v) => v.game_id)).size !== 1) return REFUSED.not_waiting!;
-    const open = ids.filter((x) => rows.find((v) => v.id === x)!.status !== "approved"); // double click: already done
+    let open = ids.filter((x) => rows.find((v) => v.id === x)!.status !== "approved"); // double click: already done
     if (!open.length) return null;
+    // "Approve all" leaves out what is being remade.
+    const made = await db.from("videos").select("parent_id").in("parent_id", open).eq("user_id", id).in("status", [...LIVE_VERSION]);
+    must(made);
+    const remade = new Set((made.data ?? []).map((v) => v.parent_id));
+    open = open.filter((x) => !remade.has(x));
+    if (!open.length) return REFUSED.new_version!;
     for (let i = 0; ; i++) {
       const slots = await freeSlots(db, rows[0]!.game_id, open.length);
       if (slots.length < open.length) return "Add a posting time in this game's settings first.";
@@ -292,8 +318,23 @@ const timezone = z.string().max(60).refine((tz) => {
 });
 const times = z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)).min(1).max(3);
 const contentSettings = z.object({
-  music: z.enum(["hype", "chill", "funny", "epic"]), captionStyle: z.enum(["bold", "clean"]), allowAi: z.boolean(), introTemplate: z.boolean().default(false), avoid: z.string().max(300),
+  music: z.enum(["hype", "chill", "funny", "epic"]), captionStyle: z.enum(["bold", "clean"]), introTemplate: z.boolean().default(false), avoid: z.string().max(300), ownIdea: z.string().max(300).optional(),
 });
+
+/** The stored content settings after a save. A new idea is read once here; the planner only ever sees what came out of that. */
+async function contentToStore(db: Db, userId: string, content: z.infer<typeof contentSettings>, old: Content): Promise<Content | string> {
+  const { ownIdea: typed, ...rest } = content;
+  const idea = typed === undefined ? (old.ownIdea ?? "") : cleanWish(typed);
+  if (idea === (old.ownIdea ?? "")) return { ...rest, ...(idea && { ownIdea: idea, ownIdeaPrefs: old.ownIdeaPrefs }) };
+  if (!idea) return rest;
+  const plan = await currentPlan(db, userId);
+  if (!plan || !PLANS[plan].ownIdeas) return "Telling it what to make needs Studio.";
+  if (!isWish(idea)) return IDEA_UNCLEAR;
+  if (!(await limit("wishMinute", userId)).ok || !(await limit("wishDay", userId)).ok) return TOO_FAST;
+  const read = await runReadWish({ wish: idea }, userId, null).catch(() => null);
+  if (!read) return "We couldn't check your idea right now. Nothing changed, so try again later.";
+  return read.ok ? { ...rest, ownIdea: idea, ownIdeaPrefs: { tweaks: read.tweaks, wishes: read.wishes } } : IDEA_UNCLEAR;
+}
 export async function saveSettingsAction(input: unknown): Promise<Out> {
   const p = z.object({
     gameId: uuid,
@@ -307,13 +348,20 @@ export async function saveSettingsAction(input: unknown): Promise<Out> {
   }).safeParse(input);
   if (!p.success) return fail("Invalid request");
   const { gameId, settings: s, platforms, autopilot } = p.data;
-  return act(async ({ db, id }) => {
+  let notice: string | undefined;
+  const r = await act(async ({ db, id }) => {
     const r = await db.from("games").select("profile").eq("id", gameId).eq("user_id", id).maybeSingle();
     must(r);
     const g = r.data;
     if (!g) return "Game not found";
     if (s.socialSet && s.socialSet > socialSets(await currentPlan(db, id))) return "Account set 2 needs Studio.";
+    if (s.perDay && s.perDay > 1) {
+      const max = postsPerDay(await currentPlan(db, id));
+      if (s.perDay > max) return `Your plan posts up to ${max} ${max === 1 ? "video" : "videos"} a day per game. A bigger plan posts more.`;
+    }
     const patch: Row = { game_id: gameId, user_id: id, updated_at: new Date().toISOString() };
+    const stored = s.content && (await contentToStore(db, id, s.content, (g.profile?.contentSettings ?? {}) as Content));
+    if (typeof stored === "string") return stored;
     if (s.times) patch.times = [...new Set(s.times)].sort();
     if (s.perDay) patch.per_day = s.perDay;
     if (s.timezone) patch.timezone = s.timezone;
@@ -321,10 +369,23 @@ export async function saveSettingsAction(input: unknown): Promise<Out> {
     if (s.socialSet) patch.social_set = s.socialSet;
     if (platforms) patch.platforms = platforms;
     if (autopilot !== undefined) patch.autopilot = autopilot;
+    let before: number | undefined;
+    if (s.socialSet) {
+      const old = await db.from("game_post_settings").select("social_set").eq("game_id", gameId).eq("user_id", id).maybeSingle();
+      must(old);
+      before = (old.data as { social_set?: number } | null)?.social_set ?? 1;
+    }
     must(await db.from("game_post_settings").upsert(patch));
-    if (s.content) must(await db.from("games").update({ profile: { ...(g.profile ?? {}), contentSettings: s.content } }).eq("id", gameId).eq("user_id", id));
+    if (stored) must(await db.from("games").update({ profile: { ...(g.profile ?? {}), contentSettings: stored } }).eq("id", gameId).eq("user_id", id));
+    if (s.socialSet && s.socialSet !== before) {
+      const moved = await db.rpc("move_game_posts", { p_user: id, p_game: gameId });
+      must(moved);
+      const n = Number(moved.data);
+      if (n > 0) notice = `${n === 1 ? "1 scheduled post is now a draft" : `${n} scheduled posts are now drafts`}, because set ${s.socialSet} has no account for that platform.`;
+    }
     return null;
   });
+  return r.ok && notice ? { ...r, notice } : r;
 }
 
 export async function addGameAction(input: unknown): Promise<{ ok: true; id: string } | { ok: false; error: string }> {

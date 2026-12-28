@@ -23,7 +23,7 @@ export function Skeleton({ className = "" }: { className?: string }) {
 
 export function ErrorState({ onRetry, what = "this page" }: { onRetry: () => void; what?: string }) {
   return (
-    <div role="alert" className="flex flex-col items-center gap-3 rounded-[20px] border border-line bg-surface p-10 text-center shadow-card">
+    <div role="alert" className="flex flex-col items-center gap-3 rounded-[20px] border border-line bg-surface p-10 text-center">
       <p className="font-display text-lg font-extrabold">Couldn&apos;t load {what}</p>
       <p className="text-sm text-muted">Check your connection and try again.</p>
       <button type="button" onClick={() => onRetry()} className="btn btn-quiet">
@@ -34,7 +34,7 @@ export function ErrorState({ onRetry, what = "this page" }: { onRetry: () => voi
 }
 
 export function Card({ className = "", children }: { className?: string; children: ReactNode }) {
-  return <div className={`rounded-[20px] border border-line bg-surface shadow-card ${className}`}>{children}</div>;
+  return <div className={`rounded-[20px] border border-line bg-surface ${className}`}>{children}</div>;
 }
 
 /** Disable a button while its async action runs. */
@@ -67,17 +67,17 @@ export function Toggle({ checked, onChange, label, disabled, describedBy }: { ch
 }
 
 export function Chip({ children, tone = "muted", className = "" }: { children: ReactNode; tone?: "muted" | "amber" | "green" | "red"; className?: string }) {
-  const t = { muted: "bg-white/[0.07] text-muted", amber: "bg-amber-400/15 text-amber-300", green: "bg-emerald-400/15 text-emerald-300", red: "bg-red-400/15 text-red-300" }[tone];
+  const t = { muted: "bg-white/[0.07] text-muted", amber: "bg-amber-400/15 text-amber-800", green: "bg-emerald-400/15 text-emerald-800", red: "bg-red-400/15 text-red-700" }[tone];
   return <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ${t} ${className}`}>{children}</span>;
 }
 
 export function Empty({ title, text }: { title: string; text: string }) {
   return (
-    <div className="anim-in flex flex-col items-center gap-3 rounded-[20px] border border-line bg-surface px-6 py-14 text-center shadow-card">
+    <div className="anim-in flex flex-col items-center gap-3 rounded-[20px] border border-line bg-surface px-6 py-14 text-center">
       <div aria-hidden className="flex items-end gap-2">
-        <span className="bob size-9 rounded-[8px] border-[3px] border-black bg-sky-400" />
-        <span className="sway size-12 rounded-[10px] border-[3px] border-black bg-yellow-300" />
-        <span className="bob size-9 rounded-[8px] border-[3px] border-black bg-pink-400" style={{ animationDelay: "-1s" }} />
+        <span className="bob size-9 rounded-[8px] border-[3px] border-white bg-sky-400" />
+        <span className="sway size-12 rounded-[10px] border-[3px] border-white bg-yellow-300" />
+        <span className="bob size-9 rounded-[8px] border-[3px] border-white bg-pink-400" style={{ animationDelay: "-1s" }} />
       </div>
       <h2 className="font-display text-xl font-black">{title}</h2>
       <p className="text-sm text-muted">{text}</p>

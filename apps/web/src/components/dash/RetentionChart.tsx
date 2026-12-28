@@ -40,13 +40,13 @@ export default function RetentionChart({ stats, label }: { stats?: PlatformStats
         <div role="img" aria-label={`${label}: viewers still watching, second by second. ${text}`} className="relative h-28 touch-pan-y" onPointerMove={move} onPointerDown={move} onPointerLeave={() => setHover(null)}>
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden className="absolute inset-0 size-full overflow-visible">
             {[0, 50, 100].map((g) => <line key={g} x1="0" x2="100" y1={g} y2={g} stroke="var(--line)" vectorEffect="non-scaling-stroke" />)}
-            <polyline points={c.map((p) => `${x(p.s)},${y(p.pct)}`).join(" ")} fill="none" stroke="rgba(255,255,255,0.8)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-            {at && <line x1={x(at.s)} x2={x(at.s)} y1="0" y2="100" stroke="#fcd34d" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
-            {tip && <line x1={x(tip.s)} x2={x(tip.s)} y1="0" y2="100" stroke="rgba(255,255,255,0.35)" vectorEffect="non-scaling-stroke" />}
+            <polyline points={c.map((p) => `${x(p.s)},${y(p.pct)}`).join(" ")} fill="none" stroke="rgba(11,37,64,0.85)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            {at && <line x1={x(at.s)} x2={x(at.s)} y1="0" y2="100" stroke="#b45309" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
+            {tip && <line x1={x(tip.s)} x2={x(tip.s)} y1="0" y2="100" stroke="rgba(11,37,64,0.4)" vectorEffect="non-scaling-stroke" />}
           </svg>
           {at && (
             <>
-              <span aria-hidden className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-300 ring-2 ring-surface" style={{ left: `${x(at.s)}%`, top: `${y(at.pct)}%` }} />
+              <span aria-hidden className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-700 ring-2 ring-surface" style={{ left: `${x(at.s)}%`, top: `${y(at.pct)}%` }} />
               {!tip && <span aria-hidden className={`absolute top-0 whitespace-nowrap px-1.5 font-semibold text-text ${x(at.s) > 60 ? "-translate-x-full" : ""}`} style={{ left: `${x(at.s)}%` }}>{drop.lostPct}% left here</span>}
             </>
           )}

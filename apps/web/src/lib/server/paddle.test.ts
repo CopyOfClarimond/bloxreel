@@ -66,7 +66,7 @@ const evt = (o: Partial<Omit<PaddleEvt, "data">> & { data?: Partial<PaddleEvt["d
   data: { id: "txn_1", customData: { user_id: "u1" }, items: [{ price: { id: "pri_p10" }, quantity: 2 }], ...o.data },
 });
 
-beforeEach(() => enqueue.mockReset().mockResolvedValue(undefined));
+beforeEach(() => { alarm.mockReset(); enqueue.mockReset().mockResolvedValue(undefined); });
 
 describe("price helpers", () => {
   it("classifies subs, packs and unknowns", () => {
@@ -208,4 +208,12 @@ it("a second live subscription raises an alarm", async () => {
   expect(alarm).not.toHaveBeenCalled();
   await processPaddleEvent(fake(state({ otherSub: true })), sub("sub_2"));
   expect(alarm).toHaveBeenCalledOnce();
+});
+
+it("money going back that we leave alone raises an alarm, and every chargeback does", async () => {
+  const adj = (o: object) => evt({ eventId: JSON.stringify(o), eventType: "adjustment.updated", data: { id: "adj_1", action: "refund", type: "full", status: "approved", transactionId: "txn_9", ...o } });
+  await processPaddleEvent(fake(state()), adj({}));
+  expect(alarm).not.toHaveBeenCalled();
+  for (const o of [{ type: "partial" }, { action: "chargeback" }, { action: "chargeback", type: "partial" }]) await processPaddleEvent(fake(state()), adj(o));
+  expect(alarm).toHaveBeenCalledTimes(3);
 });

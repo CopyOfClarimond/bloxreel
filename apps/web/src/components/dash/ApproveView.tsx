@@ -23,11 +23,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function CaughtUp() {
   return (
-    <div className="anim-in flex flex-col items-center gap-4 rounded-[20px] border border-line bg-surface px-6 py-16 text-center shadow-card">
+    <div className="anim-in flex flex-col items-center gap-4 rounded-[20px] border border-line bg-surface px-6 py-16 text-center">
       <div aria-hidden className="relative h-28 w-40">
-        <span className="bob absolute bottom-0 left-2 size-14 rounded-[10px] border-[3px] border-black bg-sky-400" />
-        <span className="bob absolute bottom-0 right-2 size-14 rounded-[10px] border-[3px] border-black bg-pink-400" style={{ animationDelay: "-0.8s" }} />
-        <span className="sway absolute bottom-12 left-1/2 grid size-16 -translate-x-1/2 place-items-center rounded-[12px] border-[3px] border-black bg-yellow-300 text-black">
+        <span className="bob absolute bottom-0 left-2 size-14 rounded-[10px] border-[3px] border-white bg-sky-400" />
+        <span className="bob absolute bottom-0 right-2 size-14 rounded-[10px] border-[3px] border-white bg-pink-400" style={{ animationDelay: "-0.8s" }} />
+        <span className="sway absolute bottom-12 left-1/2 grid size-16 -translate-x-1/2 place-items-center rounded-[12px] border-[3px] border-white bg-yellow-300 text-white">
           <Check size={34} strokeWidth={4} />
         </span>
       </div>
@@ -72,7 +72,7 @@ export default function ApproveView() {
   const tooMany = picked.length > LIMITS.maxBatchSize;
   const nonTrial = making.filter((v) => !v.isTrial).length;
   // Newest first from the server: a failure is news only until a newer video exists.
-  const failed = all.length > 0 && all[0].status === "failed" && !all[0].isTrial;
+  const failed = all.length > 0 && all[0].status === "failed" && !all[0].isTrial && !all[0].parentId;
   const open = awaiting.find((v) => v.id === openId);
 
   async function approveWithFlight(ids: string[], opts: TiktokOpts | null) {
@@ -95,16 +95,16 @@ export default function ApproveView() {
     <div>
       <FreeVideoCard gameId={game.id} hasPlan={hasPlan(d.account)} />
       {nonTrial > 0 && <p role="status" className="mb-4 text-sm font-semibold text-muted tabular-nums">{nonTrial} {nonTrial === 1 ? "video is" : "videos are"} being made. This page updates by itself.</p>}
-      {failed && <p role="status" className="mb-4 rounded-[16px] border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm text-amber-200">Your last video didn&apos;t work out. Film it again from the app.</p>}
+      {failed && <p role="status" className="mb-4 rounded-[16px] border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm text-amber-800">Your last video didn&apos;t work out. Film it again from the app.</p>}
       {live.length === 0 && awaiting.length > 0 && (
-        <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-[16px] border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm text-amber-200">
+        <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-[16px] border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm text-amber-800">
           <span className="mr-auto font-semibold">{setLocked ? "This game posts to account set 2, which needs Studio. Pick set 1 in its settings, or upgrade." : anyOn ? "Turn on a connected platform for this game to approve videos." : "Connect TikTok, YouTube or Instagram to approve videos."}</span>
           {setLocked && <Link href={upgradeHref(d.account.plan)} className="btn btn-quiet">See plans</Link>}
           <Link href={anyOn || setLocked ? `/app/games/${game.id}/settings` : "/app/socials"} className="btn btn-quiet">{anyOn || setLocked ? "Open settings" : "Connect"}</Link>
         </div>
       )}
       {game.autopilot && autopilotBlocked(game, d.account.socials) && (
-        <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-[16px] border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm text-amber-200">
+        <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-[16px] border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm text-amber-800">
           <span className="mr-auto font-semibold">Autopilot is waiting: choose who can see TikTok posts first.</span>
           <Link href={`/app/games/${game.id}/settings`} className="btn btn-quiet">Open settings</Link>
         </div>
@@ -139,7 +139,7 @@ export default function ApproveView() {
               return (
                 <li
                   key={v.id} data-card={v.id} style={{ "--i": Math.min(i, 12), opacity: leaving.includes(v.id) ? 0 : undefined } as React.CSSProperties}
-                  className={`anim-item group relative rounded-[20px] border bg-surface p-2 shadow-card transition-colors duration-150 ${on ? "border-white/50" : "border-line"}`}
+                  className={`anim-item group relative rounded-[20px] border bg-surface p-2 transition-colors duration-150 ${on ? "border-white/50" : "border-line"}`}
                 >
                   <button
                     type="button" disabled={leaving.includes(v.id)}
@@ -152,7 +152,7 @@ export default function ApproveView() {
                   </button>
                   <button
                     type="button" role="checkbox" aria-checked={on} aria-label={`Select ${v.hookText}`} onClick={() => toggle(v.id)}
-                    className={`absolute left-3.5 top-3.5 grid size-6 place-items-center rounded-[8px] border-2 border-white/80 transition-opacity duration-150 focus-visible:opacity-100 group-hover:opacity-100 ${on ? "bg-white text-black" : "bg-black/50"} ${showBox ? "opacity-100" : "opacity-0"}`}
+                    className={`absolute left-3.5 top-3.5 grid size-6 place-items-center rounded-[8px] border-2 border-[#fff]/80 transition-opacity duration-150 focus-visible:opacity-100 group-hover:opacity-100 ${on ? "bg-white text-black" : "bg-[#000]/50"} ${showBox ? "opacity-100" : "opacity-0"}`}
                   >
                     {on && <Check size={14} strokeWidth={4} aria-hidden />}
                   </button>
@@ -164,9 +164,9 @@ export default function ApproveView() {
       )}
 
       {picked.length > 0 && (
-        <div role="region" aria-label="Bulk actions" className="anim-in sticky bottom-4 z-20 mx-auto mt-6 flex max-w-2xl flex-wrap items-center gap-3 rounded-[20px] border border-line bg-surface px-4 py-3 shadow-card">
+        <div role="region" aria-label="Bulk actions" className="anim-in sticky bottom-4 z-20 mx-auto mt-6 flex max-w-2xl flex-wrap items-center gap-3 rounded-[20px] border border-line bg-surface px-4 py-3">
           <span className="text-sm font-semibold tabular-nums">{picked.length} selected</span>
-          {tooMany && <span role="status" className="text-sm text-amber-300">Approve up to {LIMITS.maxBatchSize} at a time.</span>}
+          {tooMany && <span role="status" className="text-sm text-amber-800">Approve up to {LIMITS.maxBatchSize} at a time.</span>}
           {hasTt && (
             <label className="flex items-center gap-2 text-sm text-muted">
               Choose TikTok privacy

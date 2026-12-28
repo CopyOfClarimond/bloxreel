@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   brain: vi.fn(async (): Promise<unknown> => null),
   speak: vi.fn(async (): Promise<unknown> => null),
   info: vi.fn(async (): Promise<unknown> => null),
+  put: vi.fn(async (..._a: unknown[]) => undefined),
   game: null as any,
   rpc: vi.fn(async (): Promise<{ error: null; data?: number }> => ({ error: null })),
   video: null as any,
@@ -18,10 +19,12 @@ const h = vi.hoisted(() => ({
   writes: [] as { table: string; patch: any }[],
   raced: false,
 }));
+vi.mock("server-only", () => ({}));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("@/lib/env", () => ({ get isDemo() { return h.demo; }, serverEnv: () => ({ KILL_SWITCH: "" }) }));
 vi.mock("@/lib/ratelimit", () => ({ limit: async () => ({ ok: true, retryAfterS: 0 }) }));
 vi.mock("@/lib/server/device", () => ({ requireDevice: async () => ({ deviceId: "d", userId: "u" }) }));
+vi.mock("@/lib/server/r2", () => ({ putObject: h.put }));
 vi.mock("@/lib/server/kill", () => ({ killSwitch: async () => "none" }));
 vi.mock("@/lib/server/hooks", () => ({ enqueue: h.enqueue, runBrain: h.brain }));
 vi.mock("@/lib/server/voice", () => ({ speak: h.speak, voiceFor: async (r: { voiceId?: string }) => (r.voiceId ? "bXAz" : undefined) }));
@@ -44,7 +47,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 import { POST } from "./route";
 
 const req = (b: unknown) => new Request("http://x/api/videos/recipe", { method: "POST", body: JSON.stringify(b) });
-const video = (o: any = {}) => ({ id: V, status: "uploading", recipe: null, is_trial: false, has_ai: false, game_id: "g", type: "gameplay_highlight", ...o });
+const video = (o: any = {}) => ({ id: V, status: "uploading", recipe: null, is_trial: false, game_id: "g", type: "gameplay_highlight", ...o });
 
 beforeEach(() => {
   h.demo = false; h.raced = false; h.writes = []; h.enqueue.mockClear(); h.brain.mockReset();
@@ -67,6 +70,10 @@ describe("POST /api/videos/recipe", () => {
     h.video = video({ recipe: { style: "talk", spoken: [], voiceId: "a" } });
     expect((await (await POST(req({ videoId: V }))).json()).voice).toBe("bXAz");
     expect(h.speak).not.toHaveBeenCalled();
+  });
+  it("keeps the stills for later versions", async () => {
+    await POST(req({ videoId: V, frames: [{ momentId: C1, jpegs: [JPG] }] }));
+    expect(h.put.mock.calls[0]![0]).toBe(`u/u/v/${V}/frames.json`);
   });
   it("demo: valid recipe built from the clip ids", async () => {
     h.demo = true;

@@ -1,7 +1,7 @@
 import "server-only";
 import * as Sentry from "@sentry/nextjs";
-import { anthropicClient, createBrain, type DirectorAction, type DirectorInput, type TalkInput, type Usage } from "@bloxreel/brain";
-import { type Recipe } from "@bloxreel/shared";
+import { anthropicClient, createBrain, readWish, type BrainConfig, type DirectorAction, type DirectorInput, type TalkInput, type Usage, type WishResult } from "@bloxreel/brain";
+import { type Recipe, type Script } from "@bloxreel/shared";
 import { isDemo } from "@/lib/env";
 import { holdBudget } from "./budget";
 import { canSpeak } from "./voice";
@@ -39,11 +39,8 @@ type Steps = {
   director: { input: DirectorInput; output: { action: DirectorAction; plan: string } };
 };
 
-/**
- * Null when there is no API key, no story, or no AI budget left; throws when the AI fails. Callers have a no-AI answer for both.
- * The caller checks and decrements the user's video quota first; this enforces the dollar caps and records the spend.
- */
-export async function runBrain<K extends keyof Steps>(step: K, input: Steps[K]["input"], userId: string, videoId: string, onNoBudget?: () => void): Promise<Steps[K]["output"] | null> {
+/** null when there is no API key or no AI budget left. Holds the dollars first and books the real cost. */
+async function spending<T>(step: "plan" | "director" | "wish", userId: string, videoId: string | null, onNoBudget: (() => void) | undefined, run: (cfg: BrainConfig) => Promise<T>): Promise<T | null> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   const db = createAdminSupabase();
   if (!apiKey || !db) return null;
@@ -66,12 +63,26 @@ export async function runBrain<K extends keyof Steps>(step: K, input: Steps[K]["
       cost_usd: u.costUsd,
     }).then(({ error }) => { if (error) Sentry.captureMessage(`ai_usage insert failed: ${error.message}`); }));
   };
-  const brain = createBrain({ client: anthropicClient(apiKey), budget: { leftUsd: Number(hold.left_usd) }, onUsage });
   try {
-    return step === "plan" ? await (canSpeak() ? brain.planTalk : brain.planStory)(input as TalkInput) as Steps[K]["output"] | null : await brain.nextDirectorAction(input as DirectorInput) as Steps[K]["output"];
+    return await run({ client: anthropicClient(apiKey), budget: { leftUsd: Number(hold.left_usd) }, onUsage });
   } finally {
     await Promise.all(writes);
     const { error } = await db.from("ai_usage").delete().eq("id", hold.hold_id); // after the real cost is in: never a moment with neither
     if (error) Sentry.captureMessage(`ai hold not released: ${error.message}`);
   }
 }
+
+/**
+ * Null when there is no API key, no story, or no AI budget left; throws when the AI fails. Callers have a no-AI answer for both.
+ * The caller checks and decrements the user's video quota first; this enforces the dollar caps and records the spend.
+ */
+export async function runBrain<K extends keyof Steps>(step: K, input: Steps[K]["input"], userId: string, videoId: string, onNoBudget?: () => void): Promise<Steps[K]["output"] | null> {
+  return spending(step, userId, videoId, onNoBudget, async (cfg) => {
+    const brain = createBrain(cfg);
+    return step === "plan" ? await (canSpeak() ? brain.planTalk : brain.planStory)(input as TalkInput) as Steps[K]["output"] | null : await brain.nextDirectorAction(input as DirectorInput) as Steps[K]["output"];
+  });
+}
+
+/** A stranger's text turned into edit wishes. null as above. The caller has already counted this try. */
+export const runReadWish = (input: { wish: string; script?: Script }, userId: string, videoId: string | null): Promise<WishResult | null> =>
+  spending("wish", userId, videoId, undefined, (cfg) => readWish(cfg, input));

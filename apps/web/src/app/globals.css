@@ -1,16 +1,35 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #09090b;
-  --surface: #141418;
-  --line: rgba(255, 255, 255, 0.08);
-  --text: #fafafa;
-  --muted: #a1a1aa;
-  --accent: #b6ff2e;
-  --accent-ink: #0a0a0a;
-  --accent-shadow: #5e8f00;
+  --bg: #fff;
+  --surface: #fff;
+  --line: rgba(11, 37, 64, 0.16);
+  --text: #0b2540;
+  --muted: #3a5570;
+  --accent: #ffd23f;
+  --accent-ink: #0b2540;
+  --accent-shadow: #0b2540;
+  --display-face: var(--font-nunito);
+  --body-face: var(--font-nunito);
+}
+
+/* "white" and "black" are used all over as ink and paper, so on the light theme they swap.
+   Real white and black (over video, on phones) are written as #fff and #000. */
+@theme {
+  --color-white: #0b2540;
+  --color-black: #fff;
+}
+
+/* every page but the landing page sits on very light blue, so the white cards show */
+body:not(:has(#how)) { --bg: #f3f9ff; }
+
+/* the phone mockups are a dark app with their own type */
+[data-phone] {
+  --color-white: #fff;
+  --color-black: #000;
   --display-face: var(--font-montserrat);
   --body-face: var(--font-inter);
+  font-family: var(--font-inter), system-ui, sans-serif;
 }
 
 @theme inline {
@@ -27,14 +46,15 @@
 }
 
 html {
-  color-scheme: dark;
+  color-scheme: light;
   scrollbar-gutter: stable;
   scroll-padding-top: 84px; /* keyboard focus never lands under a sticky header */
 }
 
-.skip-link { position: fixed; left: 12px; top: 12px; z-index: 100; padding: 10px 16px; border-radius: 10px; background: #fff; color: #0a0a0a; font-weight: 700; transform: translateY(-200%); }
+.skip-link { position: fixed; left: 12px; top: 12px; z-index: 100; padding: 10px 16px; border-radius: 10px; background: #fff; color: #0b2540; border: 2px solid #0b2540; font-weight: 700; transform: translateY(-200%); }
 .skip-link:focus { transform: none; }
 main:focus { outline: none; }
+::selection { background: #ffd23f; color: #0b2540; }
 
 body {
   background: var(--bg);
@@ -45,11 +65,6 @@ body {
 }
 
 /* CTA button */
-@property --cta-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
 .cta {
   position: relative;
   display: inline-flex;
@@ -59,78 +74,40 @@ body {
   white-space: nowrap;
   text-decoration: none;
   letter-spacing: -0.01em;
-  transition: box-shadow 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+  border-radius: 16px;
+  transition: box-shadow 160ms cubic-bezier(0.2, 0.8, 0.2, 1), filter 160ms ease-out,
     background-color 160ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .cta:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid #0b2540;
   outline-offset: 3px;
 }
-.cta-lg { font-size: 16px; padding: 16px 26px; border-radius: 14px; }
-.cta-sm { font-size: 14px; padding: 10px 16px; border-radius: 10px; }
+.cta-lg { font-size: 16px; padding: 16px 26px; }
+.cta-sm { font-size: 14px; padding: 10px 16px; }
 .cta-label, .cta-arrow { position: relative; z-index: 1; }
 .cta-arrow { transition: transform 150ms ease; }
 
 .cta-primary {
-  font-family: var(--body-face), system-ui, sans-serif;
-  font-weight: 700;
-  color: #0a0a0a;
-  background: linear-gradient(180deg, #daff7a 0%, #b6ff2e 48%, #9ae619 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), inset 0 -2px 6px rgba(0, 0, 0, 0.18),
-    0 0 0 1px rgba(182, 255, 46, 0.35), 0 10px 30px -8px rgba(182, 255, 46, 0.55);
+  font-weight: 900;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: 3px solid #0b2540;
+  box-shadow: 0 5px 0 var(--cta-shadow, #0b2540);
 }
-.cta-primary::before {
-  content: "";
-  position: absolute;
-  inset: -1.5px;
-  border-radius: inherit;
-  padding: 1.5px;
-  background: conic-gradient(from var(--cta-angle), transparent 0 55%, rgba(255, 255, 255, 0.95) 70%, transparent 85%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  pointer-events: none;
-  animation: cta-spin 3.2s linear; /* under 5 s; endless only where the page has a pause button, or on hover */
-}
-body:has([data-motion-toggle]) .cta-primary::before { animation-iteration-count: infinite; }
-.cta-gloss {
-  position: absolute;
-  inset: 0 0 50% 0;
-  border-radius: inherit;
-  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.35), transparent);
-  pointer-events: none;
-}
-.cta-sheen {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  overflow: hidden;
-  pointer-events: none;
-}
-.cta-sheen i {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 40%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent);
-  transform: translateX(-150%) skewX(-20deg);
-}
-
+/* translate is !important: the magnetic hover writes an inline translate: none */
+.cta-primary:active { translate: 0 4px !important; box-shadow: 0 1px 0 var(--cta-shadow, #0b2540); }
+.cta-sm.cta-primary { border-width: 2px; box-shadow: 0 3px 0 var(--cta-shadow, #0b2540); }
+.cta-sm.cta-primary:active { box-shadow: 0 1px 0 var(--cta-shadow, #0b2540); }
 
 .cta-ghost {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(8px);
-  color: #fff;
+  background: #fff;
+  color: #0b2540;
+  border: 2px solid #0b2540;
   font-weight: 600;
 }
+.cta-lg.cta-ghost { border-width: 3px; font-weight: 800; }
 
 /* keyframes */
-@keyframes cta-spin {
-  to { --cta-angle: 360deg; }
-}
 @keyframes caption-pop {
   0% { transform: scale(1); }
   6% { transform: scale(1.12); }
@@ -166,32 +143,16 @@ body:has([data-motion-toggle]) .cta-primary::before { animation-iteration-count:
 
 html.motion-paused *, html.motion-paused *::before, html.motion-paused *::after { animation-play-state: paused !important; }
 
-/* while the user drags the scrollbar, freeze hover effects */
-html.sb-drag .cta-sheen i { transition: none !important; }
-
 @media (hover: hover) {
 .cta:hover .cta-arrow { transform: translateX(3px); }
-.cta-primary:hover .cta-sheen i {
-  transform: translateX(250%) skewX(-20deg);
-  transition: transform 700ms ease;
-}
-.cta-primary:hover::before { animation-iteration-count: infinite; }
-.cta-primary:hover {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), inset 0 -2px 6px rgba(0, 0, 0, 0.18),
-    0 0 0 1px rgba(182, 255, 46, 0.45), 0 14px 40px -8px rgba(182, 255, 46, 0.7);
-}
-.cta-ghost:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.22); }
+.cta-primary:hover { filter: brightness(1.05); }
+.cta-ghost:hover { background: #e6f4ff; }
 }
 
 /* polish (owner UI rules) */
-h1, h2, h3 { text-wrap: balance; }
+h1, h2, h3 { text-wrap: balance; font-weight: 900; letter-spacing: -0.02em; }
 p { text-wrap: pretty; }
-:root {
-  --shadow-card: 0 1px 1px rgba(0,0,0,.25), 0 4px 8px -2px rgba(0,0,0,.25), 0 16px 32px -12px rgba(0,0,0,.35), 0 32px 64px -24px rgba(0,0,0,.35);
-}
-.shadow-card { box-shadow: var(--shadow-card); }
-a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--color-white, #fff); outline-offset: 3px; border-radius: 6px; }
-.fade-x { -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid #0b2540; outline-offset: 3px; border-radius: 6px; }
 
 /* ---------- dashboard ---------- */
 .btn {
@@ -201,28 +162,28 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
 }
 .btn:active:not(:disabled) { transform: scale(0.97); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.btn-quiet { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); color: var(--text); }
-.btn-danger { background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; }
+.btn-quiet { background: #fff; border: 1px solid rgba(11, 37, 64, 0.3); color: var(--text); }
+.btn-danger { background: #fef2f2; border: 1px solid rgba(185, 28, 28, 0.4); color: #b91c1c; }
 .btn-block {
-  color: #0a0a0a; font-weight: 800; background: var(--accent); border: 3px solid #000; box-shadow: 4px 4px 0 var(--accent-shadow);
+  color: var(--accent-ink); font-weight: 800; background: var(--accent); border: 3px solid #0b2540; box-shadow: 4px 4px 0 var(--accent-shadow);
   transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 120ms ease-out;
 }
 .btn-block:active:not(:disabled) { transform: translate(3px, 3px) scale(0.97); box-shadow: 1px 1px 0 var(--accent-shadow); }
 /* Slim variant for the 36px top bar: same colours, lighter border and shadow so it sits level with the pills */
 .btn-block.btn-sm { height: 36px; padding: 0 14px; border-width: 2px; border-radius: 10px; font-size: 13px; box-shadow: 2px 2px 0 var(--accent-shadow); }
 .btn-block.btn-sm:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--accent-shadow); }
-.btn-block:disabled { box-shadow: 4px 4px 0 rgba(255, 255, 255, 0.08); background: #3f3f46; color: #a1a1aa; }
+.btn-block:disabled { box-shadow: 4px 4px 0 rgba(11, 37, 64, 0.15); background: #e5eaf0; border-color: #7b8a9c; color: #4b5d70; }
 @media (hover: hover) {
-  .btn-quiet:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); border-color: rgba(255, 255, 255, 0.22); }
-  .btn-danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.22); }
+  .btn-quiet:hover:not(:disabled) { background: #e6f4ff; border-color: rgba(11, 37, 64, 0.5); }
+  .btn-danger:hover:not(:disabled) { background: #fee2e2; }
   .btn-block:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--accent-shadow); }
   .btn-block.btn-sm:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--accent-shadow); filter: brightness(1.05); }
 }
 .field {
   height: 40px; border-radius: 12px; padding: 0 12px; font-size: 14px; color: var(--text);
-  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.36); /* 3:1 against the card */
+  background: #fff; border: 1px solid rgba(11, 37, 64, 0.55); /* 3:1 against the card */
 }
-.field:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.field:focus-visible { outline: 2px solid #0b2540; outline-offset: 2px; }
 .field { scroll-margin-block: 96px; } /* clear of the sticky top bar and save bar */
 /* iOS zooms into any field under 16px and leaves the page zoomed */
 @media (pointer: coarse) { .field, input:not([inputmode="numeric"]) { font-size: 16px; } }

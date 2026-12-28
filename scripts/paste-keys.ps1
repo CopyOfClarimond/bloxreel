@@ -48,8 +48,6 @@ if ($Launch) {
     @{ Name = "ANTHROPIC_API_KEY";               Where = "console.anthropic.com > API Keys (sk-ant-...)"; Starts = "sk-ant-" },
     @{ Name = "ELEVENLABS_API_KEY";              Where = "elevenlabs.io > Developers > API Keys (Starter plan or higher)"; Starts = "" },
     @{ Name = "ELEVENLABS_VOICE_ID";             Where = "elevenlabs.io > Voices > My Voices > ... > Copy voice ID (not a Default voice)"; Starts = "" },
-    @{ Name = "HIGGSFIELD_KEY";                  Where = "Higgsfield > API > key"; Starts = "" },
-    @{ Name = "HIGGSFIELD_SECRET";               Where = "Higgsfield > API > secret"; Starts = "" },
     @{ Name = "TRIGGER_PROJECT_REF"; Where = "Trigger.dev > Project settings > Project ref (proj_...)"; Starts = "proj_" },
     @{ Name = "OPS_EMAILS"; Where = "Your own email for alerts (more than one: commas, no spaces)"; Starts = "" },
     @{ Name = "TRIGGER_SECRET_KEY"; Where = "Trigger.dev > Production > API Keys > secret key (tr_prod_...)"; Starts = "tr_prod_" },

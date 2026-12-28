@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <LegalPage title="Terms of Service" updated="December 16, 2026">
+    <LegalPage title="Terms of Service" updated="December 28, 2026">
       <h2>1. The agreement</h2>
       <p>
         These terms are between you and {whoWeAre}. By making an account you accept them. If you do not agree, please do not use the
@@ -36,6 +36,9 @@ export default function TermsPage() {
         Only connect a game that you own or have permission to promote. You confirm this when you add a game. You are responsible for what is
         in it, including its music, images and names.
       </p>
+      <p>
+        Your footage can show what is on screen in your game, including other players&apos; usernames, for example on a leaderboard. Those pictures are sent to Anthropic and can appear in the videos you post. Check each video before you approve it.
+      </p>
 
       <h2>5. Who owns the videos</h2>
       <p>
@@ -46,7 +49,7 @@ export default function TermsPage() {
 
       <h2>6. Posting to your accounts</h2>
       <p>
-        You can connect accounts once you have bought a plan. By connecting an account you let us post to it for you and read the results. By default every video waits for your approval. If you turn
+        You can connect accounts once you have bought a plan or a video pack. By connecting an account you let us post to it for you and read the results. By default every video waits for your approval. If you turn
         on autopilot for a game, new videos are posted by themselves at your times, without asking first. You can turn it off, unschedule a
         post or disconnect an account at any time.
       </p>
@@ -60,24 +63,25 @@ export default function TermsPage() {
 
       <h2>7. AI</h2>
       <p>
-        AI helps steer the filming, plan the edit and write captions. It can get things wrong, so check videos before you approve them.
-        Some Pro and Studio videos start with a short intro made by AI from a picture of your game. Those are marked as AI-made when we post them, in the way each
-        platform offers. If an intro cannot be made, you get the normal video.
+        AI helps steer the filming, plan the edit and write captions. It can get things wrong, so check videos before you approve them. AI reads your change requests, and some videos use an AI-made voice. If you post a video
+        yourself, label it as AI where the platform asks.
+       
       </p>
 
       <h2>8. Free videos</h2>
       <p>
-        You can make 3 finished videos of your game for free, in total and without a card. You can watch and download them. They have a watermark,
-        each is kept for 7 days, and we do not post them. Posting, without the watermark, needs a plan. The 3 free videos are once per person, PC
-        and game.
+        You get 1 free video, then 2 better versions of it: you say what to change, we remake it. That is 3 finished videos of your game, without a
+        card. You can watch and download them. They have a watermark, each is kept for 7 days, and we do not post them. Posting, without the
+        watermark, needs a plan or a video pack. The free videos are once per person, PC and game.
       </p>
 
       <h2>9. Plans and payment</h2>
       <ul>
         <li>Plans renew by themselves, every month or every year, at the price shown when you buy, until you cancel.</li>
         <li>We email you about 3 days before each renewal, and before a paused plan starts again.</li>
-        <li>Each plan has a number of videos per month, of games, of connected social accounts and of AI intros, as shown on the pricing page when you buy. All your games share the videos.</li>
-        <li>You can switch plans at any time. For a bigger plan you pay the difference for the days left and get the extra videos for those days. A smaller plan starts right away, without a charge and without money back for the current period; you keep the videos you have left that month. Games over the smaller plan&apos;s limit stay in your account but cannot film, and a second set of accounts stops getting new posts.</li>
+        <li>Each plan has a number of videos per month, of games, of posts per day, of changes per video and of connected social accounts, and its own features (learning from your stats, weekly video ideas, your own ideas), as shown on the pricing page when you buy. All your games share the videos.</li>
+        <li>Changes share your plan&apos;s monthly AI budget. We always keep enough for the videos you have left.</li>
+        <li>You can switch plans at any time. For a bigger plan you pay the difference for the days left and get the extra videos for those days. On a yearly plan you can switch to a smaller plan only in the last month of the year you paid for. A smaller plan starts right away, without a charge and without money back for the current period; you keep the videos you have left that month. Games over the smaller plan&apos;s limit stay in your account but cannot film, and a second set of accounts stops getting new posts.</li>
         <li>Plan videos are for that month and do not roll over. Pack videos are bought once and do not expire while your account is open.</li>
         <li>A pause of 1, 2 or 3 months begins on your next renewal date. The plan then starts again, and you are charged, on the date shown when you pause.</li>
         <li>Paddle.com is our reseller and the seller on your receipt. It takes the payment, adds tax where it applies, and its buyer terms apply to the payment.</li>

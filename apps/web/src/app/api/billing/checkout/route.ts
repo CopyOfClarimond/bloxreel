@@ -4,7 +4,6 @@ import { route } from "@/lib/api";
 import { isDemo, serverEnv } from "@/lib/env";
 import { fail, unavailable } from "@/lib/server/guard";
 import { paddleClient, priceFor } from "@/lib/server/paddle";
-import { planBlocked, PRO_REFUSED } from "@/lib/server/pro";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 
 const Adult = z.literal(true); // BACKEND 10: "I'm 18 or older" is required before checkout opens
@@ -21,7 +20,6 @@ export const POST = route({
   auth: "user",
   handler: async ({ body, userId }) => {
     if (isDemo) return Response.json({ demo: true });
-    if ("plan" in body && planBlocked(body.plan)) return fail(409, PRO_REFUSED);
     const paddle = paddleClient();
     const db = createAdminSupabase();
     if (!paddle || !db || !userId) return unavailable();

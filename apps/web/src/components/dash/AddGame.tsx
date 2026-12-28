@@ -71,7 +71,7 @@ function Steps({ close }: { close: () => void }) {
               onChange={(e) => setLink(e.target.value)} onBlur={() => setTouched(true)}
               aria-invalid={touched && !!linkErr} aria-describedby="ag-link-msg" autoComplete="off" inputMode="url"
             />
-            <p id="ag-link-msg" role={touched && linkErr ? "alert" : undefined} className={`min-h-5 text-xs tabular-nums ${touched && linkErr ? "text-red-300" : "text-muted"}`}>
+            <p id="ag-link-msg" role={touched && linkErr ? "alert" : undefined} className={`min-h-5 text-xs tabular-nums ${touched && linkErr ? "text-red-700" : "text-muted"}`}>
               {touched && linkErr ? linkErr : placeId && !dupe ? `Place id: ${placeId}` : "A numeric place id works too."}
             </p>
             <button type="submit" className="btn btn-block self-end">Next</button>

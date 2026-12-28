@@ -1,13 +1,13 @@
 "use client";
 
 import { PACKS, PLAN_IDS, PLANS, type PlanId } from "@bloxreel/shared";
-import { gamesText } from "@/lib/data/plan";
+import { PLAN_NEW } from "@/lib/data/plan";
 import { ArrowUpRight, CalendarDays, Check } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { buyPack, changePlan, keepPlan, portalLink } from "@/app/app/billing/actions";
+import { buyPack, changePlan, confirmAdult, keepPlan, portalLink } from "@/app/app/billing/actions";
 import { arrowKeys } from "@/lib/arrowKeys";
 import { useDashboard } from "@/lib/data/store";
 import { isDemo } from "@/lib/env";
@@ -15,7 +15,7 @@ import { MOCK_BILLING, type BillingData, type CheckoutCfg } from "./mock";
 import { initPaddle, openCheckout, refreshAfterPayment } from "./paddle";
 import Roll from "./Roll";
 
-const card = "rounded-[20px] border border-line bg-surface shadow-card";
+const card = "rounded-[20px] border border-line bg-surface";
 const btn =
   "inline-flex items-center justify-center rounded-xl border border-line px-4 py-2.5 text-sm font-semibold transition-[transform,opacity] duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [@media(hover:hover)]:hover:bg-white/5 disabled:opacity-40";
 
@@ -49,6 +49,8 @@ export default function BillingView({ data, checkout }: { data?: BillingData; ch
   const failed = (r: { error: string; card?: boolean }) =>
     void toast.error(r.error, r.card ? { action: { label: "Update card", onClick: openPortal } } : undefined);
   const canSwitch = B.state === "active" || B.state === "past_due";
+  const [adult, setAdult] = useState(false);
+  const noDown = !!B.plan && B.noDown && PLANS[plan].priceMonthlyUsd < PLANS[B.plan].priceMonthlyUsd;
   const sel = PACKS.find((p) => p.id === pack)!;
   const total = Math.max(1, B.planTotal + B.packVideos);
   const left = B.planTotal - B.planUsed + B.packVideos;
@@ -66,7 +68,7 @@ export default function BillingView({ data, checkout }: { data?: BillingData; ch
               {PLANS[B.plan].label} · {B.yearly ? `$${PLANS[B.plan].priceYearlyUsd}/yr` : `$${PLANS[B.plan].priceMonthlyUsd}/mo`}
               {B.state === "paused" && B.renews === "-" ? " · paused" : ` · ${{ active: "renews", past_due: "renews", ending: "ends", pausing: "pauses", paused: "paused until" }[B.state]} ${B.renews}`}
             </p>
-            <p className={`mt-1 text-sm ${B.state === "past_due" ? "text-amber-300" : "text-muted"}`}>
+            <p className={`mt-1 text-sm ${B.state === "past_due" ? "text-amber-800" : "text-muted"}`}>
               {B.state === "past_due"
                 ? "Your last payment didn't go through. Update your card below to keep your plan."
                 : B.state === "ending"
@@ -152,16 +154,27 @@ export default function BillingView({ data, checkout }: { data?: BillingData; ch
             </button>
           ))}
         </div>
+        {!B.adult && (
+          <label className="mt-4 flex w-fit cursor-pointer items-center gap-3 text-sm">
+            <input type="checkbox" required checked={adult} onChange={(e) => setAdult(e.target.checked)} className="size-5 accent-[var(--accent)]" />
+            I&apos;m 18 or older
+          </label>
+        )}
         <button
           type="button"
           disabled={pending}
           onClick={() =>
             start(async () => {
+              if (!B.adult && !adult) return void toast.error("Tick the box to continue");
               const r = await buyPack({ packId: pack }).catch(() => offline);
               if (!r.ok) return void toast.error(r.error);
               const priceId = checkout?.prices.packs[pack];
               if (!checkout || !priceId) return void toast.error("Payments aren't switched on yet. Nothing was charged.");
               try {
+                if (!B.adult) {
+                  const a = await confirmAdult(true); // stores the 18+ timestamp before any payment
+                  if (!a.ok) return void toast.error(a.error);
+                }
                 await openCheckout(checkout, priceId, () => {
                   toast.success("Payment received. Your videos show up in a few seconds.");
                   refreshAfterPayment(refresh);
@@ -191,20 +204,20 @@ export default function BillingView({ data, checkout }: { data?: BillingData; ch
             >
               <span className="block font-bold">{PLANS[id].label}</span>
               <span className="block text-xl font-bold">${B.yearly ? PLANS[id].priceYearlyUsd : PLANS[id].priceMonthlyUsd}<span className="text-sm font-medium text-muted">/{B.yearly ? "yr" : "mo"}</span></span>
-              <span className="mt-1 block text-sm text-muted">{PLANS[id].videosPerMonth} videos a month</span>
-              <span className="block text-sm text-muted">{gamesText(PLANS[id].maxGames)}</span>
-              <span className="block text-sm text-muted">{PLANS[id].socialSets > 1 ? "2 sets of accounts" : "1 set of accounts"}</span>
-              <span className="block text-sm text-muted">{PLANS[id].aiVideosPerMonth ? `${PLANS[id].aiVideosPerMonth} AI intros` : "Intro template"}</span>
+              {PLAN_NEW[id].map((t) => <span key={t} className="mt-1 block text-sm text-muted">{t}</span>)}
             </button>
           ))}
         </div>
+        {noDown ? (
+          <p className="mt-4 text-sm text-muted">You paid for {PLANS[B.plan!].label} until {B.renews}. You can switch to a smaller plan in the last month.</p>
+        ) : (<>
         <p className="mt-3 flex items-start gap-2 text-sm text-muted">
           <Check size={16} aria-hidden className="mt-0.5 shrink-0" />
           {!canSwitch
             ? "You can switch plans once your plan is active again."
             : B.plan && PLANS[plan].priceMonthlyUsd < PLANS[B.plan].priceMonthlyUsd
             ? `The switch is right away and costs nothing. You keep the videos you have left this month, and there is no money back for this period. Next payment: the ${PLANS[plan].label} price.${PLANS[plan].maxGames < Infinity ? ` Your first ${PLANS[plan].maxGames} games keep filming, the others stay visible.` : ""}`
-            : "Going up: you pay the difference for the days left in this period, and the extra videos for the days left of this month arrive right away."}
+            : "Going up: you pay the difference for the days left in this period, and the extra videos for the days left of this month arrive right away. Going back to a plan you already paid for in this period is free."}
         </p>
         <button
           type="button"
@@ -221,6 +234,7 @@ export default function BillingView({ data, checkout }: { data?: BillingData; ch
         >
           {plan === B.plan ? `You're on ${PLANS[plan].label}` : pending ? "Switching…" : `Switch to ${PLANS[plan].label}`}
         </button>
+        </>)}
       </section>
       </>)}
 

@@ -14,8 +14,8 @@ const font = await readFile(join(process.cwd(), "../../assets/fonts/font.ttf"));
 export default async function Image() {
   return new ImageResponse(
     (
-      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "flex-start", padding: 80, background: "#09090b", color: "#fafafa" }}>
-        <div style={{ display: "flex", padding: "20px 36px", fontSize: 64, color: "#0a0a0a", background: "#b6ff2e", border: "8px solid #000", borderRadius: 20, boxShadow: "14px 14px 0 #5e8f00" }}>
+      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "flex-start", padding: 80, background: "#f3f9ff", color: "#0b2540" }}>
+        <div style={{ display: "flex", padding: "20px 36px", fontSize: 64, color: "#0b2540", background: "#ffd23f", border: "8px solid #0b2540", borderRadius: 20, boxShadow: "14px 14px 0 #0b2540" }}>
           {BRAND}
         </div>
         <div style={{ display: "flex", marginTop: 64, fontSize: 92, lineHeight: 1.1, maxWidth: 960 }}>Your Roblox game, posted daily</div>

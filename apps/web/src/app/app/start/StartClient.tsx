@@ -29,7 +29,7 @@ function Mobile({ email }: { email: string }) {
   const steps = [
     { Icon: Download, text: "Download the app" },
     { Icon: Gamepad2, text: "Open your game in Studio" },
-    { Icon: Clapperboard, text: "Get your 3 free videos" },
+    { Icon: Clapperboard, text: "Get your free video" },
   ];
 
   async function send() {
@@ -92,7 +92,7 @@ function Mobile({ email }: { email: string }) {
           {state === "idle" && "Email me the link"}
         </button>
         {state === "error" && (
-          <p role="alert" className="text-center text-[14px] text-red-300">
+          <p role="alert" className="text-center text-[14px] text-red-700">
             {err}
           </p>
         )}
@@ -146,7 +146,7 @@ function Desktop() {
         <span className="flex items-center gap-3 text-[15px] font-semibold">
           {linked ? (
             <>
-              <span className="ob-pop grid h-6 w-6 place-items-center rounded-full bg-emerald-400 text-black">
+              <span className="ob-pop grid h-6 w-6 place-items-center rounded-full bg-emerald-400 text-white">
                 <Check size={14} strokeWidth={4} aria-hidden />
               </span>
               PC linked. Open your game in Studio, then press Film in the app.

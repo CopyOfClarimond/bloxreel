@@ -32,7 +32,6 @@ export const POST = desktopRoute({
     const { data: v } = await db.from("videos").select("id, status").eq("id", body.videoId).eq("user_id", userId).eq("game_id", body.gameId).maybeSingle();
     if (!v || !["reserved", "recording"].includes(v.status)) return fail(409, "Start a video first");
     const profile = (game.profile ?? {}) as Record<string, unknown>;
-    if ((profile.contentSettings as { allowAi?: boolean } | undefined)?.allowAi === false) return Response.json({});
 
     const stored = z.object({ at: z.string(), list: z.array(HighlightSchema), scripts: z.array(z.string()).optional() }).safeParse(profile.highlights);
     if (body.step !== "repair" && body.step !== "plan" && body.step !== "see" && stored.success && Date.now() - Date.parse(stored.data.at) < RESCAN_MS) return Response.json({ highlights: stored.data.list, scripts: stored.data.scripts });

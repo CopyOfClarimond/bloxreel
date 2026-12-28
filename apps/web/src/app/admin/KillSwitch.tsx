@@ -45,7 +45,7 @@ export default function KillSwitch({ initial, bySpend }: { initial: KillState; b
             // the active stop again = saved as yours, so it does not end by itself
             onClick={() => (o.v === state ? (o.v === "off" ? setPending(null) : apply(o.v)) : o.confirm ? setPending(o.v) : apply(o.v))}
             className={`rounded-lg px-3 py-1.5 text-sm transition-colors duration-150 ${
-              state === o.v ? (o.v === "off" ? "bg-accent text-accent-ink" : "bg-red-500 text-white") : "text-muted [@media(hover:hover)]:hover:text-text"
+              state === o.v ? (o.v === "off" ? "bg-accent text-accent-ink" : "bg-red-700 text-[#fff]") : "text-muted [@media(hover:hover)]:hover:text-text"
             }`}
           >
             {o.label}

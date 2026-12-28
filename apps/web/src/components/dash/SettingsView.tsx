@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Plus, X } from "lucide-react";
+import { Lock, Plus, X } from "lucide-react";
 import { toast } from "sonner";
-import { PLANS, PLATFORM_RULES, socialSets, type Platform, type SocialSet } from "@bloxreel/shared";
+import { PLAN_IDS, PLANS, PLATFORM_RULES, postsPerDay, socialSets, WISH_MAX, type Platform, type SocialSet } from "@bloxreel/shared";
 import { arrowKeys } from "@/lib/arrowKeys";
 import { upgradeHref } from "@/lib/data/plan";
 import { useDashboard, useGameData } from "@/lib/data/store";
@@ -14,7 +14,7 @@ import TikTokSection, { DEFAULT_TIKTOK, commercialInvalid, savedTiktok } from ".
 import { Card, Chip, ErrorState, Skeleton, Toggle, useBusy } from "./ui";
 
 const PLATFORMS = Object.keys(PLATFORM_RULES) as Platform[];
-const DEFAULT_CONTENT: ContentSettings = { music: "hype", captionStyle: "bold", allowAi: true, introTemplate: false, avoid: "" };
+const DEFAULT_CONTENT: ContentSettings = { music: "hype", captionStyle: "bold", introTemplate: false, avoid: "" };
 const MUSIC: Record<ContentSettings["music"], string> = { hype: "Hype", chill: "Chill", funny: "Funny", epic: "Epic" };
 const TIME_SUGGESTIONS = ["12:00", "18:00", "09:00", "15:00", "21:00"];
 
@@ -68,7 +68,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const Err = ({ id, text }: { id: string; text: string | null }) => (text ? <p id={id} role="alert" className="text-xs text-red-300">{text}</p> : null);
+const Err = ({ id, text }: { id: string; text: string | null }) => (text ? <p id={id} role="alert" className="text-xs text-red-700">{text}</p> : null);
 
 function SettingsForm({ game }: { game: Game }) {
   const d = useDashboard();
@@ -116,7 +116,8 @@ function SettingsForm({ game }: { game: Game }) {
   const isOn = (p: Platform) => !!socials.find((s) => s.platform === p)?.connected;
   const ttOn = isOn("tiktok") && draft.platforms.includes("tiktok");
   const needsPrivacy = ttOn && !draft.tiktok.privacy;
-  const intros = plan ? PLANS[plan].aiVideosPerMonth : 0;
+  const maxPerDay = postsPerDay(plan);
+  const ownIdeas = !!plan && PLANS[plan].ownIdeas;
 
   const errors = {
     set: setLocked ? "Account set 2 needs Studio. Pick set 1, or upgrade." : null,
@@ -185,14 +186,24 @@ function SettingsForm({ game }: { game: Game }) {
 
           <p id="st-perday" className="mt-2 text-sm font-semibold">Posts per day</p>
           <div role="radiogroup" onKeyDown={arrowKeys} aria-labelledby="st-perday" className="inline-flex gap-1 self-start rounded-[12px] border border-line p-1">
-            {[1, 2, 3].map((n) => (
+            {[1, 2, 3].map((n) => {
+              const needs = PLAN_IDS.find((id) => PLANS[id].postsPerDay >= n)!;
+              return n > maxPerDay ? (
+                <Link
+                  key={n} href={upgradeHref(plan)} aria-label={`${n} posts a day need ${PLANS[needs].label}. See plans`}
+                  className="flex h-8 items-center gap-1 rounded-[8px] px-3 text-sm font-semibold tabular-nums text-muted"
+                >
+                  <Lock size={12} aria-hidden /> {n} <span className="text-xs">{PLANS[needs].label}</span>
+                </Link>
+              ) : (
               <button
                 key={n} type="button" role="radio" aria-checked={draft.perDay === n} onClick={() => setPerDay(n)}
                 className={`h-8 w-12 rounded-[8px] text-sm font-semibold tabular-nums transition-colors duration-150 ${draft.perDay === n ? "bg-white/15 text-text" : "text-muted"}`}
               >
                 {n}
               </button>
-            ))}
+              );
+            })}
           </div>
 
           <p className="mt-2 text-sm font-semibold">Times</p>
@@ -280,24 +291,41 @@ function SettingsForm({ game }: { game: Game }) {
           </select>
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
-              <Toggle label="Allow AI intros" describedBy="st-ai-help" checked={intros > 0 && draft.content.allowAi} disabled={!intros} onChange={(allowAi) => setContent({ allowAi })} />
-            </div>
-            {!intros && <Link href={upgradeHref(plan)} aria-label="AI intros need Pro or Studio. See plans" className="rounded-full"><Chip tone="amber">Pro</Chip></Link>}
-          </div>
-          <p id="st-ai-help" className="text-sm text-muted">On: {intros || PLANS.pro.aiVideosPerMonth} of your videos a month{intros ? "" : " (on Pro)"} open with a 3-second AI-animated shot made from a picture of the game. Your games share them. Those posts get an AI label.</p>
-          <div className="flex items-center gap-3">
-            <div className="min-w-0 flex-1">
               <Toggle label="Intro template" describedBy="st-tpl-help" checked={!!plan && draft.content.introTemplate} disabled={!plan} onChange={(introTemplate) => setContent({ introTemplate })} />
             </div>
             {!plan && <Link href={upgradeHref(plan)} aria-label="The intro template needs a plan. See plans" className="rounded-full"><Chip tone="amber">Starter</Chip></Link>}
           </div>
-          <p id="st-tpl-help" className="text-sm text-muted">On: videos without an AI intro open with a 1.4-second title: this game&apos;s name with a sound, made without AI. It is off at first, so your videos open right on the story.</p>
+          <p id="st-tpl-help" className="text-sm text-muted">On: videos open with a 1.4-second title: this game&apos;s name with a sound, made without AI. It is off at first, so your videos open right on the story.</p>
           <label htmlFor="st-avoid" className="mt-2 text-sm font-semibold">Topics to avoid</label>
           <textarea
             id="st-avoid" className="field !h-24 resize-y !py-2" maxLength={300} value={draft.content.avoid} onChange={(e) => setContent({ avoid: e.target.value })}
             placeholder="For example: a rival game, politics" aria-describedby="st-avoid-n"
           />
           <p id="st-avoid-n" className="text-right text-xs tabular-nums text-muted">{avoidLeft} left</p>
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <label htmlFor="st-idea" className="text-sm font-semibold">Tell it what to make next</label>
+            {!ownIdeas && <Link href={upgradeHref(plan)} aria-label="Telling it what to make needs Studio. See plans" className="rounded-full"><Chip tone="amber">Studio</Chip></Link>}
+          </div>
+          <textarea
+            id="st-idea" className="field !h-24 resize-y !py-2" maxLength={WISH_MAX} disabled={!ownIdeas} value={draft.content.ownIdea ?? ""} onChange={(e) => setContent({ ownIdea: e.target.value })}
+            placeholder="For example: show how rare the golden pet is" aria-describedby="st-idea-n"
+          />
+          <p id="st-idea-n" className="text-right text-xs tabular-nums text-muted">{WISH_MAX - (draft.content.ownIdea ?? "").length} left</p>
+        </Section>
+
+        <Section title="What we remember about your taste">
+          {d.notes?.length ? (
+            <ul className="divide-y divide-line">
+              {d.notes.map((n) => (
+                <li key={n.id} className="flex items-center gap-3 py-2 text-sm">
+                  <span className="min-w-0 flex-1 break-words">{n.text}</span>
+                  <button type="button" className="btn btn-quiet" aria-label={`Remove: ${n.text}`} onClick={() => void d.removeNote(n.id)}>Remove</button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">Nothing yet. When you ask for a change to a video, we remember it for the next ones.</p>
+          )}
         </Section>
 
         <Section title="Danger zone">

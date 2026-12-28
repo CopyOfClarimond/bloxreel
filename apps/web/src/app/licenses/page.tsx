@@ -28,7 +28,7 @@ export default function LicensesPage() {
       </p>
 
       <h2>Fonts</h2>
-      <p>Montserrat and Inter, both under the SIL Open Font License 1.1.</p>
+      <p>Nunito, Montserrat and Inter, all under the SIL Open Font License 1.1.</p>
 
       <h2>Music and sounds</h2>
       <p>

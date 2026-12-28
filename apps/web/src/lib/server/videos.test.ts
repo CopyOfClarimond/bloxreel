@@ -41,21 +41,20 @@ describe("reserveVideo", () => {
   it("403 when blocked", async () => {
     const { db } = fake({ rpc: { reserve_video: { error: { message: "blocked" } } } });
     expect(await reserveVideo(db, "u", "g")).toMatchObject({ ok: false, status: 403 });
+    const revise = fake({ rpc: { reserve_video: { error: { message: "revise_first" } } } });
+    expect(await reserveVideo(revise.db, "u", "g")).toEqual({ ok: false, status: 409, reason: "revise_first" });
+    const making = fake({ rpc: { reserve_video: { error: { message: "still_making" } } } });
+    expect(await reserveVideo(making.db, "u", "g")).toEqual({ ok: false, status: 409, reason: "Your free video is still being made. Give it a few minutes, then try again." });
   });
   it("unknown rpc error throws (becomes a 500, not a silent success)", async () => {
     const { db } = fake({ rpc: { reserve_video: { error: { message: "boom" } } } });
     await expect(reserveVideo(db, "u", "g")).rejects.toThrow(/boom/);
   });
-  it("trial bucket marks the video as trial; only a joined AI intro may set has_ai", async () => {
+  it("trial bucket marks the video as trial", async () => {
     const { db, log } = fake({ rpc: { reserve_video: { data: "trial" } } });
     const r = await reserveVideo(db, "u", "g");
     expect(r).toMatchObject({ ok: true, isTrial: true });
     expect(log.find((x) => x.op === "update")?.arg).toEqual({ is_trial: true });
-    const ai = fake({ rpc: { reserve_video: { data: "plan" } } });
-    await reserveVideo(ai.db, "u", "g");
-    const row = ai.log.find((x) => x.op === "insert")?.arg;
-    expect(row).toMatchObject({ type: "gameplay_highlight", status: "reserved" });
-    expect(row).not.toHaveProperty("has_ai");
   });
 });
 
@@ -90,6 +89,7 @@ describe("watchKey", () => {
   it("a free video never gives its master, a paid one only after the checks", () => {
     expect(watchKey(v)).toBe("P");
     expect(watchKey({ ...v, preview_key: null })).toBeNull();
+    for (const status of ["awaiting_approval", "approved", "posted"]) expect(watchKey({ ...v, status })).toBe("M"); // paid: unlocked
     expect(watchKey({ ...v, is_trial: false })).toBe("M");
     expect(watchKey({ ...v, is_trial: false, status: "validating" })).toBeNull();
   });

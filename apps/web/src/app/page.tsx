@@ -1,4 +1,3 @@
-import Look from "@/components/Look";
 import Nav from "@/components/Nav";
 import Hero from "@/components/Hero";
 import StepsList from "@/components/StepsList";
@@ -13,7 +12,6 @@ import Footer from "@/components/Footer";
 export default function Home() {
   return (
     <>
-      <Look />
       <Nav />
       <main id="main" tabIndex={-1}>
         <Hero />

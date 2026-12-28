@@ -33,8 +33,6 @@ const serverSchema = z.object({
   STORAGE_S3_REGION: opt,
   ELEVENLABS_API_KEY: opt,
   ELEVENLABS_VOICE_ID: opt,
-  HIGGSFIELD_KEY: opt,
-  HIGGSFIELD_SECRET: opt,
   ZERNIO_API_KEY: opt,
   ZERNIO_WEBHOOK_SECRET: opt,
 });

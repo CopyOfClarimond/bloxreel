@@ -233,30 +233,11 @@ function tycoon(ctx: CanvasRenderingContext2D, fam: string, t: number) {
   floatText(ctx, fam, "$" + fmt(money), 130, 466, 34, "#fff");
 }
 
-function cinematic(ctx: CanvasRenderingContext2D, u: number, drawScene: () => void) {
-  const p = u / 2.4;
-  const z = 1.35 - 0.35 * (1 - Math.pow(1 - p, 3));
-  ctx.save();
-  ctx.translate(W / 2, H / 2);
-  ctx.scale(z, z);
-  ctx.translate(-W / 2, -H / 2);
-  drawScene();
-  ctx.restore();
-  const v = ctx.createRadialGradient(W / 2, H / 2, 100, W / 2, H / 2, 450);
-  v.addColorStop(0, "rgba(0,0,0,0)");
-  v.addColorStop(1, "rgba(0,0,0,.65)");
-  ctx.fillStyle = v;
-  // no letterbox bars: on a phone mockup they read as dead space
-  ctx.fillRect(0, 0, W, H);
-}
-
 export default function FakeShort({
   scene,
-  cinematicIntro,
   paused: pausedProp = false,
 }: {
   scene: Scene;
-  cinematicIntro?: boolean;
   paused?: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -293,8 +274,7 @@ export default function FakeShort({
         else if (scene === "simulator") simulator(ctx, fam, t);
         else tycoon(ctx, fam, t);
       };
-      if (cinematicIntro && t % 9 < 2.4) cinematic(ctx, t % 9, sc);
-      else sc();
+      sc();
     };
 
     let cur = reduce ? 1.5 : 0;
@@ -357,7 +337,7 @@ export default function FakeShort({
       io.disconnect();
       document.removeEventListener("visibilitychange", sync);
     };
-  }, [scene, cinematicIntro]);
+  }, [scene]);
 
   return <canvas ref={ref} aria-hidden className="absolute inset-0 h-full w-full" />;
 }

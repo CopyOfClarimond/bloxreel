@@ -65,11 +65,11 @@ export default function Overlay({
 
   return createPortal(
     <div className="fixed inset-0 z-50">
-      <div className="ov-scrim absolute inset-0 bg-black/60" data-closing={closing || undefined} onClick={close} aria-hidden />
+      <div className="ov-scrim absolute inset-0 bg-[#0b2540]/50" data-closing={closing || undefined} onClick={close} aria-hidden />
       <div
         ref={panel} data-lenis-prevent role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}
         data-side={side} data-closing={closing || undefined}
-        className={`ov-panel absolute overflow-y-auto border-line bg-bg shadow-card outline-none md:border-l ${pos} ${className}`}
+        className={`ov-panel absolute overflow-y-auto border-line bg-bg outline-none md:border-l ${pos} ${className}`}
       >
         {children(close)}
       </div>
